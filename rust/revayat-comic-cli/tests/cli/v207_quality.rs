@@ -503,6 +503,17 @@ fn strict_qa_catches_dropped_english_until_it_is_explained_or_translated() {
     let strict = check(true);
     assert_eq!(strict.status.code(), Some(1), "{strict:?}");
     let report = json_stdout(&strict);
+    assert!(has_finding(&report, "dropped-source-text", "duplicate"));
+    assert!(has_finding(&report, "dropped-source-text", "unrelated"));
+
+    // Partial phrase and geometry matches need an explicit reviewed explanation.
+    let mut doc = document(&fixture);
+    doc["pages"][0]["regions"][1]["drop_reason"] =
+        json!("Reviewer checked the original and confirmed a duplicate OCR detection");
+    write_doc(&fixture, &doc);
+    let strict = check(true);
+    assert_eq!(strict.status.code(), Some(1), "{strict:?}");
+    let report = json_stdout(&strict);
     assert!(!has_finding(&report, "dropped-source-text", "duplicate"));
     assert!(has_finding(&report, "dropped-source-text", "unrelated"));
 }

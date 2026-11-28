@@ -113,6 +113,10 @@ pub fn rotate_mask(mask: &GrayImage, angle_deg: f32) -> GrayImage {
     let (w, h) = (f64::from(mask.width()), f64::from(mask.height()));
     let nw = (w * cos.abs() + h * sin.abs()).ceil() as u32;
     let nh = (w * sin.abs() + h * cos.abs()).ceil() as u32;
+    // Preserve the source pixel-grid phase. A parity flip adds a half-pixel
+    // shift that can blur a stationary one-pixel mark across four samples.
+    let nw = nw.saturating_add((nw ^ mask.width()) & 1);
+    let nh = nh.saturating_add((nh ^ mask.height()) & 1);
     let sample = |x: i64, y: i64| {
         if x >= 0 && y >= 0 && x < i64::from(mask.width()) && y < i64::from(mask.height()) {
             f64::from(mask.get_pixel(x as u32, y as u32)[0])

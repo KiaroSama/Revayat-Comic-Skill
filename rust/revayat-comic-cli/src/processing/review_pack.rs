@@ -238,7 +238,7 @@ fn build_manifest(
                 &mut items,
             )?;
         }
-        let sbs = side_by_side(&source, &final_img, 1, 1804);
+        let sbs = side_by_side(&source, &final_img, 1)?;
         let (crop_path, crop_sha256) = record_crop(&sbs, &format!("{}-page", page.id), output)?;
         items.push(json!({
             "page_id": page.id, "region_id": "*", "crop_path": crop_path,
@@ -299,7 +299,7 @@ fn emit_crop(
     let (w, h) = (x1.saturating_sub(x0).max(1), y1.saturating_sub(y0).max(1));
     let left = imageops::crop_imm(source, x0, y0, w, h).to_image();
     let right = imageops::crop_imm(rendered, x0, y0, w, h).to_image();
-    let sbs = side_by_side(&left, &right, scale, 1500);
+    let sbs = side_by_side(&left, &right, scale)?;
     let (crop_path, crop_sha256) =
         record_crop(&sbs, &format!("{}-{}", page.id, region.id), output)?;
     items.push(json!({
@@ -316,29 +316,45 @@ fn emit_crop(
     Ok(())
 }
 
-fn side_by_side(left: &RgbImage, right: &RgbImage, scale: u32, max_width: u32) -> RgbImage {
+fn comparison_dimensions(width: u32, height: u32, scale: u32) -> Result<(u32, u32, u32)> {
     let divider = 4u32;
-    let (lw, lh) = left.dimensions();
-    let target_w = lw.saturating_mul(scale);
-    let target_h = lh.saturating_mul(scale);
-    let (w, h) = if target_w.saturating_mul(2).saturating_add(divider) > max_width {
-        let fit_w = max_width.saturating_sub(divider) / 2;
-        let fit_h = ((u64::from(lh) * u64::from(fit_w)) / u64::from(lw.max(1))) as u32;
-        (fit_w.max(1), fit_h.max(1))
-    } else {
-        (target_w.max(1), target_h.max(1))
-    };
-    let filter = if w >= lw {
-        imageops::FilterType::Nearest
-    } else {
-        imageops::FilterType::Lanczos3
-    };
-    let l = imageops::resize(left, w, h, filter);
-    let r = imageops::resize(right, w, h, filter);
-    let mut out = RgbImage::from_pixel(w * 2 + divider, h, Rgb([210, 40, 120]));
-    imageops::replace(&mut out, &l, 0, 0);
-    imageops::replace(&mut out, &r, i64::from(w + divider), 0);
-    out
+    let invalid = || failed("review comparison dimensions overflow");
+    let w = width.checked_mul(scale).ok_or_else(invalid)?;
+    let h = height.checked_mul(scale).ok_or_else(invalid)?;
+    let total_width = w
+        .checked_mul(2)
+        .and_then(|width| width.checked_add(divider))
+        .ok_or_else(invalid)?;
+    // Each scaled panel retains the supported source-image budget.
+    revayat_io::geometry::validate_pixels(w, h, MAX_PAGE_PIXELS).map_err(|error| {
+        let hint = if scale > 1 {
+            "; try --scale 1 for risk crops"
+        } else {
+            ""
+        };
+        failed(format!("review comparison: {error}{hint}"))
+    })?;
+    u64::from(total_width)
+        .checked_mul(u64::from(h))
+        .and_then(|pixels| pixels.checked_mul(3))
+        .and_then(|bytes| isize::try_from(bytes).ok())
+        .ok_or_else(invalid)?;
+    Ok((w, h, total_width))
+}
+
+fn side_by_side(left: &RgbImage, right: &RgbImage, scale: u32) -> Result<RgbImage> {
+    let divider = 4u32;
+    let (w, h, total_width) = comparison_dimensions(left.width(), left.height(), scale)?;
+    let mut out = RgbImage::from_pixel(total_width, h, Rgb([210, 40, 120]));
+    for (image, offset) in [(left, 0), (right, w + divider)] {
+        if scale == 1 {
+            imageops::replace(&mut out, image, i64::from(offset), 0);
+        } else {
+            let enlarged = imageops::resize(image, w, h, imageops::FilterType::Nearest);
+            imageops::replace(&mut out, &enlarged, i64::from(offset), 0);
+        }
+    }
+    Ok(out)
 }
 
 fn verify_ledger(
@@ -463,4 +479,43 @@ fn verify_ledger(
         "unresolved": unresolved,
         "ledger": ledger_path.to_string_lossy(),
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn native_review_panels_keep_the_supported_input_pixel_budget() {
+        for (width, height, expected) in [
+            (5001, 8000, (5001, 8000, 10006)),
+            (10000, 8000, (10000, 8000, 20004)),
+            (1, 80_000_000, (1, 80_000_000, 6)),
+        ] {
+            assert_eq!(
+                comparison_dimensions(width, height, 1).unwrap(),
+                expected,
+                "a native comparison must accept every supported source geometry"
+            );
+        }
+    }
+
+    #[test]
+    fn enlarged_review_panels_enforce_their_own_budget_and_checked_dimensions() {
+        assert_eq!(
+            comparison_dimensions(5000, 4000, 2).unwrap(),
+            (10000, 8000, 20004),
+            "a scaled panel exactly at the input pixel budget remains reviewable"
+        );
+        for (width, height, scale) in [
+            (5001, 4000, 2),
+            (0, 100, 1),
+            (100, 0, 1),
+            (100, 100, 0),
+            (u32::MAX, 1, 2),
+            (1, u32::MAX, 2),
+        ] {
+            assert!(comparison_dimensions(width, height, scale).is_err());
+        }
+    }
 }
