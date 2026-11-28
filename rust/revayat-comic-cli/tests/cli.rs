@@ -24,6 +24,12 @@ mod recheck28_review;
 #[path = "cli/v207_quality.rs"]
 mod v207_quality;
 
+#[path = "cli/recheck28b_review.rs"]
+mod recheck28b_review;
+
+#[path = "cli/recheck28b_source.rs"]
+mod recheck28b_source;
+
 use std::{
     fs::{self, File},
     path::PathBuf,

@@ -20,21 +20,8 @@ fn matching_source(dropped: &[String], active: &[String]) -> bool {
     if dropped.is_empty() || active.is_empty() {
         return false;
     }
-    if active.windows(dropped.len()).any(|words| words == dropped)
-        || dropped.windows(active.len()).any(|words| words == active)
-    {
-        return true;
-    }
-    let ascii_words = dropped
-        .iter()
-        .filter(|word| word.bytes().all(|c| c.is_ascii_alphabetic()))
-        .collect::<std::collections::BTreeSet<_>>();
-    !ascii_words.is_empty()
-        && ascii_words
-            .iter()
-            .filter(|word| active.contains(word))
-            .count()
-            >= ascii_words.len().div_ceil(2)
+    // A duplicate must retain the complete phrase, including order and repeated words.
+    active.windows(dropped.len()).any(|words| words == dropped)
 }
 
 fn covered_by_translation(
@@ -52,7 +39,7 @@ fn covered_by_translation(
                 == ir::ForeignScriptGuard::Translatable
             && area
                 .intersection(bounds(other)?)
-                .is_some_and(|overlap| overlap.area() >= area.area().div_ceil(2))
+                .is_some_and(|overlap| overlap == area)
             && matching_source(&dropped_words, &source_words(&other.source_text))
         {
             return Ok(true);
@@ -136,13 +123,7 @@ pub fn qa(path: &Path, strict: bool) -> Result<Value> {
             if region.dropped || region.state == Some(regions::RegionState::Dropped) {
                 if ir::foreign_script_guard(source_lang, &region.source_text)
                     == ir::ForeignScriptGuard::Translatable
-                    && region
-                        .source_text
-                        .chars()
-                        .filter(char::is_ascii_alphabetic)
-                        .take(2)
-                        .count()
-                        >= 2
+                    && region.source_text.chars().any(char::is_alphabetic)
                     && region
                         .extra
                         .get("drop_reason")
