@@ -435,10 +435,11 @@ impl TexturedRingEligibility {
                 horizontal >= 2 && vertical >= 2 && (horizontal + vertical) * 10 >= pairs
             })
             .count();
+        // Clipped or restricted rings can leave individual sides without samples.
         let side_means: Vec<u64> = side_sum
             .into_iter()
             .zip(side_count)
-            .filter_map(|(sum, count)| (count > 0).then_some(sum / count))
+            .filter_map(|(sum, count)| sum.checked_div(count))
             .collect();
         let side_uniform = side_means
             .iter()

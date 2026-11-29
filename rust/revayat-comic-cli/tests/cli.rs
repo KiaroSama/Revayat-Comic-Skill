@@ -666,3 +666,9 @@ fn blocked_log_path_keeps_json_and_exit_code() {
     );
     assert!(!fixture.cwd.join("logs").exists());
 }
+
+#[path = "cli/recheck29_source.rs"]
+mod recheck29_source;
+
+#[path = "cli/recheck29_clean.rs"]
+mod recheck29_clean;

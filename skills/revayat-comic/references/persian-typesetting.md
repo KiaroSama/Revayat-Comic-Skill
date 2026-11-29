@@ -114,11 +114,14 @@ tokens, case-insensitive):
 | `bold-italic` | Combines bold weight and oblique shear |
 | `outline` | Contrasting outer halo around glyphs (for titles, signs, and SFX over art) |
 | `shadow` | Subtle 2px offset drop shadow behind glyphs |
-| `shout` | Bold emphasis within the same page font-size cap |
+| `shout` | Bold emphasis within the applicable font-size cap |
 
-`typeset` harmonizes font sizes across ordinary speech balloons on the same page
-so a single short word beside a multi-line balloon does not jump to twice the
-size. Even when `balloon` is unset, both `typefit` and `qa` detect bounded
+`typeset` applies a shared page cap to ordinary speech balloons. Roomy balloons
+with one or two words may use a local cap up to 52px, so a short phrase can remain
+larger than dense neighboring dialogue. Narrow, tall balloons also receive a
+bounded local allowance to avoid unnecessarily small compound words. Requested
+minimum/maximum sizes and the actual safe interior still constrain every fit.
+Even when `balloon` is unset, both `typefit` and `qa` detect bounded
 white balloon enclosures around `bbox` and keep every rendered glyph pixel
 strictly inside the eroded interior.
 

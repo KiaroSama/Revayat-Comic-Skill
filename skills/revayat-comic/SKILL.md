@@ -473,6 +473,11 @@ Dropped source lettering is checked in every script, including a single letter o
 
 Use `keep: yes` with empty `fa:` and `fa_full:` for protected Japanese lettering. Leave circled volume numbers and adjacent kept SFX outside the masks.
 
+Protection requires alphabetic kana, including Japanese iteration and prolonged-sound
+marks. A common punctuation character or a
+standalone voicing mark from a kana Unicode block does not make a Han-only label
+Japanese; inspect that region and resolve its translation or exclusion explicitly.
+
 ## Step 10: Check the rendered pages
 
 ```bash

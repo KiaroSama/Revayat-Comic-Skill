@@ -37,7 +37,8 @@ evaluation/         cases.json and the translation benchmark guide
 ## The pipeline
 
 All runtime code is 100% pure Rust under `rust/` (14 workspace crates,
-`edition = "2024"`, `#![forbid(unsafe_code)]`, Rust `1.100.0`):
+`edition = "2024"`, `#![forbid(unsafe_code)]`, with the toolchain pinned in
+`rust-toolchain.toml`):
 
 | Crate | Role |
 | --- | --- |
