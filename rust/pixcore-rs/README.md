@@ -19,7 +19,7 @@ mask byte is active; difference thresholds use a strict greater-than comparison.
 
 ## Build and verify
 
-Use the repository-pinned Rust 1.100.0 toolchain and a platform linker. Run from
+Use the repository-pinned Rust 1.100.1 toolchain and a platform linker. Run from
 the repository root:
 
 ```console

@@ -2,11 +2,13 @@
 
 Use this workflow when lettering over artwork needs a cropped model edit. Read the overview, crop sheets, and `work/story.md` before writing replacements. Use ASCII digits (`0-9`) in replacement text.
 
-**Graphic badge preservation.** Never erase or redraw circled volume numbers such as `⑮`, adjacent Japanese katakana SFX, or other standalone numeric art such as map pins and watch displays. Mark them `keep: true` (`keep: yes` in the worksheet) and exclude their pixels from the edit and paste masks. Name them in the prompt and verify they are pixel-identical in the composite.
+**Graphic badge preservation.** Never erase or redraw circled volume numbers such as `⑮`, adjacent Japanese katakana SFX, or other standalone numeric art such as map pins and watch displays. Mark them `keep: true` (`keep: yes` in the worksheet) and exclude their pixels from the edit and paste masks. Name them in the prompt and verify they are pixel-identical in the composite. On RTL Persian covers, title pages, and tables of contents, the circled volume badge belongs on the left of the Persian title (`⑮ سکیری`, shown in visual order). Position the title to the right of the kept badge without moving or overlapping it.
 
-**Tilt or slant.** Measure the source angle. For slanted caption boxes and crisp tilted SFX over halftone, prefer Rust cleanup and deterministic `extra.angle`. This preserves the screentone that generative diffusion can smear. Send a crop only if Rust cannot reproduce or clean the lettering, and state the measured angle if the model will letter it.
+**Tilt or slant.** Measure the source angle. For slanted caption boxes and crisp tilted SFX over halftone, prefer Rust cleanup and deterministic `extra.angle`. This preserves the screentone that generative diffusion can smear. Send a crop only if Rust cannot reproduce or clean the lettering, and state the measured angle if the model will letter it. If v2.0.7 rendered rotated lettering, rerun `typeset` with v2.0.8 to pick up the rotation sampler, then refresh the review pack.
 
 ## Prepare the crop
+
+If the model letters a Persian name, keep the hyphen in `-سان`, `-چان`, `-تان`, and `-ساما` so narrow layouts can wrap after it. Use a ZWNJ only for `-کون` (`ساهاشی‌کون`) so it stays on the same line as the name.
 
 Merge and review the worksheets, refresh masks for the current source and decisions, then clean the speech balloons. Retain any approved free-lettering mask option. Take the page's actual ID from `comic.json`:
 
@@ -45,7 +47,7 @@ Open the returned crop with `Read` at its actual resolution. Compare it with the
 
 1. Resize the return to the crop's original padded dimensions with Lanczos, then remove any recorded padding. Check nearby line intersections; reject the edit if the framing shifted.
 2. Start from the bubbles-emptied page. Paste at the recorded `x`, `y` using a mask that includes the entire erased source footprint and all new lettering effects. Use a 4 to 6 px feather in clean surrounding artwork beyond both footprints so the blend cannot bring the old shadow back. Preserve every pixel outside the approved mask, including standalone numbers and hand-drawn frames.
-3. Have an independent reviewer inspect the composite at full resolution. For a seam or edge halo, send only a small `1:1` crop centered on that seam. Ask the editor to repair the affected strip, paste only the approved strip at its coordinates, and recheck it.
+3. Have an independent reviewer inspect the composite at native resolution. Review-pack comparisons preserve exact spatial `1:1` in RGB8 for full pages and exact integer `2x` for region crops by default. If the viewer downsamples a page, inspect matching native source/rendered crops and cover the full page with native tiles. Claude rejects images over 8000 px on either axis; a 4500 px page produces a 9004 px comparison. For a seam or halo, send a small `1:1` crop centered on it. Ask the editor to repair the affected strip, paste only the approved strip at its coordinates, and recheck it.
 4. Save each approved composite as `<page_id>.png` in a separate directory at the original page dimensions. Leave the original and cleaned images unchanged. Remove only the temporary crops you staged.
 
 For Variant C, put only composites that already contain the approved Persian lettering in `$EDITED`:
@@ -61,4 +63,4 @@ revayat-comic clean --doc "$WORK/comic.json" --external-dir "$CLEAN_REPAIRS"
 revayat-comic typeset --doc "$WORK/comic.json"
 ```
 
-Never put a clean-only PNG in the directory passed to `typeset --external-dir`: that can mark an on-art region as already lettered. Keep rendered pages out of both input directories. The CLI clips edits against kept regions; inspect protected numbers, kana, and balloon borders before approval. For either variant, run `revayat-comic qa check --doc "$WORK/comic.json" --strict` and complete Stage 5 in `references/multi-agent-workflow.md` before export.
+Never put a clean-only PNG in the directory passed to `typeset --external-dir`: that can mark an on-art region as already lettered. Keep rendered pages out of both input directories. The CLI clips edits against kept regions; inspect protected numbers, kana, and balloon borders before approval. For either variant, run `revayat-comic qa check --doc "$WORK/comic.json" --strict` and follow Stage 5a -> 5b -> 5c in [the review workflow](multi-agent-workflow.md). Stage 5b repairs every confirmed failure. Never change an unfixed `FAIL` to `PASS` in `ledger.tsv`. An independent Stage 5c reviewer must inspect every repaired page in the refreshed pack. Repeat repairs and re-review until zero `FAIL` rows remain before export.

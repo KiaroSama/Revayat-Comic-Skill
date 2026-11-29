@@ -4,13 +4,16 @@ use super::lettering::{
 };
 use super::*;
 use revayat_vision::qa;
+use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
 const MISSING_GLYPH_COVERAGE: &str = "missing-glyph-coverage";
 const MISSING_TYPESET_PROOF: &str = "missing-typeset-proof";
 const PENDING_REGION: &str = "pending-region";
 
 fn source_words(text: &str) -> Vec<String> {
-    text.split(|c: char| !c.is_alphanumeric())
+    text.nfc()
+        .collect::<String>()
+        .split(|c: char| !c.is_alphanumeric() && !is_combining_mark(c))
         .filter(|word| !word.is_empty())
         .map(str::to_lowercase)
         .collect()
@@ -30,19 +33,27 @@ fn covered_by_translation(
     policy: &str,
     source_lang: Option<&str>,
 ) -> Result<bool> {
+    let duplicate_of = match dropped.extra.get("duplicate_of") {
+        None => None,
+        Some(Value::String(id)) if !id.trim().is_empty() => Some(id.as_str()),
+        Some(_) => return Ok(false),
+    };
     let area = bounds(dropped)?;
     let dropped_words = source_words(&dropped.source_text);
     for other in &page.regions {
-        if regions::translatable(other, policy)
+        if duplicate_of.is_some_and(|id| other.id != id) {
+            continue;
+        }
+        let covered = regions::translatable(other, policy)
             && !other.target_text.trim().is_empty()
-            && ir::foreign_script_guard(source_lang, &other.source_text)
-                == ir::ForeignScriptGuard::Translatable
-            && area
-                .intersection(bounds(other)?)
-                .is_some_and(|overlap| overlap == area)
-            && matching_source(&dropped_words, &source_words(&other.source_text))
-        {
-            return Ok(true);
+            && !protected_japanese(source_lang, other)
+            && (duplicate_of.is_none()
+                || regions::region_state(other, policy).map_err(failed)?
+                    == regions::RegionState::Translated)
+            && area.intersection(bounds(other)?) == Some(area)
+            && matching_source(&dropped_words, &source_words(&other.source_text));
+        if covered || duplicate_of.is_some() {
+            return Ok(covered);
         }
     }
     Ok(false)
@@ -121,17 +132,26 @@ pub fn qa(path: &Path, strict: bool) -> Result<Value> {
         let neighbors = on_art_bounds(page)?;
         for region in &page.regions {
             if region.dropped || region.state == Some(regions::RegionState::Dropped) {
-                if ir::foreign_script_guard(source_lang, &region.source_text)
-                    == ir::ForeignScriptGuard::Translatable
+                let has_duplicate = region.extra.contains_key("duplicate_of");
+                let needs_review = !protected_japanese(source_lang, region)
                     && region.source_text.chars().any(char::is_alphabetic)
                     && region
                         .extra
                         .get("drop_reason")
                         .and_then(Value::as_str)
-                        .is_none_or(|s| s.trim().is_empty())
+                        .is_none_or(|s| s.trim().is_empty());
+                if (has_duplicate || needs_review)
                     && !covered_by_translation(page, region, document.policy(), source_lang)?
                 {
-                    findings.push(json!({"code":"dropped-source-text", "page":page.id, "region":region.id, "detail":format!("dropped region contains untranslated source text {:?}; translate it or set extra.drop_reason", region.source_text)}));
+                    let detail = if has_duplicate {
+                        "duplicate_of must identify an active translated region on this page that covers the full rectangle and source text".into()
+                    } else {
+                        format!(
+                            "dropped region contains untranslated source text {:?}; translate it or set extra.drop_reason",
+                            region.source_text
+                        )
+                    };
+                    findings.push(json!({"code":"dropped-source-text", "page":page.id, "region":region.id, "detail":detail}));
                     if strict {
                         errors += 1;
                     } else {
@@ -389,6 +409,11 @@ pub fn qa(path: &Path, strict: bool) -> Result<Value> {
 #[cfg(test)]
 mod contract_tests {
     use super::*;
+
+    #[test]
+    fn source_words_keep_marks_that_nfc_does_not_compose() {
+        assert_eq!(source_words("A\u{20dd}B"), ["a\u{20dd}b"]);
+    }
 
     #[test]
     fn cli_qa_findings_have_documented_recovery_actions() {

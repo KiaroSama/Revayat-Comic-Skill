@@ -21,7 +21,7 @@ rounding and leaves every zero-alpha pixel unchanged.
 
 ## Build and verify
 
-Use the repository-pinned Rust 1.100.0 toolchain and a platform linker. Run from
+Use the repository-pinned Rust 1.100.1 toolchain and a platform linker. Run from
 the repository root:
 
 ```console

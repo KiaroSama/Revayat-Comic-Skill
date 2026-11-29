@@ -1,8 +1,10 @@
 use super::*;
-use image::{Rgb, imageops};
+use image::Rgb;
+use image::codecs::png::{CompressionType, FilterType, PngEncoder};
 use std::collections::{BTreeMap, BTreeSet};
 
 const REVIEW_VERSION: u32 = 2;
+const DIVIDER_WIDTH: u32 = 4;
 const LEDGER_HEADER: &str = "page_id\tregion_id\tstage\tverdict\tdefect_codes\tnotes\treview_id";
 
 pub struct ReviewPackOptions {
@@ -109,7 +111,7 @@ fn build_manifest(
         }
         let source = original(root, page)?;
         let rendered_path = page.rendered.as_deref().or(page.cleaned.as_deref());
-        let (final_img, rendered_sha256) = if let Some(path) = rendered_path {
+        let (rendered, rendered_sha256) = if let Some(path) = rendered_path {
             let path = asset(root, path)?;
             let final_img = images::load_image(&path, MAX_PAGE_PIXELS).map_err(failed)?;
             if (final_img.width(), final_img.height()) != source.dimensions() {
@@ -119,12 +121,13 @@ fn build_manifest(
                 )));
             }
             (
-                final_img.into_rgb8(),
+                Some(final_img.into_rgb8()),
                 ir::sha256_file(path).map_err(failed)?,
             )
         } else {
-            (source.clone(), page.sha256.clone())
+            (None, page.sha256.clone())
         };
+        let final_img = rendered.as_ref().unwrap_or(&source);
         pages.push(json!({
             "page_id": page.id, "source_sha256": page.sha256,
             "rendered_sha256": rendered_sha256, "rendered_path": rendered_path,
@@ -223,13 +226,13 @@ fn build_manifest(
                 continue;
             }
             emit_crop(
-                &source, &final_img, page, r, &reasons, scale, output, &mut items,
+                &source, final_img, page, r, &reasons, scale, output, &mut items,
             )?;
         }
         if let Some(spot) = first_clean_speech {
             emit_crop(
                 &source,
-                &final_img,
+                final_img,
                 page,
                 spot,
                 &["spot_check"],
@@ -238,7 +241,8 @@ fn build_manifest(
                 &mut items,
             )?;
         }
-        let sbs = side_by_side(&source, &final_img, 1)?;
+        let rect = Rect([0, 0, source.width(), source.height()]);
+        let sbs = side_by_side(&source, final_img, rect, 1)?;
         let (crop_path, crop_sha256) = record_crop(&sbs, &format!("{}-page", page.id), output)?;
         items.push(json!({
             "page_id": page.id, "region_id": "*", "crop_path": crop_path,
@@ -267,7 +271,15 @@ fn build_manifest(
 }
 
 fn record_crop(crop: &RgbImage, id: &str, output: Option<&Path>) -> Result<(String, String)> {
-    let bytes = png(&DynamicImage::ImageRgb8(crop.clone()))?;
+    let mut bytes = Vec::new();
+    PngEncoder::new_with_quality(&mut bytes, CompressionType::Fast, FilterType::Sub)
+        .write_image(
+            crop.as_raw(),
+            crop.width(),
+            crop.height(),
+            image::ExtendedColorType::Rgb8,
+        )
+        .map_err(failed)?;
     let digest = ir::sha256_bytes(&bytes);
     let relative = format!("crops/{id}-{digest}.png");
     if let Some(root) = output {
@@ -296,10 +308,8 @@ fn emit_crop(
     let y0 = box_rect.y().saturating_sub(pad);
     let x1 = box_rect.right().saturating_add(pad).min(source.width());
     let y1 = box_rect.bottom().saturating_add(pad).min(source.height());
-    let (w, h) = (x1.saturating_sub(x0).max(1), y1.saturating_sub(y0).max(1));
-    let left = imageops::crop_imm(source, x0, y0, w, h).to_image();
-    let right = imageops::crop_imm(rendered, x0, y0, w, h).to_image();
-    let sbs = side_by_side(&left, &right, scale)?;
+    let rect = Rect([x0, y0, x1 - x0, y1 - y0]);
+    let sbs = side_by_side(source, rendered, rect, scale)?;
     let (crop_path, crop_sha256) =
         record_crop(&sbs, &format!("{}-{}", page.id, region.id), output)?;
     items.push(json!({
@@ -317,13 +327,12 @@ fn emit_crop(
 }
 
 fn comparison_dimensions(width: u32, height: u32, scale: u32) -> Result<(u32, u32, u32)> {
-    let divider = 4u32;
     let invalid = || failed("review comparison dimensions overflow");
     let w = width.checked_mul(scale).ok_or_else(invalid)?;
     let h = height.checked_mul(scale).ok_or_else(invalid)?;
     let total_width = w
         .checked_mul(2)
-        .and_then(|width| width.checked_add(divider))
+        .and_then(|width| width.checked_add(DIVIDER_WIDTH))
         .ok_or_else(invalid)?;
     // Each scaled panel retains the supported source-image budget.
     revayat_io::geometry::validate_pixels(w, h, MAX_PAGE_PIXELS).map_err(|error| {
@@ -342,19 +351,26 @@ fn comparison_dimensions(width: u32, height: u32, scale: u32) -> Result<(u32, u3
     Ok((w, h, total_width))
 }
 
-fn side_by_side(left: &RgbImage, right: &RgbImage, scale: u32) -> Result<RgbImage> {
-    let divider = 4u32;
-    let (w, h, total_width) = comparison_dimensions(left.width(), left.height(), scale)?;
-    let mut out = RgbImage::from_pixel(total_width, h, Rgb([210, 40, 120]));
-    for (image, offset) in [(left, 0), (right, w + divider)] {
-        if scale == 1 {
-            imageops::replace(&mut out, image, i64::from(offset), 0);
+fn source_coordinate(origin: u32, offset: u32, scale: u32) -> u32 {
+    origin + offset / scale
+}
+
+fn side_by_side(left: &RgbImage, right: &RgbImage, rect: Rect, scale: u32) -> Result<RgbImage> {
+    let (w, h, total_width) = comparison_dimensions(rect.width(), rect.height(), scale)?;
+    let right_start = w + DIVIDER_WIDTH;
+    Ok(RgbImage::from_fn(total_width, h, |x, y| {
+        let (image, offset) = if x < w {
+            (left, x)
+        } else if x >= right_start {
+            (right, x - right_start)
         } else {
-            let enlarged = imageops::resize(image, w, h, imageops::FilterType::Nearest);
-            imageops::replace(&mut out, &enlarged, i64::from(offset), 0);
-        }
-    }
-    Ok(out)
+            return Rgb([210, 40, 120]);
+        };
+        *image.get_pixel(
+            source_coordinate(rect.x(), offset, scale),
+            source_coordinate(rect.y(), y, scale),
+        )
+    }))
 }
 
 fn verify_ledger(
@@ -497,6 +513,19 @@ mod tests {
                 expected,
                 "a native comparison must accept every supported source geometry"
             );
+        }
+    }
+
+    #[test]
+    fn review_coordinates_use_exact_floor_division_at_wide_positions() {
+        for (offset, source_x) in [
+            (8_388_608, 4_194_304),
+            (8_388_609, 4_194_304),
+            (8_388_610, 4_194_305),
+            (8_388_611, 4_194_305),
+        ] {
+            assert_eq!(source_coordinate(0, offset, 2), source_x);
+            assert_eq!(source_coordinate(28, offset, 2), source_x + 28);
         }
     }
 

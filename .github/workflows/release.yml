@@ -42,7 +42,7 @@ jobs:
     env:
       BIN_NAME: ${{ matrix.bin_name }}
       PLATFORM: ${{ matrix.platform }}
-      RUSTUP_TOOLCHAIN: '1.100.0'
+      RUSTUP_TOOLCHAIN: '1.100.1'
     steps:
       - uses: actions/checkout@v7
         with:
@@ -54,8 +54,8 @@ jobs:
 
       - name: Install the pinned Rust toolchain
         run: |
-          rustup toolchain install 1.100.0 --profile minimal --component rustfmt --component clippy && rustup default 1.100.0
-          rustc --version | grep -E '^rustc 1\.100\.0 '
+          rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy && rustup default 1.100.1
+          rustc --version | grep -E '^rustc 1\.100\.1 '
 
       - name: Test and build without PyO3
         run: |

@@ -22,7 +22,8 @@ that needs an unresolved handoff waits for the prior shard's update.
 | **3** | بازبینی | Bilingual & Tone Review Agent | Original full pages + draft/planned worksheets + Persian voice guide | Reviewed, natural spoken-Persian worksheets with zero AI tells and verified meaning |
 | **4** | اعمال ترجمه | Apply Translation Agent | Approved worksheets + `comic.json` | Emptied clean speech bubbles + approved crop edits pasted back in place + Vazir RTL typeset pages |
 | **5a** | بازبینی خصمانهٔ تصویر | Adversarial Visual Recheck Agent (read-only) | Strict QA, every full-page comparison, and every 2x review crop | `work/review/ledger.tsv` with each page and crop verdict and exact defect codes |
-| **5b** | اصلاح هدفمند مشکلات | Defect Repair Agent | `work/review/ledger.tsv` `FAIL` rows only | Targeted code/worksheet/crop fixes + regenerated `review-pack` handed back to Stage 5a until 0 `FAIL` rows remain |
+| **5b** | اصلاح هدفمند مشکلات | Defect Repair Agent | Every confirmed `FAIL` in `work/review/ledger.tsv` | Targeted fixes, strict QA, and a refreshed review pack |
+| **5c** | بازبینی مستقل اصلاحات | Independent Re-reviewer (read-only) | Refreshed pack, prior `FAIL` rows, and list of repaired pages | Verdicts on current evidence; repeat 5b -> 5c until zero `FAIL` rows remain |
 | **6** | بازبینی نهایی و تحویل | Final Review & Delivery Agent | Verified final pages + `qa check --strict` + `qa review-pack --verify-ledger` | `qa package`, lossless CBZ + lossless PDF export, translation & QA log |
 
 ---
@@ -75,9 +76,9 @@ Input files:
 
 Instructions:
 1. Inspect every region's shape and width on the full page:
-   - Narrow/vertical speech bubbles: break lines explicitly so words never squeeze into cramped 1-word overhangs and trailing punctuation («.», «،», «؟!», «…») never clips or detaches.
+   - Narrow/vertical speech bubbles: keep trailing punctuation with its word. Keep the hyphen in `-سان`, `-چان`, `-تان`, and `-ساما` so the line can wrap after it. Only `-کون` takes a ZWNJ instead (`ساهاشی‌کون`); never break it onto its own line.
    - Map labels, diagram callouts, and stacked captions: balance line lengths evenly and specify generous vertical line spacing (line-height >= 1.38x font size) so Persian dots/ascenders never collide between lines.
-   - Cover titles, volume number circles, and spine badges: leave the original volume badge (e.g., `15`) in place and check clearance so the Persian title never overlaps it (e.g., «سِکیری»).
+   - RTL Persian covers, title pages, and tables of contents: place the circled volume badge on the left of the title (`⑮ سکیری`, in visual order). Keep the original badge at its coordinates. Put the Persian title on its right with room between them.
 2. Classify EVERY active region into exactly one rendering route:
    - `typeset`: speech balloons, flat titles and lists, slanted caption boxes, and crisp SFX Rust can match. Keep the speech-balloon size cap separate from the size of captions and SFX.
    - `fullpage_edit`: on-art lettering whose background or hand-drawn shape needs a cropped edit. Use Stage 4's `revayat-comic fullpage-prompt` manifest.
@@ -152,7 +153,9 @@ Run `revayat-comic qa check --strict --doc <workdir>/comic.json`, then `revayat-
 
 Open both sets of images with Read:
 1. Every native 1:1 full-page [SOURCE | RENDERED] comparison: use the manifest row with `region_id=*` for each page. The CLI currently writes `crops/<page_id>-page-*.png`; if the manifest lists `pages/<page_id>-compare-*.png`, open that path. Scan top left, top right, bottom left, bottom right, then the margins, gutters, and SFX layers. Look for `UNTRANSLATED_TEXT`, `ERASED_GRAPHIC`, `FONT_MISMATCH`, and `UNDERSIZED_BALLOON`. Compare consecutive pages for weight and family drift. The full-page scan must include text with no region ID and text from dropped regions.
-2. Every flagged region crop at 2x (`crops/*.png`). The default scale doubles pixels exactly. If a crop exceeds the 80,000,000-pixel limit per scaled panel, regenerate with `--scale 1` and inspect native crops at 2x viewer zoom; full-page comparisons stay 1:1. Compare the source and rendered halves using all seven checks below. Cover every high-risk area, on-art edit, title, and SFX. If the manifest omits a crop you need for that coverage, inspect matching 2x crops from the source and rendered pages. Record any finding on the page's `region_id=*` row without adding unofficial ledger rows.
+2. Every flagged region crop at 2x (`crops/*.png`). The RGB8 pack preserves exact spatial 1:1 for full pages and duplicates pixels at 2x for region crops. If a crop exceeds the 80,000,000-pixel limit per scaled panel, regenerate with `--scale 1` and inspect native crops at 2x viewer zoom. Compare the source and rendered halves using all seven checks below. Cover every high-risk area, on-art edit, title, and SFX. If the manifest omits a crop you need, inspect matching crops from the source and rendered pages. Record findings on the page's `region_id=*` row without adding unofficial ledger rows.
+
+Vision APIs may downscale large images before you see them. Claude rejects images over 8000 px on either axis; a 4500 px page makes a 9004 px comparison. If the viewer downscales or rejects the comparison, inspect matching native 1:1 region crops and split the full page into corresponding source/rendered tiles small enough to view at native resolution. Cover the whole page, including margins, gutters, and areas with no region ID. Keep the original pack and its review ID; tiles are viewing aids.
 
 Defect codes:
 1. `UNTRANSLATED_TEXT`: English or other source text meant for translation still visible anywhere. Check for tiny `RUMBLE`, `FLASH`, or `STEP` beside Japanese kana or panel borders, including regions mistakenly marked `drop`. The dropped-source guard applies to every script and meaningful single-character text. A partially matching phrase or overlapping OCR box does not prove complete translation; inspect the original before accepting a `drop_reason`. Intentionally kept artwork is not a translation omission.
@@ -178,21 +181,25 @@ Fix only the defects Stage 5a recorded. Rebuild from the first affected stage so
 
 ```text
 Role: Stage 5b, targeted defect repairer.
-Read the FAIL rows in `<workdir>/review/ledger.tsv` and the corresponding regions in `<workdir>/comic.json`. Fix the cause without changing passing regions. Correct the worksheet, route a fitting or tilt change to Rust, or repair one approved on-art crop using `references/gemini-flash-prompting.md`.
+Read every `FAIL` in `<workdir>/review/ledger.tsv` and the corresponding regions in `<workdir>/comic.json`. Repair every confirmed defect without changing passing regions. Correct the worksheet, route a fitting or tilt change to Rust, or repair one approved on-art crop using `references/gemini-flash-prompting.md`. Never overwrite an unfixed `FAIL` with `PASS`. Keep the failure open and block export if the repair is blocked.
 
 Run these stages in order, each against `--doc <workdir>/comic.json`:
 - If a repair changes masking, `keep`/`drop`/`translate` or `erase` decisions, geometry, `source_text`, or source language: `mask` -> `clean` -> `typeset` -> `qa check --strict`. Retain approved mask options, and rebuild approved external crops from the fresh cleaned page where needed.
 - If the repair changes a clean-only Variant D PNG within the same mask: `clean --external-dir <approved-clean-png-directory>` -> `typeset` without `--external-dir` -> `qa check --strict`.
 - If the repair changes only target text, style, outline, angle, or a lettered Variant C composite within the same mask: `typeset` -> `qa check --strict`. Pass `--external-dir` to `typeset` only for approved composites that already contain the lettering.
 
-When strict QA passes, run `revayat-comic qa review-pack --doc <workdir>/comic.json`. Return the new template and every current page comparison and crop to Stage 5a. Changed evidence creates a new `review_id`; the old ledger is reference only. Only Stage 5a can approve the new evidence. Replace any legacy six-column ledger with the current template and review all its rows.
+When upgrading from v2.0.7 to v2.0.8, rerun `typeset` on existing rotated pages before refreshing the review pack. When strict QA passes, run `revayat-comic qa review-pack --doc <workdir>/comic.json`. Send Stage 5c the prior `FAIL` rows, repaired-page IDs, and the current template, comparisons, and crops.
 ```
+
+## Stage 5c: Independent re-review
+
+Assign a reviewer who did not make the repairs. Give them the refreshed pack and the previous ledger as repair history. They apply the Stage 5a checklist and tiled fallback to every repaired page and its crops, checking the original defects and any new ones. If the `review_id` changed, independently review all rows in the current template; never copy old approvals onto new evidence. Keep `stage=5a` in the TSV for compatibility with `--verify-ledger`; Stage 5c is a reviewer role, not a new ledger value. Replace any six-column ledger with the current template and review all its rows. Repeat 5b -> 5c until every row is resolved and zero `FAIL` rows remain.
 
 ---
 
 ## Stage 6 — Final Review & Delivery (`بازبینی نهایی و تحویل`)
 
-**Objective:** Enforce both automated strict QA and the fail-closed Stage 5a review ledger, verify consecutive-page visual consistency, and deliver lossless CBZ, lossless PDF, and the translation/QA report.
+**Objective:** Require strict QA and a Stage 5 ledger with zero `FAIL` or unresolved rows, verify consecutive-page visual consistency, and deliver lossless CBZ, lossless PDF, and the translation/QA report.
 
 ### Prompt Template (Stage 6)
 

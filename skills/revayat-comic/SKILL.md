@@ -3,7 +3,7 @@ name: revayat-comic
 description: Translate manga, manhwa, manhua and Western comics into Persian and produce a finished CBZ, PDF or folder of pages. Detects panels, speech balloons and sound effects, reads them with your own eyes from rendered crops, removes the original lettering without altering the artwork, and typesets real right-to-left Persian into each balloon. Use for translating a manga chapter, a webtoon, a comic, a CBZ/CBR archive or a comic PDF into Persian (فارسی).
 license: GPL-3.0-or-later
 allowed-tools: Read, Write, Edit, Bash, Glob, Grep, Task, Agent, AskUserQuestion
-metadata: {"homepage":"https://github.com/KiaroSama/Revayat-Comic-Skill","version":"2.0.7","requires":{"bins":["revayat-comic"]}}
+metadata: {"homepage":"https://github.com/KiaroSama/Revayat-Comic-Skill","version":"2.0.8","requires":{"bins":["revayat-comic"]}}
 ---
 
 # Revayat Comic: comics into Persian
@@ -16,7 +16,7 @@ Set `WORK` to the chapter workspace and `OUTPUT` to the final CBZ, PDF or page f
 
 The examples use the standalone v2 `revayat-comic` on `PATH`. Set `DRAFT` to a UTF-8 file when linting draft prose and `BATCH` to a separate shard directory when using batch mode.
 
-**English Digits Standing Law.** Write every digit in dialogue, titles, captions, and on-art text as ASCII (`0-9`). Standalone numeric artwork, such as a volume badge `15`, map pins `1-8`, or a watch showing `00:00`, stays pixel-for-pixel unchanged. Keep its lettering, position, and background; exclude it from cleaning and edit masks. In bonus sketch pages, preserve tilted captions, hand lettering, and hand-drawn frames.
+**English Digits Standing Law.** Write every digit in dialogue, titles, captions, and on-art text as ASCII (`0-9`). Standalone numeric artwork, such as a volume badge `15`, map pins `1-8`, or a watch showing `00:00`, stays pixel-for-pixel unchanged. Keep its lettering, position, and background; exclude it from cleaning and edit masks. On RTL Persian covers, title pages, and tables of contents, the circled volume badge sits on the left of the Persian title (`⑮ سکیری`, in visual order). Set the title to the right of the preserved badge without overlapping it. In bonus sketch pages, preserve tilted captions, hand lettering, and hand-drawn frames.
 
 **Story Continuity Memory.** Every chapter or book keeps `work/story.md` (`$WORK/story.md` for a custom workspace). Start it before drafting. Every translation worker, including every shard, reads it before drafting and updates it with the beats from their pages. Track the plot so far, active scene, speakers and listeners, relationships and honorifics, emotional register, and open sentences crossing bubble or page boundaries (for example `p0019 -> p0020`). Use `references/translation-policy.md` for the entry format and `references/multi-agent-workflow.md` for coordinated updates.
 
@@ -27,7 +27,7 @@ Every comic translation runs through the **six-stage multi-agent workflow** in `
 2. **Layout & Typesetting Planning (`صفحه آرایی`)**: Set balanced line breaks, generous line spacing (`>= 1.38x`), RTL punctuation, anti-overlap badge/title checks, and classify each region as `typeset` (clean uniform bubble) vs `fullpage_edit` (on-art/speedlines/maps/covers/SFX).
 3. **Bilingual and tone review**: Check the Persian against the source crops and run `revayat-comic voice lint "$DRAFT" --check --style` on a UTF-8 draft file.
 4. **Apply the translation**: Merge the worksheets, refresh masks, then clean and typeset. Prefer Rust for crisp tilted captions and SFX over halftone. If an on-art region needs a model edit, follow `references/fullpage-image-edit.md`: measure its outline, give the crop 120-240 px of context beyond the lettering effects, and exclude kept graphics. Use `clean --external-dir` for approved clean-only repairs and `typeset --external-dir` only for approved composites that already contain lettering.
-5. **Visual recheck**: Run strict QA and open every full-page comparison and 2x risk crop with `Read`. Apply the seven-class Stage 5 review in step 10. Record defects in the ledger, rebuild affected stages, and have the reviewer approve the current images before export.
+5. **Visual recheck**: Run strict QA and follow the 5a -> 5b -> 5c sequence in step 10. Review every page and risk crop, repair every confirmed `FAIL`, and send every repaired page to independent re-review before export.
 6. **Delivery**: Export the requested formats, verify each package with `qa package --package`, and update the translation and QA log.
 
 Before translating, **ask whether the user wants optional parallel translation
@@ -156,11 +156,14 @@ balloons follow the same spoken rhythm. Reserve elevated wording for characters
 who actually speak that way. Read the exchange aloud against the source. For stilted
 Persian or ambiguous replies, follow `references/persian-review.md`.
 
-For manga, always keep Japanese honorifics in Persian script: `-سان`, `-کون`,
-`-ساما`, `-چان`, `-تان`, `-سنپای`, and `-سنسی`. Write forms such as
-`میناتو-سان` and `ساهاشی-کون`. Do not drop them or replace them with `آقای`,
-`خانم`, `ارباب`, or `بانو` unless the user explicitly asks to localize them
-for that book. See `references/translation-policy.md`.
+Keep Japanese honorifics in Persian script. Retain the hyphen in `-سان`,
+`-چان`, `-تان`, and `-ساما`, as in `میناتو-سان`, so tall, narrow balloons
+can wrap after the hyphen instead of shrinking the whole word. Only `-کون`
+takes a ZWNJ in place of the hyphen (`ساهاشی‌کون`); keep it on the same line
+as the name. Keep `-سنپای` and `-سنسی` in Persian script too. Do not drop
+honorifics or replace them with `آقای`, `خانم`, `ارباب`, or `بانو` unless the
+user explicitly asks to localize them for that book. Follow the other naming
+rules in `references/translation-policy.md`.
 
 Before translating any chapter, look up official character names, pronunciations,
 honorifics, and relationships on the web. Check publisher or creator material and
@@ -479,7 +482,7 @@ revayat-comic qa review-pack --doc "$WORK/comic.json"
 
 Stop if `ok` is false. Fix the findings and rerun the affected stages. Then give the read-only Stage 5a reviewer `$WORK/review/flags.json`, the full-page `[SOURCE | RENDERED]` comparisons (`region_id=*`), and every 2x review crop, including high-risk regions, on-art lettering, titles, and SFX. Scan all four quadrants, margins, and SFX layers of every page, then inspect each crop. Use the Stage 5a checklist in `references/multi-agent-workflow.md` for the seven required defect classes: `UNTRANSLATED_TEXT`, `OUTLINE_MISMATCH`, `FONT_MISMATCH`, `ERASED_GRAPHIC`, `UNDERSIZED_BALLOON`, `HALFTONE_SMEAR`, and `MISSING_TILT`.
 
-A visible defect is a `FAIL`. Record the exact codes in `$WORK/review/ledger.tsv`. Stage 5b repairs the listed defects, and Stage 5a reviews the refreshed evidence. Before export, run:
+A visible defect is a `FAIL`. Record its exact codes in `$WORK/review/ledger.tsv` and never overwrite an unfixed `FAIL` with `PASS`. Stage 5b repairs every confirmed Stage 5a `FAIL`, reruns strict QA, and refreshes the pack. In Stage 5c, an independent reviewer who did not make the repairs opens every repaired page and its crops in the refreshed pack, then fills the current ledger template. Repeat 5b -> 5c until no `FAIL` or unresolved row remains. Before export, run:
 
 ```bash
 revayat-comic qa review-pack --doc "$WORK/comic.json" --verify-ledger
@@ -487,9 +490,11 @@ revayat-comic qa review-pack --doc "$WORK/comic.json" --verify-ledger
 
 Start `ledger.tsv` from the generated `ledger.template.tsv`. Preserve its seven-column header, every row, and each `review_id`; the reviewer fills verdicts, defect codes, and notes after opening the current images. Every page has a required `region_id=*` full-page row in addition to its flagged region crops. Resolve each manifest `crop_path` relative to the directory containing `flags.json`.
 
-Full-page comparisons preserve native pixels at exactly `1:1`. Region crops use exact integer scaling (`2x` by default, or explicit `--scale 1`) without a hidden width cap. Each scaled comparison panel has the same `80,000,000`-pixel limit as an input page; the two panels and divider use checked allocation arithmetic. If a `2x` region crop exceeds that limit, regenerate with `--scale 1` and inspect its native pixels at `2x` viewer zoom. Full pages remain native at either setting. Review packs generated by older versions may contain downsized images: regenerate any rejected pack and review every newly generated image before approving its new ID.
+Review comparisons preserve exact spatial `1:1` in RGB8. Region crops use exact integer `2x` by default (`--scale 1` gives native `1:1`); full pages stay native at either setting. Each comparison panel has an `80,000,000`-pixel limit. If a `2x` crop exceeds it, regenerate with `--scale 1` and inspect its native pixels at `2x` viewer zoom. Older packs may contain downsized images; regenerate a rejected pack and review its current evidence.
 
-The review ID binds approvals to the current document context, original and rendered file hashes, and exact crop bytes. Changed evidence, omitted or duplicate rows, unknown regions, and unresolved verdicts fail verification. Regeneration retains the old ledger for reference but never carries its approvals onto changed evidence: hand the new template and images back to Stage 5a. Legacy six-column ledgers require one regeneration and fresh review. An unchanged regeneration keeps the same review ID. This ledger records visual review; `qa check --strict` remains a separate required gate.
+A vision viewer may downscale the comparison even when the PNG is native. The Claude vision API rejects images over 8000 px on either axis; a 4500 px page produces a 9004 px side-by-side. If the viewer downscales or rejects it, inspect native `1:1` region crops and split matching source and rendered pages into tiles that display at native resolution. Cover the whole page and record findings for unlisted regions in its `region_id=*` row.
+
+The review ID binds approvals to the current document context, source and rendered hashes, and exact crop bytes. Keep the previous ledger as repair history. A changed ID requires a fresh review of every current row, including pages outside the repair set. Use the current seven-column template and keep `stage=5a` on Stage 5c verdicts too; that is the verifier's ledger format. Legacy six-column ledgers also require regeneration and fresh review. An unchanged regeneration keeps the same review ID. Strict QA remains a separate requirement.
 
 If the artwork changed outside the approved edit areas, compare the original with the cleaned and rendered pages before trying again. Check `artwork_pixels_changed` and reopen the rendered pages after every repair.
 
@@ -502,8 +507,10 @@ style, outline, or angle, start at `typeset` and run strict QA again. If an
 approved clean-only repair PNG changes, rerun `clean --external-dir`, then
 `typeset` without that directory and run strict QA again. Open any
 new linguistic or compression findings, then regenerate the review pack for
-Stage 5a. Older workspaces may need a one-time rebuild from the first stale
-stage; detection does not need to run again.
+Stage 5. If v2.0.7 rendered any rotated pages, rerun `typeset` with v2.0.8 to
+pick up the rotation sampler before refreshing their review pack. Older
+workspaces may need a one-time rebuild from the first stale stage; detection
+does not need to run again.
 An export's own old stamp does not prevent producing a new edition.
 
 ### QA findings and recovery
@@ -635,7 +642,7 @@ Read these only when the step points at them:
 - `references/artwork-preservation.md` — masks, cleaning tiers, what QA proves
 - `references/fullpage-image-edit.md` — cropped on-art editing, paste-back, and external compositing
 - `references/gemini-flash-prompting.md` — empirically tested Gemini 3.1 Flash Image prompt templates and Persian glyph rules
-- `references/multi-agent-workflow.md` — six-stage pipeline including Stage 5a/5b adversarial review and `ledger.tsv`
+- `references/multi-agent-workflow.md`: six-stage workflow, including Stage 5a/5b/5c and `ledger.tsv`
 - `references/sound-effects.md` — the four policies and how to choose
 - `references/sfx-glossary.md`: Japanese and English effects, Persian equivalents, and lookup rules
 - `references/watermarks.md` — erasing a mark, and whether it is yours to erase

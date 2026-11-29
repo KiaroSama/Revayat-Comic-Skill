@@ -227,6 +227,16 @@ pub(crate) fn fit_region(
     let max_width = spans.as_ref().map_or(bounds.width(), |v| {
         v.iter().map(|[l, r]| r - l).max().unwrap_or_default() as u32
     });
+    let tall_hyphen_lines = if bounds.width() < bounds.height()
+        && let [words] = paragraphs.as_slice()
+        && words.len() == 1
+        && let Some(parts) = split_persian_hyphen_tokens(words)
+        && parts.len() == 2
+    {
+        Some(parts.into_iter().map(|(part, _)| part).collect::<Vec<_>>())
+    } else {
+        None
+    };
     let paper_center = spans.as_ref().and_then(|rows| {
         let (weighted_y, weight) =
             rows.iter()
@@ -255,23 +265,34 @@ pub(crate) fn fit_region(
             max_width * 6 / 10,
             max_width / 2,
         ];
-        for width in attempts {
-            let available =
-                width.saturating_sub(2 * pad + u32::from(style.italic) * (size / 6 + 1));
-            if available == 0 {
-                continue;
-            }
-            let Some(lines) = wrap(
-                shaper,
-                &paragraphs,
-                size as f32,
-                style,
-                base_rtl,
-                available,
-                max_rows,
-            )?
-            else {
-                continue;
+        // Retry a tall compound by its actual ink bounds if advance-based wraps fail.
+        let hyphen_retry = tall_hyphen_lines.as_ref().filter(|_| max_rows >= 2);
+        for width in attempts
+            .into_iter()
+            .map(Some)
+            .chain(hyphen_retry.map(|_| None))
+        {
+            let lines = if let Some(width) = width {
+                let available =
+                    width.saturating_sub(2 * pad + u32::from(style.italic) * (size / 6 + 1));
+                if available == 0 {
+                    continue;
+                }
+                let Some(lines) = wrap(
+                    shaper,
+                    &paragraphs,
+                    size as f32,
+                    style,
+                    base_rtl,
+                    available,
+                    max_rows,
+                )?
+                else {
+                    continue;
+                };
+                lines
+            } else {
+                hyphen_retry.cloned().unwrap_or_default()
             };
             let line_count = lines.len();
             let centered = (paper_center.unwrap_or(bounds.height() as f32 / 2.0)

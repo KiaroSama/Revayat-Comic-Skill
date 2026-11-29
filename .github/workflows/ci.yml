@@ -91,13 +91,13 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Install Rust 1.100.0
+      - name: Install Rust 1.100.1
         shell: bash
         run: |
           set -euo pipefail
-          rustup toolchain install 1.100.0 --profile minimal --component rustfmt --component clippy --target "${{ matrix.target }}"
-          rustup default 1.100.0
-          rustc --version | grep -E '^rustc 1\.100\.0 '
+          rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy --target "${{ matrix.target }}"
+          rustup default 1.100.1
+          rustc --version | grep -E '^rustc 1\.100\.1 '
       - name: Check formatting
         shell: bash
         run: cargo fmt --all --check

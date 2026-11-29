@@ -6,10 +6,10 @@
 
 [![GitHub Actions CI workflow status](https://github.com/KiaroSama/Revayat-Comic-Skill/actions/workflows/ci.yml/badge.svg?branch=main)](.github/workflows/ci.yml)
 [![GNU General Public License v3.0 or later](https://img.shields.io/badge/license-GPL--3.0-2563eb?style=flat-square)](LICENSE)
-[![Latest GitHub version tag](https://img.shields.io/badge/version-v2.0.7-ea580c?style=flat-square)](#releases-and-tags)
-[![Latest GitHub release](https://img.shields.io/badge/release-v2.0.7-dc2626?style=flat-square)](https://github.com/KiaroSama/Revayat-Comic-Skill/releases)
+[![Latest GitHub version tag](https://img.shields.io/badge/version-v2.0.8-ea580c?style=flat-square)](#releases-and-tags)
+[![Latest GitHub release](https://img.shields.io/badge/release-v2.0.8-dc2626?style=flat-square)](https://github.com/KiaroSama/Revayat-Comic-Skill/releases)
 [![Automated Cargo workspace tests](https://img.shields.io/badge/tests-Cargo%20workspace-0d9488?style=flat-square)](#development)
-[![Rust 1.100.0 pinned toolchain](https://img.shields.io/badge/Rust-1.100.0-8b5cf6?style=flat-square)](rust-toolchain.toml)
+[![Rust 1.100.1 pinned toolchain](https://img.shields.io/badge/Rust-1.100.1-8b5cf6?style=flat-square)](rust-toolchain.toml)
 [![Supported platforms: Linux and Windows 64-bit x64 and arm64](https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%28x64%20%7C%20arm64%29-0891b2?style=flat-square)](.github/workflows/ci.yml)
 [![Install via five plugin formats or standalone CLI binary](https://img.shields.io/badge/install-5%20plugins%20%7C%20CLI%20binary-4f46e5?style=flat-square)](#install)
 [![Documentation in English and Persian](https://img.shields.io/badge/docs-English%20%7C%20Persian-0284c7?style=flat-square)](README.fa.md)
@@ -27,7 +27,7 @@ Revayat Comic is a pure Rust CLI binary (`revayat-comic`) paired with an AI agen
 
 ## What makes v2.0 different
 
-- Pure Rust from input to export, compiled with Rust `1.100.0` (`edition = "2024"`, `#![forbid(unsafe_code)]`) and zero Python, PyMuPDF, OpenCV, or external unrar binaries at runtime.
+- Pure Rust from input to export, compiled with Rust `1.100.1` (`edition = "2024"`, `#![forbid(unsafe_code)]`) and zero Python, PyMuPDF, OpenCV, or external unrar binaries at runtime.
 - Pure Rust PDF inspection, rasterization, and lossless PDF writing via `lopdf`, `pdf-writer`, and `hayro`, including stencil-mask and Form XObject pixel-budget checks before raster allocation.
 - Pure Rust CBR (`rars`), CBZ (`zip`), and Persian RTL DOCX (`quick-xml`) support.
 - Real Persian shaping and bidi layout on every platform via `cosmic-text` (HarfRust shaping, `unicode-bidi`, and Swash rasterization) with bundled Vazir TTF fonts (`Regular`, `Medium`, `Bold`), at least `1.38x` line spacing, zero-dot interior bubble sweeps, and non-overlapping text guards.
@@ -57,7 +57,7 @@ Prebuilt release binaries and CI cover four 64-bit targets:
 
 ## Releases and Tags
 
-In v2.0.7, outlines scale with the type size, and cleanup preserves halftone dots beneath on-art text. Rust can rotate slanted captions and sound effects. Stage 5 now compares entire original and rendered pages side by side as well as reviewing individual crops.
+In v2.0.8, the workspace pins Rust `1.100.1`, strict QA checks dropped lettering across all Unicode scripts with NFC duplicate verification and `duplicate_of` links, review packs copy exact integer-scaled RGB8 pixels within upfront per-panel memory budgets, tiny rotations preserve sampling parity, and cleanup keeps flat white balloons and wide titles free of border bleed or halftone noise. Stage 5 requires independent re-review of every repaired page.
 
 [GitHub Releases](https://github.com/KiaroSama/Revayat-Comic-Skill/releases) has a ZIP for each supported 64-bit target. Extract the standalone `revayat-comic` (Linux) or `revayat-comic.exe` (Windows). For source snapshots, see the [Git tags](https://github.com/KiaroSama/Revayat-Comic-Skill/tags).
 
@@ -66,13 +66,13 @@ In v2.0.7, outlines scale with the type size, and cleanup preserves halftone dot
 ### Prerequisites
 
 - Put the extracted binary on `PATH` when using an agent plugin, or place it in `bin/` at the repository root for the examples below.
-- To build from source: Rust `1.100.0` (pinned in `rust-toolchain.toml`), `git`, and PowerShell 7 (`pwsh`) on Windows or Bash on Linux.
+- To build from source: Rust `1.100.1` (pinned in `rust-toolchain.toml`), `git`, and PowerShell 7 (`pwsh`) on Windows or Bash on Linux.
 
 ### Plugin install
 
 The release ZIP contains the standalone CLI. Install the skill from the repository's plugin manifests or with the [skill installer](install/README.md), and keep `revayat-comic` on `PATH`.
 
-The repository has v2.0.7 manifests for five plugin systems: Agent Plugins (`plugin.json` and `.agents/plugins/marketplace.json`), Claude Code (`.claude-plugin/`), Codex (`.codex-plugin/`), Cursor (`.cursor-plugin/`), and Antigravity (`.antigravity-plugin/`).
+The repository has v2.0.8 manifests for five plugin systems: Agent Plugins (`plugin.json` and `.agents/plugins/marketplace.json`), Claude Code (`.claude-plugin/`), Codex (`.codex-plugin/`), Cursor (`.cursor-plugin/`), and Antigravity (`.antigravity-plugin/`).
 
 In Claude Code:
 
@@ -186,7 +186,7 @@ Pipeline commands write UTF-8 logs under `logs/revayat-comic_YYYY-MM-DD_HH-mm-ss
 
 ## Development
 
-Run the full check suite locally with Rust `1.100.0`:
+Run the full check suite locally with Rust `1.100.1`:
 
 ```powershell
 cargo fmt --all --check
@@ -194,7 +194,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --locked
 ```
 
-No real copyrighted comic pages are stored in this repository. All test suites generate synthetic fixtures at runtime. GitHub Actions builds and verifies all four 64-bit Linux and Windows targets, checks plugin manifest versions, and runs CodeQL, Gitleaks, Semgrep, and dependency review.
+No real copyrighted comic pages are stored in this repository. All test suites generate synthetic fixtures at runtime. GitHub Actions builds and verifies all four 64-bit Linux and Windows targets, checks plugin manifest versions, and runs CodeQL, Gitleaks, Semgrep, and dependency review. Upstream maintenance note: `cargo-audit` warns on `ttf-parser 0.25.1` (`RUSTSEC-2026-0192`, unmaintained) pulled transitively by `cosmic-text 0.19.0` via `fontdb 0.23.0`; `fontdb 0.24.0` dropped `ttf-parser` and this workspace will adopt it as soon as `cosmic-text` publishes a compatible release.
 
 ## Author
 

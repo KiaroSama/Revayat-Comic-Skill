@@ -8,10 +8,10 @@
 
 [![وضعیت گردش‌کار CI در GitHub Actions](https://github.com/KiaroSama/Revayat-Comic-Skill/actions/workflows/ci.yml/badge.svg?branch=main)](.github/workflows/ci.yml)
 [![مجوز GPL نسخهٔ ۳ یا بالاتر](https://img.shields.io/badge/license-GPL--3.0-2563eb?style=flat-square)](LICENSE)
-[![آخرین برچسب نسخه در گیت‌هاب](https://img.shields.io/badge/version-v2.0.7-ea580c?style=flat-square)](#releases-and-tags)
-[![آخرین انتشار گیت‌هاب](https://img.shields.io/badge/release-v2.0.7-dc2626?style=flat-square)](https://github.com/KiaroSama/Revayat-Comic-Skill/releases)
+[![آخرین برچسب نسخه در گیت‌هاب](https://img.shields.io/badge/version-v2.0.8-ea580c?style=flat-square)](#releases-and-tags)
+[![آخرین انتشار گیت‌هاب](https://img.shields.io/badge/release-v2.0.8-dc2626?style=flat-square)](https://github.com/KiaroSama/Revayat-Comic-Skill/releases)
 [![آزمون‌های خودکار ورک‌اسپیس Cargo](https://img.shields.io/badge/tests-Cargo%20workspace-0d9488?style=flat-square)](#توسعه)
-[![نسخهٔ ثابت Rust 1.100.0](https://img.shields.io/badge/Rust-1.100.0-8b5cf6?style=flat-square)](rust-toolchain.toml)
+[![نسخهٔ ثابت Rust 1.100.1](https://img.shields.io/badge/Rust-1.100.1-8b5cf6?style=flat-square)](rust-toolchain.toml)
 [![پلتفرم‌های پشتیبانی‌شده: لینوکس و ویندوز ۶۴ بیتی](https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%28x64%20%7C%20arm64%29-0891b2?style=flat-square)](.github/workflows/ci.yml)
 [![نصب از پنج قالب افزونه یا باینری مستقل CLI](https://img.shields.io/badge/install-5%20plugins%20%7C%20CLI%20binary-4f46e5?style=flat-square)](#نصب)
 [![مستندات به انگلیسی و فارسی](https://img.shields.io/badge/docs-English%20%7C%20Persian-0284c7?style=flat-square)](README.md)
@@ -29,7 +29,7 @@
 
 ## ویژگی‌های نسخهٔ ۲.۰
 
-- بازنویسی کامل به Rust خالص با نسخهٔ ثابت `1.100.0` (`edition = "2024"` و `#![forbid(unsafe_code)]`) و حذف کامل پایتون، PyMuPDF، OpenCV و ابزارهای بیرونی unrar.
+- بازنویسی کامل به Rust خالص با نسخهٔ ثابت `1.100.1` (`edition = "2024"` و `#![forbid(unsafe_code)]`) و حذف کامل پایتون، PyMuPDF، OpenCV و ابزارهای بیرونی unrar.
 - خواندن، بررسی، رندر و ساخت PDF بی‌افت در Rust خالص با `lopdf`، `pdf-writer` و `hayro` به همراه کنترل بودجهٔ پیکسلی ماسک‌های شابلونی و Form XObject پیش از تخصیص حافظهٔ تصویر.
 - پشتیبانی بومی و خالص Rust از آرشیو CBR (`rars`)، CBZ (`zip`) و فایل بازبینی DOCX راست‌به‌چپ (`quick-xml`).
 - شکل‌دهی و راست‌به‌چپ‌سازی اصولی فارسی روی همهٔ سیستم‌عامل‌ها با `cosmic-text` (شکل‌دهی با HarfRust، ترتیب دوسویه با `unicode-bidi` و رندر با Swash) و قلم‌های وزیر همراه مخزن (`Regular`، `Medium` و `Bold`)، با حداقل فاصلهٔ سطر `1.38x`، پاک‌سازی کامل نقطه‌های جا‌مانده درون حباب و محافظ ضدتداخل متن.
@@ -65,7 +65,7 @@
 
 ## انتشارها و برچسب‌ها
 
-‏⁧در نسخهٔ `2.0.7`، ضخامت دورخط با اندازهٔ نوشته تغییر می‌کند و هنگام پاک‌کردن نوشته، بافت نقطه‌ای تصویر حفظ می‌شود. برنامه می‌تواند شرح‌های مورب و جلوه‌های صوتی را با همان شیب بچیند. در مرحلهٔ ۵، بازبین علاوه بر برش‌های کوچک، صفحهٔ اصلی و صفحهٔ ترجمه‌شده را هم کنار هم می‌بیند.⁩
+‏⁧در نسخهٔ `2.0.8`، کل پروژه روی Rust نسخهٔ `1.100.1` بسته شده است، QA سخت‌گیرانه نوشته‌های حذف‌شده را در همهٔ خط‌های یونیکد با نرمال‌سازی NFC و پیوند `duplicate_of` بررسی می‌کند، بستهٔ بازبینی تصویرهای RGB8 را با مقیاس عدد صحیح دقیق و بودجهٔ حافظهٔ پیش‌از‌تخصیص می‌سازد، چرخش‌های کوچک هم‌ترازی پیکسلی را حفظ می‌کنند و پاک‌سازی حباب‌های سفید و عنوان‌های عریض بدون لکهٔ حاشیه یا نویز هافتون انجام می‌شود. همچنین مرحلهٔ ۵ بازبینی مستقل روی هر صفحهٔ اصلاح‌شده را الزامی می‌کند.⁩
 
 در [انتشارهای گیت‌هاب](https://github.com/KiaroSama/Revayat-Comic-Skill/releases) برای هر سیستم ۶۴ بیتی پشتیبانی‌شده یک فایل ZIP هست. برنامهٔ مستقل `revayat-comic` (لینوکس) یا `revayat-comic.exe` (ویندوز) را از آن بیرون بکشید. برای دیدن کد هر نسخه، به [برچسب‌های گیت‌هاب](https://github.com/KiaroSama/Revayat-Comic-Skill/tags) سر بزنید.
 
@@ -74,13 +74,13 @@
 ### پیش‌نیازها
 
 - اگر از افزونه استفاده می‌کنید، برنامه را در `PATH` بگذارید. برای اجرای مثال‌های پایین، آن را در پوشهٔ `bin/` در ریشهٔ مخزن بگذارید.
-- برای ساخت از سورس: Rust نسخهٔ `1.100.0` (ثبت‌شده در `rust-toolchain.toml`)، `git` و PowerShell ۷ (`pwsh`) روی ویندوز یا Bash روی لینوکس.
+- برای ساخت از سورس: Rust نسخهٔ `1.100.1` (ثبت‌شده در `rust-toolchain.toml`)، `git` و PowerShell ۷ (`pwsh`) روی ویندوز یا Bash روی لینوکس.
 
 ### نصب افزونه
 
 فایل ZIP انتشار، برنامهٔ خط فرمان را در خود دارد. مهارت را از تعریف‌های افزونه در مخزن یا با [نصب‌کنندهٔ مهارت](install/README.md) نصب کنید و `revayat-comic` را در `PATH` نگه دارید.
 
-مخزن برای پنج نوع افزونه فایل تعریف نسخهٔ `2.0.7` دارد: Agent Plugins (`plugin.json` و `.agents/plugins/marketplace.json`)، Claude Code (`.claude-plugin/`)، Codex (`.codex-plugin/`)، Cursor (`.cursor-plugin/`) و Antigravity (`.antigravity-plugin/`).
+مخزن برای پنج نوع افزونه فایل تعریف نسخهٔ `2.0.8` دارد: Agent Plugins (`plugin.json` و `.agents/plugins/marketplace.json`)، Claude Code (`.claude-plugin/`)، Codex (`.codex-plugin/`)، Cursor (`.cursor-plugin/`) و Antigravity (`.antigravity-plugin/`).
 
 در Claude Code:
 
@@ -213,7 +213,7 @@ cp target/release/revayat-comic bin/revayat-comic
 
 ## توسعه
 
-اجرای مجموعهٔ کامل بررسی‌ها با Rust نسخهٔ `1.100.0`:
+اجرای مجموعهٔ کامل بررسی‌ها با Rust نسخهٔ `1.100.1`:
 
 </div>
 
@@ -225,7 +225,7 @@ cargo test --workspace --locked
 
 <div dir="rtl">
 
-در مخزن صفحه‌ای از کمیک‌های تحت حق نشر نگه نمی‌داریم. آزمون‌ها از نمونه‌های ساختگی استفاده می‌کنند. گردش‌کارهای GitHub Actions هر چهار هدف ۶۴ بیتی لینوکس و ویندوز را می‌سازند، نسخهٔ مانیفست‌های افزونه را می‌سنجند و اسکن‌های CodeQL، Gitleaks، Semgrep و بررسی وابستگی‌ها را اجرا می‌کنند.
+در مخزن صفحه‌ای از کمیک‌های تحت حق نشر نگه نمی‌داریم. آزمون‌ها از نمونه‌های ساختگی استفاده می‌کنند. گردش‌کارهای GitHub Actions هر چهار هدف ۶۴ بیتی لینوکس و ویندوز را می‌سازند، نسخهٔ مانیفست‌های افزونه را می‌سنجند و اسکن‌های CodeQL، Gitleaks، Semgrep و بررسی وابستگی‌ها را اجرا می‌کنند. یادداشت نگهداری بالادست: هشدار `RUSTSEC-2026-0192` دربارهٔ `ttf-parser 0.25.1` از طریق `cosmic-text 0.19.0` و `fontdb 0.23.0` وارد می‌شود؛ نسخهٔ `fontdb 0.24.0` این وابستگی را حذف کرده و به‌محض انتشار نسخهٔ سازگار `cosmic-text` به‌روز خواهد شد.
 
 ## نویسنده
 

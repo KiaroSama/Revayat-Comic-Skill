@@ -1,10 +1,10 @@
-# Revayat Comic CLI 2.0.7
+# Revayat Comic CLI 2.0.8
 
 `revayat-comic` imports comic pages, prepares translation worksheets, sets Persian lettering in the cleaned artwork, and exports CBZ, PDF, or page images. The executable uses Rust for the local pipeline and includes the Vazir fonts and Persian terminology data. Hosted OCR and translation are optional.
 
 ## Build and stage
 
-Use Rust 1.100.0 and the host linker. The workspace targets 64-bit Windows and Linux on x64 and arm64. Build from the repository root.
+Use Rust 1.100.1 and the host linker. The workspace targets 64-bit Windows and Linux on x64 and arm64. Build from the repository root.
 
 Windows, in PowerShell 7 with the MSVC build tools:
 

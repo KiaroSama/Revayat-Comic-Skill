@@ -71,6 +71,8 @@ fn finding(report: &Value, id: &str) -> bool {
 #[test]
 fn dropped_source_letters_require_resolution_in_every_source_script() {
     for (language, source) in [
+        ("en-US", "爆発"),
+        ("en-US", "ゴゴ Ω"),
         ("es", "Sí"),
         ("es", "Si\u{0301}"),
         ("ja", "止まれ"),
@@ -155,14 +157,65 @@ fn partial_phrase_matches_cannot_waive_dropped_source_text() {
 }
 
 #[test]
+fn duplicate_matching_preserves_accents_and_stored_transcription() {
+    let decomposed = "Si\u{0301}";
+    let fixture = setup(
+        "es",
+        json!([
+            {"id":"active", "kind":"caption", "bbox":[30,30,220,120], "source_text":"Si", "target_text":"بله", "locked":true, "angle":0},
+            {"id":"dropped", "kind":"caption", "bbox":[50,50,100,80], "source_text":decomposed, "state":"dropped"}
+        ]),
+    );
+    let refused = check(&fixture, true);
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    assert!(finding(&json_stdout(&refused), "dropped"));
+
+    let mut doc = document(&fixture);
+    doc["pages"][0]["regions"][0]["source_text"] = json!("Sí");
+    write_doc(&fixture, &doc);
+    render(&fixture);
+    let before = fs::read(fixture.cwd.join(DOC)).unwrap();
+    success(&check(&fixture, true));
+    assert_eq!(fs::read(fixture.cwd.join(DOC)).unwrap(), before);
+    assert_eq!(
+        document(&fixture)["pages"][0]["regions"][1]["source_text"],
+        decomposed
+    );
+}
+
+#[test]
+fn explicit_duplicate_target_does_not_fall_back_to_another_region() {
+    let fixture = setup(
+        "en",
+        json!([
+            {"id":"active", "kind":"caption", "bbox":[30,30,220,120], "source_text":"Please open the door", "target_text":"لطفا در را باز کن", "locked":true, "angle":0},
+            {"id":"kept", "kind":"caption", "bbox":[50,50,30,20], "source_text":"OPEN", "state":"kept"},
+            {"id":"dropped", "kind":"caption", "bbox":[50,50,30,20], "source_text":"OPEN", "state":"dropped", "duplicate_of":"active"}
+        ]),
+    );
+    success(&check(&fixture, true));
+
+    let mut doc = document(&fixture);
+    doc["pages"][0]["regions"][2]["drop_reason"] =
+        json!("Reviewer confirmed a duplicate detection");
+    for id in ["nonexistent", "kept", "dropped", ""] {
+        doc["pages"][0]["regions"][2]["duplicate_of"] = json!(id);
+        write_doc(&fixture, &doc);
+        let refused = check(&fixture, true);
+        assert_eq!(refused.status.code(), Some(1), "{id}: {refused:?}");
+        assert!(finding(&json_stdout(&refused), "dropped"), "{id}");
+    }
+}
+
+#[test]
 fn duplicate_coverage_requires_complete_geometry_and_complete_word_sequence() {
     let fixture = setup(
         "en",
         json!([
             {"id":"active", "kind":"caption", "bbox":[30,30,160,120], "source_text":"Please OPEN the door", "target_text":"لطفا در را باز کن", "locked":true, "angle":0},
             {"id":"contained", "kind":"caption", "bbox":[50,50,100,80], "source_text":" open, THE door! ", "state":"dropped"},
-            {"id":"partial", "kind":"caption", "bbox":[110,30,160,120], "source_text":"Please OPEN the door", "state":"dropped"},
-            {"id":"reordered", "kind":"caption", "bbox":[30,30,160,120], "source_text":"door the OPEN Please", "state":"dropped"}
+            {"id":"partial", "kind":"caption", "bbox":[110,30,160,120], "source_text":"Please OPEN the door", "state":"dropped", "duplicate_of":"active"},
+            {"id":"reordered", "kind":"caption", "bbox":[30,30,160,120], "source_text":"door the OPEN Please", "state":"dropped", "duplicate_of":"active"}
         ]),
     );
     let report = check(&fixture, true);
@@ -175,10 +228,24 @@ fn duplicate_coverage_requires_complete_geometry_and_complete_word_sequence() {
 
     let mut doc = document(&fixture);
     for i in [2, 3] {
-        doc["pages"][0]["regions"][i]["drop_reason"] =
+        let region = &mut doc["pages"][0]["regions"][i];
+        region.as_object_mut().unwrap().remove("duplicate_of");
+        region["drop_reason"] =
             json!("Reviewer checked the original and confirmed a duplicate detector box");
     }
     write_doc(&fixture, &doc);
     success(&check(&fixture, true));
     success(&export(&fixture));
+}
+
+#[test]
+fn japanese_marks_and_supplementary_han_keep_english_edition_protection() {
+    let fixture = setup(
+        "en",
+        json!([
+            {"id":"iter", "kind":"sfx", "bbox":[30,30,80,40], "source_text":"人々ゴゴ", "state":"dropped"},
+            {"id":"supp", "kind":"sfx", "bbox":[30,80,80,40], "source_text":"𠮷ゴゴ", "state":"dropped"}
+        ]),
+    );
+    success(&check(&fixture, true));
 }

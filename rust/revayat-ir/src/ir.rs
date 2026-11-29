@@ -431,8 +431,8 @@ pub fn sfx_conflict(doc: &ComicDocument) -> Option<String> {
 
 pub use textcore_rs::port::{ensure_rli_pdi, ensure_rlm_rli_pdi, normalize_persian_text};
 
-const SCRIPT_NAMES: [&str; 7] = [
-    "arabic", "latin", "hiragana", "katakana", "han", "hangul", "cyrillic",
+const SCRIPT_NAMES: [&str; 8] = [
+    "arabic", "latin", "hiragana", "katakana", "han", "hangul", "cyrillic", "other",
 ];
 fn script(ch: char) -> Option<&'static str> {
     Some(match u32::from(ch) {
@@ -440,9 +440,16 @@ fn script(ch: char) -> Option<&'static str> {
         0x0041..=0x005a | 0x0061..=0x007a | 0x00c0..=0x024f => "latin",
         0x3040..=0x309f => "hiragana",
         0x30a0..=0x30ff | 0x31f0..=0x31ff | 0xff66..=0xff9f => "katakana",
-        0x3400..=0x4dbf | 0x4e00..=0x9fff | 0xf900..=0xfaff => "han",
+        0x3005
+        | 0x3007
+        | 0x303b
+        | 0x3400..=0x4dbf
+        | 0x4e00..=0x9fff
+        | 0xf900..=0xfaff
+        | 0x20000..=0x323af => "han",
         0xac00..=0xd7af | 0x1100..=0x11ff | 0x3130..=0x318f => "hangul",
         0x0400..=0x04ff => "cyrillic",
+        _ if ch.is_alphabetic() => "other",
         _ => return None,
     })
 }
@@ -509,7 +516,7 @@ pub fn foreign_script_guard(
     let c = script_counts(source_text);
     let kana = c["hiragana"] + c["katakana"];
     let han = c["han"];
-    let other = c["latin"] + c["arabic"] + c["hangul"] + c["cyrillic"];
+    let other = c["latin"] + c["arabic"] + c["hangul"] + c["cyrillic"] + c["other"];
     if other == 0 && kana > 0 {
         ForeignScriptGuard::ProtectedJapanese
     } else if other == 0 && han > 0 {

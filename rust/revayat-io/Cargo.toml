@@ -2,7 +2,7 @@
 name = "revayat-io"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.100.0"
+rust-version = "1.100.1"
 publish = false
 description = "Pure Rust comic page readers, exporters and package verification"
 build = false

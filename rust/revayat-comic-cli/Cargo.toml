@@ -1,8 +1,8 @@
 [package]
 name = "revayat-comic-cli"
-version = "2.0.7"
+version = "2.0.8"
 edition = "2024"
-rust-version = "1.100.0"
+rust-version = "1.100.1"
 publish = false
 license = "GPL-3.0-only"
 
@@ -24,6 +24,7 @@ num-bigint = "0.5.1"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0", features = ["float_roundtrip"] }
 time = { version = "0.3.55", features = ["std"] }
+unicode-normalization = "0.1"
 
 [dev-dependencies]
 time = { version = "0.3.55", features = ["macros", "parsing"] }

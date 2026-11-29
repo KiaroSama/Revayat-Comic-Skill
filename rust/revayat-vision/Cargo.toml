@@ -2,7 +2,7 @@
 name = "revayat-vision"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.100.0"
+rust-version = "1.100.1"
 publish = false
 description = "Comic image preparation, Persian lettering, and artwork QA"
 

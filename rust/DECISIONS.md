@@ -1,6 +1,6 @@
 # Pure-Rust v2.0.0 Architecture & Migration Decisions
 
-- **Toolchain:** Rust `1.100.0` (`edition = "2024"`, `#![forbid(unsafe_code)]`), single root `Cargo.toml` workspace with 14 crates and a single root `Cargo.lock` (zero PyO3, zero Python).
+- **Toolchain:** Rust `1.100.1` (`edition = "2024"`, `#![forbid(unsafe_code)]`), single root `Cargo.toml` workspace with 14 crates and a single root `Cargo.lock` (zero PyO3, zero Python).
 - **Build & release matrix:** 4 64-bit targets only (`x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `x86_64-pc-windows-msvc`, `aarch64-pc-windows-msvc`). 32-bit and macOS are excluded by default.
 - **PDF stack:** Pure Rust (`lopdf` + `pdf-writer` + `hayro`) with R01 stencil-mask and Form XObject pixel-budget checks prior to raster allocation, replacing PyMuPDF.
 - **Archive & review formats:** Pure Rust CBR (`rars`), CBZ (`zip`), and Persian RTL DOCX (`quick-xml`).

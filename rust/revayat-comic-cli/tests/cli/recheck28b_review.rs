@@ -32,14 +32,16 @@ fn comparison(fixture: &Fixture, flags: &Value, region_id: &str) -> RgbImage {
         .iter()
         .find(|item| item["region_id"] == region_id)
         .unwrap();
-    image::open(
+    let image::DynamicImage::ImageRgb8(rgb) = image::open(
         fixture
             .cwd
             .join("work/review")
             .join(item["crop_path"].as_str().unwrap()),
     )
-    .unwrap()
-    .into_rgb8()
+    .unwrap() else {
+        panic!("review comparison must be encoded as RGB8");
+    };
+    rgb
 }
 
 fn source_page(width: u32, height: u32) -> RgbImage {
@@ -57,7 +59,7 @@ fn rendered_page(source: &RgbImage) -> RgbImage {
 
 #[test]
 fn full_page_reviews_keep_every_native_pixel_beyond_the_old_width_cap() {
-    for (width, height, expected) in [(901, 93, (1806, 93)), (1200, 180, (2404, 180))] {
+    for (width, height, expected) in [(901, 93, (1806, 93)), (2400, 1800, (4804, 1800))] {
         let source = source_page(width, height);
         let rendered = rendered_page(&source);
         let fixture = setup(&source, &rendered, json!([]));
@@ -69,6 +71,8 @@ fn full_page_reviews_keep_every_native_pixel_beyond_the_old_width_cap() {
                 expected,
                 "full-page review is always 1:1"
             );
+            assert_eq!(page.get_pixel(width, 0), &Rgb([210, 40, 120]));
+            assert_eq!(page.get_pixel(width + 3, height - 1), &Rgb([210, 40, 120]));
             for (x, y, pixel) in source.enumerate_pixels() {
                 assert_eq!(page.get_pixel(x, y), pixel, "source pixel {x},{y}");
                 assert_eq!(

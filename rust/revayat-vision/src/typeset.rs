@@ -167,7 +167,7 @@ pub fn typeset_page_with_occupied(
     let mut image = page.clone();
     let mut output = Vec::new();
     let explicit_balloons = regions.iter().any(|r| r.is_balloon);
-    let cap = page_font_cap(regions);
+    let cap = page_font_cap(regions, explicit_balloons);
     for region in regions {
         region.bounds.checked(page.dimensions())?;
         if let Some(mask) = &region.interior {
@@ -214,7 +214,14 @@ pub fn typeset_page_with_occupied(
         }
         let cap = if uses_balloon_cap(region, explicit_balloons) {
             let room = bounds.width().min(bounds.height());
-            cap.min((room.saturating_mul(4) / 10).clamp(18, 72))
+            let local = (room.saturating_mul(4) / 10).clamp(18, 72);
+            if region.is_balloon && room > 96 && short_speech(&logical) {
+                local.min(52)
+            } else if region.is_balloon && bounds.width() < bounds.height() {
+                cap.max(28).min(local)
+            } else {
+                cap.min(local)
+            }
         } else {
             region.max_size
         };
@@ -285,8 +292,12 @@ fn uses_balloon_cap(region: &TextRegion, explicit_balloons: bool) -> bool {
     }
 }
 
-fn page_font_cap(regions: &[TextRegion]) -> u32 {
-    let explicit_balloons = regions.iter().any(|r| r.is_balloon);
+fn short_speech(text: &str) -> bool {
+    let paragraphs = crate::typefit::tokens(text);
+    matches!(paragraphs.as_slice(), [words] if (1..=2).contains(&words.len()))
+}
+
+fn page_font_cap(regions: &[TextRegion], explicit_balloons: bool) -> u32 {
     let mut sizes = regions
         .iter()
         .filter(|r| uses_balloon_cap(r, explicit_balloons))
