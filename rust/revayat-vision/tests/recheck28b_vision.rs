@@ -366,7 +366,7 @@ fn rotated_proof_refuses_erased_rasters_and_invalid_placement() -> Result<()> {
 }
 
 #[test]
-fn wide_uniform_screentone_keeps_textured_ring_cleanup() -> Result<(), Box<dyn std::error::Error>> {
+fn wide_uniform_screentone_keeps_textured_ring_cleanup() -> Result<()> {
     let source = RgbImage::from_fn(300, 180, |x, y| {
         let letter = (60..240).contains(&x) && (72..108).contains(&y);
         let dot = x % 4 == 0 && y % 5 < 2;
@@ -388,8 +388,8 @@ fn wide_uniform_screentone_keeps_textured_ring_cleanup() -> Result<(), Box<dyn s
             }])
         }),
     };
-    let (cleaned, strategy) = clean::clean_region(&source, &mask, None, None)?;
-    assert_eq!(strategy, clean::CleanStrategy::Inpaint);
+    let (cleaned, strategy) = clean_region(&source, &mask, None, None)?;
+    assert_eq!(strategy, CleanStrategy::Inpaint);
     let shades: std::collections::BTreeSet<u8> = (70..230)
         .flat_map(|x| (78..102).map(move |y| cleaned.get_pixel(x, y)[0]))
         .collect();
