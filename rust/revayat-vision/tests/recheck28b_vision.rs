@@ -390,9 +390,12 @@ fn wide_uniform_screentone_keeps_textured_ring_cleanup() -> Result<()> {
     };
     let (cleaned, strategy) = clean_region(&source, &mask, None, None)?;
     assert_eq!(strategy, CleanStrategy::Inpaint);
-    let shades: std::collections::BTreeSet<u8> = (70..230)
-        .flat_map(|x| (78..102).map(move |y| cleaned.get_pixel(x, y)[0]))
-        .collect();
+    let mut shades = std::collections::BTreeSet::new();
+    for x in 70..230 {
+        for y in 78..102 {
+            shades.insert(cleaned.get_pixel(x, y)[0]);
+        }
+    }
     assert!(shades.contains(&187) && shades.contains(&246), "{shades:?}");
     Ok(())
 }
