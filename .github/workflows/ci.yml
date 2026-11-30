@@ -1,17 +1,13 @@
 name: CI
 
-on:
-  push:
-    branches: [main]
-  pull_request:
-  workflow_dispatch:
+on: workflow_dispatch
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.ref }}-${{ github.sha }}
+  cancel-in-progress: false
 
 jobs:
   hygiene:
@@ -19,7 +15,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Verify zero Python source files and zero PyO3 in Cargo.lock
@@ -67,6 +63,9 @@ jobs:
     name: Rust workspace (${{ matrix.platform }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
+    env:
+      BIN_NAME: ${{ matrix.bin }}
+      PLATFORM: ${{ matrix.platform }}
     strategy:
       fail-fast: false
       matrix:
@@ -88,9 +87,12 @@ jobs:
             target: aarch64-pc-windows-msvc
             bin: revayat-comic.exe
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
       - name: Install Rust 1.100.1
         shell: bash
         run: |
@@ -107,11 +109,95 @@ jobs:
       - name: Test workspace
         shell: bash
         run: cargo test --workspace --locked
-      - name: Build and smoke-test release binary
+      - name: Build and stage the release binary
         shell: bash
         run: |
           set -euo pipefail
-          cargo build --release --locked -p revayat-comic-cli --target "${{ matrix.target }}"
+          tree=$(cargo tree --locked -p revayat-comic-cli)
+          if grep -Eq '\bpyo3 v' <<< "$tree"; then
+            echo 'The standalone CLI depends on PyO3' >&2
+            exit 1
+          fi
+          release_target=$(mktemp -d "$RUNNER_TEMP/revayat-release-target.XXXXXX")
+          trap 'rm -rf -- "$release_target"' EXIT
+          cargo build --release --locked -p revayat-comic-cli --target "${{ matrix.target }}" --target-dir "$release_target"
           mkdir -p bin
-          cp "target/${{ matrix.target }}/release/${{ matrix.bin }}" "bin/${{ matrix.bin }}"
-          "./bin/${{ matrix.bin }}" doctor --json
+          mv "$release_target/${{ matrix.target }}/release/$BIN_NAME" "bin/$BIN_NAME"
+      - name: Verify imports and smoke-test the staged binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import struct
+          import subprocess
+
+          binary = Path("bin", os.environ["BIN_NAME"]).resolve()
+          platform = os.environ["PLATFORM"]
+          if os.name == "nt":
+              # PE32+ has separate directories for normal and delay-loaded imports.
+              pe = binary.read_bytes()
+              header = struct.unpack_from("<I", pe, 0x3C)[0]
+              machine, sections = struct.unpack_from("<HH", pe, header + 4)
+              optional_size = struct.unpack_from("<H", pe, header + 20)[0]
+              optional = header + 24
+              assert pe[:2] == b"MZ" and pe[header:header + 4] == b"PE\0\0"
+              assert machine == {"windows-x64": 0x8664, "windows-arm64": 0xAA64}[platform]
+              assert struct.unpack_from("<H", pe, optional)[0] == 0x20B
+              table = optional + optional_size
+
+              def file_offset(rva):
+                  for index in range(sections):
+                      address, size, pointer = struct.unpack_from("<III", pe, table + 40 * index + 12)
+                      if address <= rva < address + size:
+                          return pointer + rva - address
+                  raise ValueError(f"Unmapped PE import RVA: {rva:#x}")
+
+              imports = []
+              directories = struct.unpack_from("<I", pe, optional + 108)[0]
+              for index, stride, name_field in ((1, 20, 12), (13, 32, 4)):
+                  if directories <= index:
+                      continue
+                  rva, size = struct.unpack_from("<II", pe, optional + 112 + 8 * index)
+                  if not rva:
+                      continue
+                  descriptors = file_offset(rva)
+                  for offset in range(descriptors, descriptors + size - stride + 1, stride):
+                      fields = pe[offset:offset + stride]
+                      if not any(fields):
+                          break
+                      if index == 13:
+                          assert struct.unpack_from("<I", fields)[0] == 1, "Expected delay import RVAs"
+                      name_rva = struct.unpack_from("<I", fields, name_field)[0]
+                      name = file_offset(name_rva)
+                      imports.append(pe[name:pe.index(b"\0", name)].decode("ascii").lower())
+                  else:
+                      raise ValueError("Unterminated PE import directory")
+              assert not [dll for dll in imports if dll.startswith("python3") and dll.endswith(".dll")], imports
+          else:
+              linked = subprocess.check_output(["ldd", str(binary)], text=True, encoding="utf-8")
+              assert "libpython" not in linked.lower() and "not found" not in linked, linked
+
+          logs = binary.parent.parent / "logs"
+          existing = set(logs.glob("revayat-comic_*.log"))
+          try:
+              report = json.loads(subprocess.check_output([str(binary), "doctor", "--json"]))
+              expected = {
+                  "hotcore-rs", "pixcore-rs", "maskcore-rs", "textcore-rs", "detectcore-rs",
+                  "qacore-rs", "cleancore-rs", "layoutcore-rs", "packcore-rs",
+              }
+              assert report["ok"] is True and report["kernels"].keys() == expected, report
+              assert all(result is True for result in report["kernels"].values()), report
+              print(json.dumps(report, sort_keys=True))
+          finally:
+              for log in set(logs.glob("revayat-comic_*.log")) - existing:
+                  log.unlink()
+          PY
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: revayat-comic-bin-${{ matrix.platform }}
+          path: bin/${{ matrix.bin }}
+          if-no-files-found: error

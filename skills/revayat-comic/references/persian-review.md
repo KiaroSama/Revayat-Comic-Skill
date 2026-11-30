@@ -65,3 +65,15 @@ and [review lenses](https://github.com/Mojtaba-Alehosseini/persian-skill/blob/42
 No upstream prose, scripts, literary samples or model were imported. Existing
 source-language guidance, conservative typography and mask-only editing remain
 unchanged; this route adds no default parallel workers or automatic approval.
+## Review against a paired edition
+
+Match pages by panel sequence and artwork before comparing the dialogue. A
+translation edition can split a spread or add intro cards. Keep the source
+edition's page order, geometry, credits, and numbered artwork.
+
+Compare wording and lettering in separate passes. In the first pass, track
+who speaks, which name or honorific the source actually supports, the strength
+of each claim, and the glossary for repeated terms. In the second pass, compare
+the role and placement of the ink. Use the same reviewed family and weight for
+similar speech, thought, narration, emphasis, or effects. Check the original
+ink against the intended cleanup stage before typesetting.

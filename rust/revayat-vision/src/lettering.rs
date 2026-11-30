@@ -154,10 +154,13 @@ pub fn render(
     }
     let mut font = Shaper::new()?;
     let text = crate::bidi::ensure_rli_pdi(text)?;
+    let rtl = crate::bidi::is_rtl_text(&text);
     let angle = measured.angle.to_radians();
     let (sin, cos) = angle.sin_cos();
     for size in (1..=max_size).rev() {
-        let body = font.draw(&text, size as f32, style.weight())?.pixels;
+        let body = font
+            .draw_in_direction(&text, size as f32, style, rtl)?
+            .pixels;
         if body.is_empty() {
             break;
         }

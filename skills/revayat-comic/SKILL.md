@@ -3,7 +3,7 @@ name: revayat-comic
 description: Translate manga, manhwa, manhua and Western comics into Persian and produce a finished CBZ, PDF or folder of pages. Detects panels, speech balloons and sound effects, reads them with your own eyes from rendered crops, removes the original lettering without altering the artwork, and typesets real right-to-left Persian into each balloon. Use for translating a manga chapter, a webtoon, a comic, a CBZ/CBR archive or a comic PDF into Persian (فارسی).
 license: GPL-3.0-or-later
 allowed-tools: Read, Write, Edit, Bash, Glob, Grep, Task, Agent, AskUserQuestion
-metadata: {"homepage":"https://github.com/KiaroSama/Revayat-Comic-Skill","version":"2.0.8","requires":{"bins":["revayat-comic"]}}
+metadata: {"homepage":"https://github.com/KiaroSama/Revayat-Comic-Skill","version":"2.1.0","requires":{"bins":["revayat-comic"]}}
 ---
 
 # Revayat Comic: comics into Persian
@@ -23,7 +23,7 @@ The examples use the standalone v2 `revayat-comic` on `PATH`. Set `DRAFT` to a U
 ### Six-stage workflow and on-art editing
 
 Every comic translation runs through the **six-stage multi-agent workflow** in `references/multi-agent-workflow.md`:
-1. **Initial Translation (`ترجمه اولیه`)**: Web-search official series character names, honorifics, and canon terminology first; draft natural spoken Persian applying `references/voice/persian/SKILL.md` and `references/voice/humanizer/SKILL.md` (v4.0.0).
+1. **Initial Translation (`ترجمه اولیه`)**: Web-search official series character names, honorifics, and canon terminology first. Draft and review natural Persian using both guides in `references/voice/index.md`. Match the speaker and distinguish dialogue, thought, narration, emphasis, and effect lettering. Preserve the full meaning before fitting the text.
 2. **Layout & Typesetting Planning (`صفحه آرایی`)**: Set balanced line breaks, generous line spacing (`>= 1.38x`), RTL punctuation, anti-overlap badge/title checks, and classify each region as `typeset` (clean uniform bubble) vs `fullpage_edit` (on-art/speedlines/maps/covers/SFX).
 3. **Bilingual and tone review**: Check the Persian against the source crops and run `revayat-comic voice lint "$DRAFT" --check --style` on a UTF-8 draft file.
 4. **Apply the translation**: Merge the worksheets, refresh masks, then clean and typeset. Prefer Rust for crisp tilted captions and SFX over halftone. If an on-art region needs a model edit, follow `references/fullpage-image-edit.md`: measure its outline, give the crop 120-240 px of context beyond the lettering effects, and exclude kept graphics. Use `clean --external-dir` for approved clean-only repairs and `typeset --external-dir` only for approved composites that already contain lettering.
@@ -146,9 +146,8 @@ script's.** For each `$WORK/worksheets/pNNNN.txt`, write
 
 **One page at a time, merged before the next one starts.** This is the default
 and it is the only order that keeps the guarantee below true.
-Read `references/voice/index.md` before drafting or reviewing prose. For comic
-translation, use `references/voice/persian/SKILL.md` and its bundled guides
-(`register-guide.md`, `pitfalls.md`, and `ai-tells.md` inside that folder).
+Read `references/voice/index.md` and both Persian guides before drafting or
+reviewing prose. Use their references on register, idioms and orthography.
 Write every speech balloon in natural spoken Persian. Match the character's
 voice, their listener, and the scene's tension. Use contractions and colloquial
 verbs the speaker would say, such as `می‌خوام` or `گفتم که`, and let connected
@@ -439,6 +438,23 @@ Refresh masks after merging worksheets: source text, language, geometry, or keep
 revayat-comic mask --doc "$WORK/comic.json"
 revayat-comic clean --doc "$WORK/comic.json"
 ```
+
+When delivering separate cleanup PDFs, set `OUT_DIR` to the delivery folder.
+Capture and inspect the balloon edition before clearing on-art lettering.
+Keep both PDFs beside the translated edition with distinct filenames.
+
+```bash
+revayat-comic clean --doc "$WORK/comic.json" --capture-editions --bubbles-only
+revayat-comic export --doc "$WORK/comic.json" --cleanup-edition balloons --out "$OUT_DIR/01-balloons.pdf"
+revayat-comic clean --doc "$WORK/comic.json" --capture-editions
+revayat-comic export --doc "$WORK/comic.json" --cleanup-edition all-lettering --out "$OUT_DIR/02-all-lettering.pdf"
+revayat-comic qa package --doc "$WORK/comic.json" --package "$OUT_DIR/01-balloons.pdf"
+revayat-comic qa package --doc "$WORK/comic.json" --package "$OUT_DIR/02-all-lettering.pdf"
+```
+
+Use approved external repairs with the relevant `clean` call when required.
+The cleanup PDFs preserve native samples and paper geometry. Continue to
+typesetting and strict review before exporting the final translation.
 
 Inspect the cleaned pages before setting new text. For masked on-art lettering over halftone or screentone, Rust uses nearby texture to fill the cleared strokes. Check the dots at 2x. Reject white wipe boxes and smeared texture. If an on-art region needs a cropped model edit, follow `references/fullpage-image-edit.md` and start with `clean --bubbles-only` for that page. Keep every page at its original dimensions and leave unapproved effects untouched.
 

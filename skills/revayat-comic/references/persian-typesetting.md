@@ -16,13 +16,18 @@ again the moment a Latin word or a number appears in it.
 `rust/revayat-vision/tests/pipeline.rs`; regression cases for embedded isolates
 and Persian join controls are in `tests/audit_regressions.rs` in that crate.
 
-## The font is Vazir
+## Bundled fonts
 
 The skill bundles the SIL OFL-1.1 **Vazir** family in `assets/fonts/`:
 `Vazir-Regular.ttf`, `Vazir-Medium.ttf`, and `Vazir-Bold.ttf`, together with the
 font license. The renderer loads those embedded faces into its own font
-database. It does not depend on a font installed on the host, and the current
-`typeset` command has no custom-font flag.
+database and defaults to Vazir. Select the bundled Persian **Estedad** family
+with `style: font-estedad` when a reviewed thought, caption, or display region
+needs a distinct face. Both families have regular, medium, and bold weights.
+Combine `font-estedad` with `italic`, `bold`, or `bold-italic` as appropriate.
+The renderer uses bundled fonts and the region's recorded family in visual
+QA. Keep dialogue readable and use a distinct face consistently for the same
+role across pages.
 
 ## Shaping and bidi
 
@@ -112,6 +117,7 @@ tokens, case-insensitive):
 | `bold` | Selects the bundled bold weight |
 | `italic` | Oblique shear on the already shaped raster so Persian letters stay connected |
 | `bold-italic` | Combines bold weight and oblique shear |
+| `font-estedad` | Selects Estedad for this region; omission keeps Vazir |
 | `outline` | Contrasting outer halo around glyphs (for titles, signs, and SFX over art) |
 | `shadow` | Subtle 2px offset drop shadow behind glyphs |
 | `shout` | Bold emphasis within the applicable font-size cap |

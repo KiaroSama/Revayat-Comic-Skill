@@ -10,6 +10,6 @@
   "certificate_sha256": "6024ab083106c086fe894bbf596057eb7fbf63d0dc69addbce6fe49456b10f55",
   "not_before_utc": "2026-11-24T08:33:36Z",
   "not_after_utc": "2028-11-23T08:33:36Z",
-  "scope": "Detached OpenSSL SHA-256 signatures for 4-target 64-bit release ZIP archives and SHA256SUMS; self-signed publisher key, not commercial OS CA Authenticode",
+  "scope": "Detached SHA-256 signatures for four release ZIP archives and SHA256SUMS, plus Windows Authenticode from the same pinned self-signed publisher certificate",
   "verification_command": "openssl dgst -sha256 -verify publisher.pem -signature SHA256SUMS.sig SHA256SUMS"
 }

@@ -236,6 +236,45 @@ fn panel_geometry_changes_invalidate_rendering_and_rebuilding_recovers() -> Resu
 }
 
 #[test]
+fn selected_font_and_fit_evidence_only_invalidate_the_rendering() -> Result<(), IrError> {
+    let tmp = tempfile::tempdir()?;
+    let mut doc = publication_doc(tmp.path())?;
+    doc.pages[0].regions[0]
+        .extra
+        .insert("style".into(), json!("bold-italic, font-estedad"));
+    assert!(stages::stale_pages(&doc, "masks")?.is_empty());
+    assert!(stages::stale_pages(&doc, "clean")?.is_empty());
+    assert_eq!(stages::stale_pages(&doc, "typeset")?, ["p0001"]);
+    assert_eq!(stages::stale_pages(&doc, "export")?, ["p0001"]);
+
+    doc.pages[0].regions[0].typeset = serde_json::from_value(json!({
+        "status": "fit",
+        "font_size": 24.0,
+        "font": {
+            "family": "estedad",
+            "sha256": "946d8dc437d5c5e938a6785348c10194d323e3c9b48c8b83ff4c22fae6ba1add",
+            "weight": 700,
+            "synthetic_italic": true
+        }
+    }))?;
+    stages::stamp_stage(&mut doc, "typeset", Default::default(), None, None)?;
+    assert!(stages::stale_pages(&doc, "typeset")?.is_empty());
+    let original = doc.pages[0].regions[0].typeset.clone();
+
+    let mut font = original["font"].clone();
+    font["sha256"] = json!("changed");
+    doc.pages[0].regions[0].typeset.insert("font".into(), font);
+    assert_eq!(stages::stale_pages(&doc, "typeset")?, ["p0001"]);
+    doc.pages[0].regions[0].typeset = original;
+    doc.pages[0].regions[0]
+        .typeset
+        .insert("font_size".into(), json!(25.0));
+    assert_eq!(stages::stale_pages(&doc, "typeset")?, ["p0001"]);
+    assert!(stages::stale_pages(&doc, "clean")?.is_empty());
+    Ok(())
+}
+
+#[test]
 fn adding_or_removing_panels_also_invalidates_rendering() -> Result<(), IrError> {
     let tmp = tempfile::tempdir()?;
     let mut doc = publication_doc(tmp.path())?;

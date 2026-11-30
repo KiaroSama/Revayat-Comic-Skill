@@ -16,7 +16,7 @@ use crate::{
     export::{ExportFormat, ExportOptions, ExportPage, ExportReport, ManifestPage},
     fsutil::{atomic_file, canonical_destination, digest, file_digest, lock, parent, read_file},
     geometry::validate_paper,
-    images::{appearance, decode_image, image_extension, pixel_digest},
+    images::{appearance, decode_image, image_extension, native_pixel_digest, pixel_digest},
     inputs::{MAX_MEMBER_BYTES, MAX_PAGE_PIXELS, MAX_TOTAL_BYTES},
     invalid,
 };
@@ -91,6 +91,14 @@ fn prepare(
         extension = "jpg".into();
         format = ImageFormat::Jpeg;
     }
+    if pdf {
+        // The PDF writer stores floating-point input at 8 bits per channel.
+        image = match image {
+            image @ DynamicImage::ImageRgb32F(_) => DynamicImage::ImageRgb8(image.into_rgb8()),
+            image @ DynamicImage::ImageRgba32F(_) => DynamicImage::ImageRgba8(image.into_rgba8()),
+            image => image,
+        };
+    }
     let paper = pdf
         .then_some(page.paper.unwrap_or([f64::from(width), f64::from(height)]))
         .map(validate_paper)
@@ -108,6 +116,7 @@ fn prepare(
         },
         sha256: digest(&payload),
         pixels: pixel_digest(&rgb),
+        native_pixels: pdf.then(|| native_pixel_digest(&image)).transpose()?,
         appearance: appearance(&rgb),
         width,
         height,
@@ -183,6 +192,7 @@ fn report(
         path: out.to_path_buf(),
         pages: manifest.len(),
         draft: options.draft,
+        cleanup_edition: options.cleanup_edition,
         manifest,
         package_sha256: (format != ExportFormat::Dir)
             .then(|| file_digest(out))

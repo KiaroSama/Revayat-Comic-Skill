@@ -1,4 +1,4 @@
-# Revayat Comic CLI 2.0.8
+# Revayat Comic CLI 2.1.0
 
 `revayat-comic` imports comic pages, prepares translation worksheets, sets Persian lettering in the cleaned artwork, and exports CBZ, PDF, or page images. The executable uses Rust for the local pipeline and includes the Vazir fonts and Persian terminology data. Hosted OCR and translation are optional.
 
@@ -42,7 +42,10 @@ Keep each worksheet's fingerprint and region IDs. Fill in the source text and th
 revayat-comic worksheet merge --doc work/comic.json
 revayat-comic falint fix --doc work/comic.json
 revayat-comic mask --doc work/comic.json
-revayat-comic clean --doc work/comic.json --bubbles-only
+revayat-comic clean --doc work/comic.json --capture-editions --bubbles-only
+revayat-comic export --doc work/comic.json --cleanup-edition balloons --out 01-balloons.pdf
+revayat-comic clean --doc work/comic.json --capture-editions
+revayat-comic export --doc work/comic.json --cleanup-edition all-lettering --out 02-all-lettering.pdf
 revayat-comic typeset --doc work/comic.json
 revayat-comic qa check --strict --doc work/comic.json
 revayat-comic export --doc work/comic.json --out translated.cbz --review-docx review.docx
@@ -50,6 +53,11 @@ revayat-comic qa package --doc work/comic.json --package translated.cbz
 ```
 
 Use `.pdf` for a PDF or a directory path for page images. Export checks the original and rendered artifacts against their committed digests. Use `--draft` only for an unfinished edition. `review-docx --doc work/comic.json --out review.docx` creates the bilingual review file separately.
+
+The two cleanup editions are optional. Each is a lossless PDF tied to the
+captured stage, with native image and paper dimensions. Run `qa package` on
+each PDF. For standard delivery, use one full `clean` followed by typesetting,
+strict QA and ordinary export.
 
 - `glossary scan` adds recurring terms and `glossary check` reports drift. Both take `--doc`. `falint check` reports text issues without writing.
 - `watermark --doc work/comic.json --box x,y,w,h` marks a fixed erase rectangle. Run `mask` again before `clean`; omit `--bubbles-only` to process the watermark.

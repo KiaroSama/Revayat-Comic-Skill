@@ -542,3 +542,58 @@ fn worksheet_no_outline_suppresses_automatic_outlines_on_halftone() {
     assert_eq!(region["typeset"]["status"], "fit");
     assert!(region["typeset"].get("outline_px").is_none());
 }
+
+#[test]
+fn selected_persian_face_is_used_and_checked_on_artwork() {
+    let fixture = halftone_fixture();
+    render(&fixture);
+    let legacy = document(&fixture);
+    assert!(
+        legacy["pages"][0]["regions"][0]["typeset"]
+            .get("font")
+            .is_none()
+    );
+
+    stage(&fixture, "crops", &[]);
+    let worksheet = run(&fixture, &["worksheet", "build", "--doc", DOC]);
+    let draft = PathBuf::from(worksheet["built"][0].as_str().unwrap());
+    let filled = fs::read_to_string(&draft)
+        .unwrap()
+        .replace("fa: جرقه\n", "fa: جرقه\nstyle: font-estedad, bold-italic\n");
+    fs::write(draft.with_file_name("p0001.done.txt"), filled).unwrap();
+    run(&fixture, &["worksheet", "merge", "--doc", DOC]);
+    let merged = document(&fixture);
+    assert_eq!(
+        merged["pages"][0]["regions"][0]["style"],
+        "bold-italic, font-estedad"
+    );
+    assert_eq!(merged["pages"][0]["clean"], legacy["pages"][0]["clean"]);
+    assert_eq!(merged["pages"][0]["regions"][0]["typeset"], json!({}));
+    stage(&fixture, "typeset", &[]);
+    let mut rendered = document(&fixture);
+    let proof = json!({
+        "family": "estedad",
+        "weight": 700,
+        "synthetic_italic": true,
+        "sha256": "946d8dc437d5c5e938a6785348c10194d323e3c9b48c8b83ff4c22fae6ba1add",
+    });
+    assert_eq!(rendered["pages"][0]["regions"][0]["typeset"]["font"], proof);
+    let flags = review(&fixture);
+    assert_eq!(review_item(&flags, "spark")["font"], proof);
+    assert!(flags["pages"][0]["lettering_revision"].is_string());
+    assert!(!has_finding(
+        &qa(&fixture),
+        "missing-glyph-coverage",
+        "spark"
+    ));
+
+    rendered["pages"][0]["regions"][0]["typeset"]["font"]["sha256"] = json!("changed");
+    write_doc(&fixture, &rendered);
+    let check = fixture.run(&["qa", "check", "--strict", "--doc", DOC], b"");
+    assert_eq!(check.status.code(), Some(1), "{check:?}");
+    assert!(has_finding(
+        &json_stdout(&check),
+        "missing-typeset-proof",
+        "spark"
+    ));
+}

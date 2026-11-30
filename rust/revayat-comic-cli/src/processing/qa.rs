@@ -227,26 +227,43 @@ pub fn qa(path: &Path, strict: bool) -> Result<Value> {
                     warnings += 1;
                 }
             }
+            let native_fit = region.typeset.get("status").and_then(Value::as_str) == Some("fit");
+            let mut style = region
+                .extra
+                .get("style")
+                .and_then(Value::as_str)
+                .map_or_else(
+                    || Ok(Default::default()),
+                    revayat_vision::typestyle::style_flags,
+                )
+                .map_err(failed)?;
+            if region.typeset.get("weight").and_then(Value::as_str) == Some("medium") {
+                style.medium = true;
+            }
+            let expected_font = style.font_proof().map_err(failed)?;
+            let recorded_font = region.typeset.get("font");
+            let matching_font = match expected_font {
+                Some(font) => native_fit && recorded_font == Some(&json!(font)),
+                None => recorded_font.is_none(),
+            };
+            if !matching_font {
+                errors += 1;
+                findings.push(json!({
+                    "code": MISSING_TYPESET_PROOF,
+                    "page": page.id,
+                    "region": region.id,
+                    "detail": "Lettering font proof is missing or out of date. Rerun typeset.",
+                }));
+            }
             if let Some(final_page) = &rendered
-                && region.typeset.get("status").and_then(Value::as_str) == Some("fit")
+                && native_fit
+                && matching_font
             {
                 let angle_deg = region
                     .typeset
                     .get("angle_deg")
                     .and_then(Value::as_f64)
                     .unwrap_or(0.0) as f32;
-                let mut style = region
-                    .extra
-                    .get("style")
-                    .and_then(Value::as_str)
-                    .map_or_else(
-                        || Ok(Default::default()),
-                        revayat_vision::typestyle::style_flags,
-                    )
-                    .map_err(failed)?;
-                if region.typeset.get("weight").and_then(Value::as_str) == Some("medium") {
-                    style.medium = true;
-                }
                 let missing = if angle_deg.abs() >= revayat_vision::typestyle::MIN_ROTATION_DEG {
                     let placement =
                         serde_json::from_value(json!(region.typeset)).map_err(failed)?;

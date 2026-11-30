@@ -13,7 +13,7 @@ use crate::{
     archive::{zip_pages, zip_read},
     export::{ExportFormat, ManifestPage},
     fsutil::{canonical_destination, digest, file_digest, read_file},
-    images::{decode_image, image_extension, pixel_digest},
+    images::{decode_image, image_extension, native_pixel_digest, pixel_digest},
     inputs::{MAX_MEMBER_BYTES, MAX_PAGE_PIXELS, MAX_TOTAL_BYTES},
     invalid,
     order::natural_sort_order,
@@ -52,6 +52,16 @@ pub struct PackageReport {
 }
 
 impl PackageReport {
+    fn new(package: &Path, pages_expected: usize) -> Self {
+        Self {
+            ok: true,
+            package: package.to_path_buf(),
+            pages_expected,
+            pages_found: 0,
+            findings: Vec::new(),
+        }
+    }
+
     fn add(&mut self, code: &'static str, location: impl Into<String>, message: impl Into<String>) {
         debug_assert!(CODES.contains(&code), "undeclared package finding: {code}");
         self.ok = false;
@@ -95,6 +105,19 @@ impl PackageReport {
             }
         }
     }
+
+    fn verify_page_count(&mut self) {
+        if self.pages_found != self.pages_expected {
+            self.add(
+                "archive-page-count",
+                self.package.display().to_string(),
+                format!(
+                    "Found {} pages, expected {}",
+                    self.pages_found, self.pages_expected
+                ),
+            );
+        }
+    }
 }
 
 fn format_of(path: &Path) -> Result<ExportFormat, IoError> {
@@ -130,13 +153,24 @@ fn evidence<'a>(doc: &'a Value, path: &Path, format: ExportFormat) -> Result<&'a
                 "Package format does not match the recorded edition",
             ));
         }
-        let mut matches = editions
+        let matches = editions
             .values()
             .filter(|edition| edition["format"] == format);
-        if let Some(first) = matches.next()
-            && matches.next().is_none()
+        let mut candidates = matches.clone();
+        if let Some(first) = candidates.next()
+            && candidates.next().is_none()
         {
             return Ok(first);
+        }
+        if path.is_file() {
+            let hash = file_digest(path)?;
+            let mut matching_bytes =
+                matches.filter(|edition| edition["package_sha256"].as_str() == Some(hash.as_str()));
+            if let Some(exact) = matching_bytes.next()
+                && matching_bytes.next().is_none()
+            {
+                return Ok(exact);
+            }
         }
         return Err(invalid("No unique export evidence matches this package"));
     }
@@ -235,16 +269,39 @@ fn check_pdf(
                 "PDF paper dimensions changed",
             );
         }
-        if !plain
-            || (image.width(), image.height()) != (row.width, row.height)
-            || pixel_digest(&image.to_rgb8()) != row.pixels
+        let full_page = plain && (image.width(), image.height()) == (row.width, row.height);
+        if full_page
+            && let Some(expected) = &row.native_pixels
+            && native_pixel_digest(&image)? != *expected
         {
+            report.add(
+                "archive-page-appearance",
+                &row.page,
+                "PDF native samples or channel layout changed",
+            );
+        } else if !full_page || pixel_digest(&image.to_rgb8()) != row.pixels {
             report.add(
                 "archive-page-appearance",
                 &row.page,
                 "PDF page does not match the exported full-page image",
             );
         }
+    }
+    Ok(())
+}
+
+pub(crate) fn verify_pdf(path: &Path, rows: &[ManifestPage]) -> Result<(), IoError> {
+    if rows.is_empty() || rows.iter().any(|row| row.native_pixels.is_none()) {
+        return Err(invalid("PDF manifest is missing native sample evidence"));
+    }
+    let mut report = PackageReport::new(path, rows.len());
+    check_pdf(&mut report, path, rows)?;
+    report.verify_page_count();
+    if let Some(finding) = report.findings.first() {
+        return Err(invalid(format!(
+            "{}: {}: {}",
+            finding.location, finding.code, finding.message
+        )));
     }
     Ok(())
 }
@@ -257,13 +314,7 @@ pub fn check_package(package: &Path, doc_path: &Path) -> Result<PackageReport, I
     let pages = doc["pages"]
         .as_array()
         .ok_or_else(|| invalid("Chapter is missing its page list"))?;
-    let mut report = PackageReport {
-        ok: true,
-        package: package.to_path_buf(),
-        pages_expected: pages.len(),
-        pages_found: 0,
-        findings: Vec::new(),
-    };
+    let mut report = PackageReport::new(package, pages.len());
     let location = package.display().to_string();
     let format = match format_of(package) {
         Ok(format) => format,
@@ -284,7 +335,20 @@ pub fn check_package(package: &Path, doc_path: &Path) -> Result<PackageReport, I
                 );
             }
             match serde_json::from_value::<Vec<ManifestPage>>(evidence["manifest"].clone()) {
-                Ok(rows) => rows,
+                Ok(rows) => {
+                    if format == ExportFormat::Pdf
+                        && (evidence["cleanup_edition"].is_string()
+                            || rows.iter().any(|row| row.native_pixels.is_some()))
+                        && rows.iter().any(|row| row.native_pixels.is_none())
+                    {
+                        report.add(
+                            "archive-evidence",
+                            &location,
+                            "PDF manifest is missing native sample evidence",
+                        );
+                    }
+                    rows
+                }
                 Err(error) => {
                     report.add("archive-evidence", &location, error.to_string());
                     Vec::new()
@@ -319,15 +383,6 @@ pub fn check_package(package: &Path, doc_path: &Path) -> Result<PackageReport, I
     if let Err(e) = result {
         report.add("archive-invalid", &location, e.to_string());
     }
-    if report.pages_found != report.pages_expected {
-        report.add(
-            "archive-page-count",
-            &location,
-            format!(
-                "Found {} pages, expected {}",
-                report.pages_found, report.pages_expected
-            ),
-        );
-    }
+    report.verify_page_count();
     Ok(report)
 }

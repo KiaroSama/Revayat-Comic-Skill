@@ -137,9 +137,15 @@ fn completed_balloon_erasure_records_fill_and_reaches_strict_export() {
             import_page(&fixture, &original, &[kept, erased]);
             success(&fixture.run(&["mask", "--doc", DOC], b""));
             let args = if bubbles_only {
-                vec!["clean", "--doc", DOC, "--bubbles-only"]
+                vec![
+                    "clean",
+                    "--doc",
+                    DOC,
+                    "--bubbles-only",
+                    "--capture-editions",
+                ]
             } else {
-                vec!["clean", "--doc", DOC]
+                vec!["clean", "--doc", DOC, "--capture-editions"]
             };
             success(&fixture.run(&args, b""));
             let document = read_document(&fixture);

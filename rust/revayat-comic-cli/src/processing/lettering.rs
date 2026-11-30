@@ -1,4 +1,5 @@
 use super::*;
+use revayat_io::cleanup_editions::{self, CleanupEdition};
 use revayat_vision::{VisionError, clean, fullpage_edit, qa, typeset, typestyle};
 use std::collections::BTreeSet;
 
@@ -111,9 +112,50 @@ pub(super) fn excluded_balloon_regions(
         .collect()
 }
 
-pub fn clean(path: &Path, bubbles_only: bool, external: Option<&Path>) -> Result<Value> {
+fn cleared_ink(
+    strategy: clean::CleanStrategy,
+    original: &RgbImage,
+    cleaned: &RgbImage,
+    bounds: Rect,
+) -> bool {
+    match strategy {
+        clean::CleanStrategy::NoInk => false,
+        clean::CleanStrategy::External => bounds
+            .intersection(Rect([0, 0, original.width(), original.height()]))
+            .is_some_and(|area| {
+                (area.y()..area.bottom()).any(|y| {
+                    (area.x()..area.right())
+                        .any(|x| original.get_pixel(x, y) != cleaned.get_pixel(x, y))
+                })
+            }),
+        _ => true,
+    }
+}
+
+pub fn clean(
+    path: &Path,
+    bubbles_only: bool,
+    external: Option<&Path>,
+    capture_editions: bool,
+) -> Result<Value> {
     write_doc(path, "clean", |loaded| {
         let root = ir::doc_dir(loaded.path()).to_owned();
+        if capture_editions {
+            let doc = &loaded.document;
+            let stage = if doc.stages.contains_key("masks") {
+                "masks"
+            } else {
+                "mask"
+            };
+            if !doc.stages.contains_key(stage)
+                || stages::unverified_stages(doc).contains_key(stage)
+                || !stages::stale_pages(doc, stage).map_err(failed)?.is_empty()
+            {
+                return Err(failed(
+                    "Run mask with the current region decisions before capturing cleanup",
+                ));
+            }
+        }
         let policy = loaded.document.policy().to_owned();
         let source_lang = loaded
             .document
@@ -122,6 +164,7 @@ pub fn clean(path: &Path, bubbles_only: bool, external: Option<&Path>) -> Result
             .and_then(Value::as_str)
             .map(str::to_owned);
         for page in &mut loaded.document.pages {
+            cleanup_editions::clear(page);
             let native = original_native(&root, page)?;
             images::validate_preservation_image(&native).map_err(failed)?;
             let image = native.to_rgb8();
@@ -133,16 +176,39 @@ pub fn clean(path: &Path, bubbles_only: bool, external: Option<&Path>) -> Result
             let mut balloon_regions = Vec::new();
             let panels = page_panels(page)?;
             let neighbors = on_art_bounds(page)?;
-            let excluded = excluded_balloon_regions(page, &policy, source_lang.as_deref())?;
+            let mut excluded = excluded_balloon_regions(page, &policy, source_lang.as_deref())?;
+            if capture_editions {
+                excluded.extend(neighbors.iter().copied());
+            }
             let preserved = preserved_region_bounds(page, &policy, source_lang.as_deref())?;
             for (index, region) in page.regions.iter_mut().enumerate() {
-                if clears_balloon(region, &policy, source_lang.as_deref())
-                    && let Some(balloon) =
-                        resolve_balloon(&image, region, &panels, &neighbors, None)?
+                if capture_editions
+                    && (!bubbles_only || bubble_kind(region))
+                    && !protected_japanese(source_lang.as_deref(), region)
+                    && regions::region_state(region, &policy).map_err(failed)?
+                        == regions::RegionState::Pending
+                    && region.target_text.trim().is_empty()
+                    && !region.erase
+                    && region.state != Some(regions::RegionState::Erased)
                 {
-                    record_balloon(&image, region, balloon)?;
-                    balloons.push(balloon);
-                    balloon_regions.push(index);
+                    return Err(failed(format!(
+                        "Decide how to handle {} on {} before capturing cleanup",
+                        region.id, page.id
+                    )));
+                }
+                if clears_balloon(region, &policy, source_lang.as_deref()) {
+                    if let Some(balloon) =
+                        resolve_balloon(&image, region, &panels, &neighbors, None)?
+                    {
+                        record_balloon(&image, region, balloon)?;
+                        balloons.push(balloon);
+                        balloon_regions.push(index);
+                    } else if capture_editions && bubble_kind(region) {
+                        return Err(failed(format!(
+                            "No verified balloon interior for {} on {}",
+                            region.id, page.id
+                        )));
+                    }
                 }
             }
             let mut cleaned = clean::clean_page_bubbles_with_external(
@@ -154,6 +220,15 @@ pub fn clean(path: &Path, bubbles_only: bool, external: Option<&Path>) -> Result
             .map_err(failed)?;
             for (index, strategy) in balloon_regions.into_iter().zip(&cleaned.strategies) {
                 let region = &mut page.regions[index];
+                if capture_editions
+                    && !region.source_text.trim().is_empty()
+                    && !cleared_ink(*strategy, &image, &cleaned.image, bounds(region)?)
+                {
+                    return Err(failed(format!(
+                        "No removable balloon ink for {} on {}; inspect its mask",
+                        region.id, page.id
+                    )));
+                }
                 if region.erase || region.state == Some(regions::RegionState::Erased) {
                     region.fill = serde_json::to_value(strategy)
                         .map_err(failed)?
@@ -161,6 +236,20 @@ pub fn clean(path: &Path, bubbles_only: bool, external: Option<&Path>) -> Result
                         .unwrap_or("cleaned")
                         .to_owned();
                 }
+            }
+            if capture_editions && !bubbles_only {
+                let clean_balloons =
+                    images::compose_original(&native, &cleaned.image, &cleaned.mask)
+                        .map_err(failed)?;
+                let image = save_image(&root, "clean", &page.id, clean_balloons)?;
+                let mask = save_image(
+                    &root,
+                    "clean",
+                    &format!("{}-mask", page.id),
+                    DynamicImage::ImageLuma8(cleaned.mask.clone()),
+                )?;
+                cleanup_editions::capture(&root, page, CleanupEdition::Balloons, image, mask)
+                    .map_err(failed)?;
             }
             if !bubbles_only {
                 for region in &mut page.regions {
@@ -190,6 +279,15 @@ pub fn clean(path: &Path, bubbles_only: bool, external: Option<&Path>) -> Result
                         require_external,
                     )
                     .map_err(failed)?;
+                    if capture_editions
+                        && !region.source_text.trim().is_empty()
+                        && !cleared_ink(strategy, &cleaned.image, &image, mask.bounds)
+                    {
+                        return Err(failed(format!(
+                            "No removable on-art ink for {} on {}; inspect its mask",
+                            region.id, page.id
+                        )));
+                    }
                     cleaned.image = image;
                     region.fill = serde_json::to_value(strategy)
                         .map_err(failed)?
@@ -200,16 +298,24 @@ pub fn clean(path: &Path, bubbles_only: bool, external: Option<&Path>) -> Result
             }
             let native_clean =
                 images::compose_original(&native, &cleaned.image, &cleaned.mask).map_err(failed)?;
-            page.extra.insert(
-                "clean_mask".into(),
-                json!(save_image(
-                    &root,
-                    "clean",
-                    &format!("{}-mask", page.id),
-                    DynamicImage::ImageLuma8(cleaned.mask)
-                )?),
-            );
-            page.cleaned = Some(save_image(&root, "clean", &page.id, native_clean)?);
+            let mask = save_image(
+                &root,
+                "clean",
+                &format!("{}-mask", page.id),
+                DynamicImage::ImageLuma8(cleaned.mask),
+            )?;
+            let image = save_image(&root, "clean", &page.id, native_clean)?;
+            if capture_editions {
+                let edition = if bubbles_only {
+                    CleanupEdition::Balloons
+                } else {
+                    CleanupEdition::AllLettering
+                };
+                cleanup_editions::capture(&root, page, edition, image.clone(), mask.clone())
+                    .map_err(failed)?;
+            }
+            page.extra.insert("clean_mask".into(), json!(mask));
+            page.cleaned = Some(image);
             page.extra.insert(
                 "cleaning".into(),
                 json!({
@@ -226,6 +332,9 @@ pub fn clean(path: &Path, bubbles_only: bool, external: Option<&Path>) -> Result
             }
         }
         stamp(loaded, "clean")?;
+        if capture_editions {
+            cleanup_editions::seal(&root, &mut loaded.document).map_err(failed)?;
+        }
         Ok(json!({"cleaned":loaded.document.pages.len()}))
     })
 }
@@ -370,8 +479,10 @@ pub fn typeset(path: &Path, external: Option<&Path>) -> Result<Value> {
                     continue;
                 }
                 let resolved = resolve_balloon(&source, region, &panels, &neighbors, None)?;
+                let style = lettering_style(region)?;
                 if resolved.is_none()
                     && !bubble_kind(region)
+                    && style.family == typestyle::FontFamily::Vazir
                     && let Some(ext_img) = edited.as_ref()
                 {
                     let region_box = bounds(region)?;
@@ -422,7 +533,7 @@ pub fn typeset(path: &Path, external: Option<&Path>) -> Result<Value> {
                     typeset::TextRegion::new(&region.id, bounds(region)?, &region.target_text);
                 entry.rtl_target = rtl_target;
                 entry.is_balloon = bubble_kind(region);
-                entry.style = lettering_style(region)?;
+                entry.style = style;
                 if (entry.is_balloon || region.kind == "caption")
                     && !entry.style.bold
                     && !entry.style.shout

@@ -100,7 +100,29 @@ fn synthetic_cbz_round_trip_preserves_artwork_and_exports_all_formats() {
     );
     // The merged source text changes mask inputs; rebuild before cleaning and publication.
     run(&["mask", "--doc", DOC]);
-    run(&["clean", "--doc", DOC, "--bubbles-only"]);
+    run(&[
+        "clean",
+        "--doc",
+        DOC,
+        "--bubbles-only",
+        "--capture-editions",
+    ]);
+    run(&[
+        "export",
+        "--doc",
+        DOC,
+        "--out",
+        "balloons.pdf",
+        "--cleanup-edition",
+        "balloons",
+    ]);
+    run(&["qa", "package", "--doc", DOC, "--package", "balloons.pdf"]);
+    let cleaned = read_doc()["pages"][0]["clean"].as_str().unwrap().to_owned();
+    let cleaned = image::open(fixture.cwd.join("comic work").join(cleaned))
+        .unwrap()
+        .into_rgb8();
+    assert!(cleaned.get_pixel(71, 65)[0] >= 200);
+    assert_eq!(cleaned.get_pixel(0, 0), page.get_pixel(0, 0));
     let default = run(&["fullpage-prompt", "--doc", DOC, "--page", id]);
     assert_eq!(default["model_id"], "antigravity/gemini-3.1-flash-image");
     assert!(
