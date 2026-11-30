@@ -72,7 +72,7 @@ the page font-size cap; it does not expose font-size or shaping-backend flags.
 
 | Rust field | Default | Effect |
 | --- | --- | --- |
-| `max_size` | 72 | upper bound, also constrained by the page cap |
+| `max_size` | 72 | configured upper bound. Ordinary balloons use the page cap, with the local exceptions described below. |
 | `min_size` | 8 | lower bound; the fitter does not cross it |
 | `line_spacing` | 1.38 | line height relative to font size, clamped to at least 1.38 |
 | `align` | center | horizontal line placement |

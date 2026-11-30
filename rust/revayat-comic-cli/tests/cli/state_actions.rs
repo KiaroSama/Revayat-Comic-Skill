@@ -135,6 +135,25 @@ fn unlocked_state_only_watermark_is_refused_without_committing_the_document() {
 }
 
 #[test]
+fn capture_rejects_erasure_when_kept_art_blocks_its_entire_mask() {
+    let fixture = Fixture::staged();
+    let bounds = [35., 30., 20., 20.];
+    let mut watermark = region("p0001r001", bounds, "watermark");
+    watermark.state = Some(RegionState::Erased);
+    watermark.locked = true;
+    let mut kept = region("p0001r002", bounds, "caption");
+    kept.keep = true;
+    import_page(&fixture, &free_page(), &[watermark, kept]);
+    success(&fixture.run(&["mask", "--doc", DOC], b""));
+
+    let before = fs::read(fixture.cwd.join(DOC)).unwrap();
+    let refused = fixture.run(&["clean", "--doc", DOC, "--capture-editions"], b"");
+    assert!(!refused.status.success(), "{refused:?}");
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("No removable on-art ink"));
+    assert_eq!(fs::read(fixture.cwd.join(DOC)).unwrap(), before);
+}
+
+#[test]
 fn completed_balloon_erasure_records_fill_and_reaches_strict_export() {
     for state_only in [false, true] {
         for bubbles_only in [false, true] {

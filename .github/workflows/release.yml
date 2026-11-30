@@ -66,12 +66,15 @@ jobs:
           fi
           if ! gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$CI_RUN_ID/jobs?per_page=100" | jq -se '
               [.[].jobs[]] as $jobs
-              | ["Repository hygiene (pure Rust)", "Rust workspace (linux-x64)", "Rust workspace (linux-arm64)",
-                 "Rust workspace (windows-x64)", "Rust workspace (windows-arm64)"] as $required
-              | all($jobs[]; .status == "completed" and .conclusion == "success")
-                and ($required - [$jobs[].name] | length == 0)
+              | ["Rust formatting", "Repository hygiene (pure Rust)", "Packaging metadata and skill inventory",
+                 "Rust workspace (linux-x64)", "Rust workspace (linux-arm64)",
+                 "Rust workspace (windows-x64)", "Rust workspace (windows-arm64)",
+                 "CLI artifact (linux-x64)", "CLI artifact (linux-arm64)",
+                 "CLI artifact (windows-x64)", "CLI artifact (windows-arm64)"] as $required
+              | ([$jobs[].name] | sort) == ($required | sort)
+                and all($jobs[]; .status == "completed" and .conclusion == "success")
             ' >/dev/null; then
-            fail 'Every CI job, including all four native workspace jobs and hygiene, must complete successfully.'
+            fail 'All eleven expected CI checks, including each native artifact verification, must complete successfully.'
           fi
 
           scans=$(gh api --method GET --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/gitleaks.yml/runs" \
@@ -142,6 +145,11 @@ jobs:
           run-id: ${{ inputs.ci_run_id }}
           github-token: ${{ github.token }}
           digest-mismatch: error
+
+      - name: Verify the tested executable checksum
+        run: |
+          cd bin
+          sha256sum --check --strict -- "$BIN_NAME.sha256"
 
       - name: Sign and verify the Windows executable
         if: runner.os == 'Windows'

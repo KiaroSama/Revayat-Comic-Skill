@@ -112,6 +112,13 @@ pub(super) fn excluded_balloon_regions(
         .collect()
 }
 
+fn expects_ink_removal(region: &RegionRecord, strategy: clean::CleanStrategy) -> bool {
+    !region.source_text.trim().is_empty()
+        || region.erase
+        || region.state == Some(regions::RegionState::Erased)
+        || strategy == clean::CleanStrategy::External
+}
+
 fn cleared_ink(
     strategy: clean::CleanStrategy,
     original: &RgbImage,
@@ -221,8 +228,7 @@ pub fn clean(
             for (index, strategy) in balloon_regions.into_iter().zip(&cleaned.strategies) {
                 let region = &mut page.regions[index];
                 if capture_editions
-                    && (!region.source_text.trim().is_empty()
-                        || *strategy == clean::CleanStrategy::External)
+                    && expects_ink_removal(region, *strategy)
                     && !cleared_ink(*strategy, &image, &cleaned.image, bounds(region)?)
                 {
                     return Err(failed(format!(
@@ -281,8 +287,7 @@ pub fn clean(
                     )
                     .map_err(failed)?;
                     if capture_editions
-                        && (!region.source_text.trim().is_empty()
-                            || strategy == clean::CleanStrategy::External)
+                        && expects_ink_removal(region, strategy)
                         && !cleared_ink(strategy, &cleaned.image, &image, mask.bounds)
                     {
                         return Err(failed(format!(
