@@ -221,7 +221,8 @@ pub fn clean(
             for (index, strategy) in balloon_regions.into_iter().zip(&cleaned.strategies) {
                 let region = &mut page.regions[index];
                 if capture_editions
-                    && !region.source_text.trim().is_empty()
+                    && (!region.source_text.trim().is_empty()
+                        || *strategy == clean::CleanStrategy::External)
                     && !cleared_ink(*strategy, &image, &cleaned.image, bounds(region)?)
                 {
                     return Err(failed(format!(
@@ -280,7 +281,8 @@ pub fn clean(
                     )
                     .map_err(failed)?;
                     if capture_editions
-                        && !region.source_text.trim().is_empty()
+                        && (!region.source_text.trim().is_empty()
+                            || strategy == clean::CleanStrategy::External)
                         && !cleared_ink(strategy, &cleaned.image, &image, mask.bounds)
                     {
                         return Err(failed(format!(

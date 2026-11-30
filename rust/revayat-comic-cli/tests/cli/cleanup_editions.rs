@@ -4,6 +4,44 @@ use image::{Rgb, RgbImage};
 const DOC: &str = "work/comic.json";
 
 #[test]
+fn identical_cleanup_pages_keep_distinct_editions_after_moving() {
+    let fixture = Fixture::staged();
+    RgbImage::from_pixel(32, 24, Rgb([92, 130, 170]))
+        .save(fixture.cwd.join("source.png"))
+        .unwrap();
+    success(&fixture.run(&["import", "source.png", "--out", "work"], b""));
+    success(&fixture.run(&["mask", "--doc", DOC], b""));
+    success(&fixture.run(&["clean", "--doc", DOC, "--capture-editions"], b""));
+
+    let mut reports = Vec::new();
+    for (edition, out, moved) in [
+        ("balloons", "balloons.pdf", "moved-balloons.pdf"),
+        ("all-lettering", "all.pdf", "moved-all.pdf"),
+    ] {
+        let export = fixture.run(
+            &[
+                "export",
+                "--doc",
+                DOC,
+                "--out",
+                out,
+                "--cleanup-edition",
+                edition,
+            ],
+            b"",
+        );
+        success(&export);
+        reports.push(json_stdout(&export));
+        fs::rename(fixture.cwd.join(out), fixture.cwd.join(moved)).unwrap();
+    }
+    assert_eq!(reports[0]["manifest"], reports[1]["manifest"]);
+    assert_ne!(reports[0]["package_sha256"], reports[1]["package_sha256"]);
+    for moved in ["moved-balloons.pdf", "moved-all.pdf"] {
+        success(&fixture.run(&["qa", "package", "--doc", DOC, "--package", moved], b""));
+    }
+}
+
+#[test]
 fn exports_both_cleanup_editions_with_independent_evidence() {
     let fixture = Fixture::staged();
     fs::create_dir(fixture.cwd.join("source")).unwrap();

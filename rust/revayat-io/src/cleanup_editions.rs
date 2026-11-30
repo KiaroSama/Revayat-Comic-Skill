@@ -27,7 +27,7 @@ pub enum CleanupEdition {
 }
 
 impl CleanupEdition {
-    fn key(self) -> &'static str {
+    pub(crate) fn key(self) -> &'static str {
         match self {
             Self::Balloons => "balloons",
             Self::AllLettering => "all-lettering",

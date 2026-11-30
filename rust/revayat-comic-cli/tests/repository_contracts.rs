@@ -79,7 +79,8 @@ fn readme_badges_and_plugin_versions_match_the_cli_release() {
     let repo = root();
     let version = env!("CARGO_PKG_VERSION");
     let ci = "https://github.com/KiaroSama/Revayat-Comic-Skill/actions/workflows/ci.yml/badge.svg?branch=main";
-    let shields = "https://img.shields.io/badge/";
+    let shields = "https://img.shields.io/";
+    let github_repo = "KiaroSama/Revayat-Comic-Skill";
     for (path, size_anchor, tail) in [
         (
             "README.md",
@@ -93,7 +94,6 @@ fn readme_badges_and_plugin_versions_match_the_cli_release() {
         ),
     ] {
         let text = fs::read_to_string(repo.join(path)).unwrap();
-        assert!(!text.contains("https://img.shields.io/github/"), "{path}");
         let badges: Vec<_> = text
             .lines()
             .filter(|line| line.starts_with("[!["))
@@ -113,7 +113,8 @@ fn readme_badges_and_plugin_versions_match_the_cli_release() {
         assert_eq!(
             badges[2],
             (
-                format!("{shields}version-v{version}-ea580c?style=flat-square").as_str(),
+                format!("{shields}github/v/tag/{github_repo}?style=flat-square&color=ea580c")
+                    .as_str(),
                 "#releases-and-tags"
             ),
             "{path}"
@@ -121,7 +122,8 @@ fn readme_badges_and_plugin_versions_match_the_cli_release() {
         assert_eq!(
             badges[3],
             (
-                format!("{shields}release-v{version}-dc2626?style=flat-square").as_str(),
+                format!("{shields}github/v/release/{github_repo}?style=flat-square&color=dc2626")
+                    .as_str(),
                 "https://github.com/KiaroSama/Revayat-Comic-Skill/releases"
             ),
             "{path}"
@@ -129,7 +131,8 @@ fn readme_badges_and_plugin_versions_match_the_cli_release() {
         assert_eq!(
             badges[9],
             (
-                "https://img.shields.io/badge/repo%20size-2.5%20MiB-ca8a04?style=flat-square",
+                format!("{shields}github/repo-size/{github_repo}?style=flat-square&color=ca8a04")
+                    .as_str(),
                 size_anchor
             ),
             "{path}"
@@ -146,8 +149,13 @@ fn readme_badges_and_plugin_versions_match_the_cli_release() {
             .iter()
             .map(|(image, _)| {
                 let label = image.strip_prefix(shields).unwrap();
-                let payload = label.strip_suffix("?style=flat-square").unwrap();
-                let (_, color) = payload.rsplit_once('-').unwrap();
+                let color = if let Some(payload) = label.strip_prefix("badge/") {
+                    let payload = payload.strip_suffix("?style=flat-square").unwrap();
+                    payload.rsplit_once('-').unwrap().1
+                } else {
+                    let label = label.strip_prefix("github/").unwrap();
+                    label.split_once("?style=flat-square&color=").unwrap().1
+                };
                 assert_eq!(color.len(), 6, "{path}: {image}");
                 assert!(
                     color.bytes().all(|b| b.is_ascii_hexdigit()),

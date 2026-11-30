@@ -71,10 +71,36 @@ fn locked_state_only_watermark_uses_the_approved_solid_external_repair() {
     assert_eq!(fs::read(fixture.cwd.join(DOC)).unwrap(), before);
     fs::create_dir(fixture.cwd.join("external")).unwrap();
     let page_id = document["pages"][0]["id"].as_str().unwrap();
+    let repair = fixture.cwd.join(format!("external/{page_id}.png"));
+    original.save(&repair).unwrap();
+    let unchanged = fixture.run(
+        &[
+            "clean",
+            "--doc",
+            DOC,
+            "--capture-editions",
+            "--external-dir",
+            "external",
+        ],
+        b"",
+    );
+    assert!(!unchanged.status.success(), "{unchanged:?}");
+    assert!(String::from_utf8_lossy(&unchanged.stderr).contains("No removable on-art ink"));
+    assert_eq!(fs::read(fixture.cwd.join(DOC)).unwrap(), before);
     RgbImage::from_pixel(120, 100, Rgb([245; 3]))
-        .save(fixture.cwd.join(format!("external/{page_id}.png")))
+        .save(repair)
         .unwrap();
-    success(&fixture.run(&["clean", "--doc", DOC, "--external-dir", "external"], b""));
+    success(&fixture.run(
+        &[
+            "clean",
+            "--doc",
+            DOC,
+            "--capture-editions",
+            "--external-dir",
+            "external",
+        ],
+        b"",
+    ));
     let document = read_document(&fixture);
     assert_eq!(document["pages"][0]["regions"][0]["fill"], "external");
     let cleaned = image::open(

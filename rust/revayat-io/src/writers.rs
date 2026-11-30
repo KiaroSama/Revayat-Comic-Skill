@@ -339,9 +339,14 @@ pub fn export_pdf(
     pdf.pages(tree)
         .kids(page_ids.iter().copied())
         .count(pages.len() as i32);
-    pdf.document_info(info)
+    let mut document_info = pdf.document_info(info);
+    document_info
         .title(TextStr(&options.title))
         .producer(TextStr(&options.tool));
+    if let Some(edition) = options.cleanup_edition {
+        document_info.subject(TextStr(edition.key()));
+    }
+    document_info.finish();
     let mut edits = Vec::new();
     let mut manifest = Vec::new();
     let mut total = 0;

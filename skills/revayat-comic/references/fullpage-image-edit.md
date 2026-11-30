@@ -14,21 +14,21 @@ Merge and review the worksheets, refresh masks for the current source and decisi
 
 ```bash
 revayat-comic mask --doc "$WORK/comic.json"
-revayat-comic clean --doc "$WORK/comic.json" --bubbles-only
-revayat-comic fullpage-prompt --doc "$WORK/comic.json" --page p0009 > "$WORK/p0009-edit.json"
+revayat-comic clean --doc "$WORK/comic.json" --bubbles-only --capture-editions
+revayat-comic fullpage-prompt --doc "$WORK/comic.json" --page p0009 --model imagegen > "$WORK/p0009-edit.json"
 ```
 
-`fullpage-prompt` writes the page paths, dimensions, and text map to stdout. It defaults to `antigravity/gemini-3.1-flash-image`; use `--model <MODEL>` to choose another model. The cleaned page is the crop source. Skip the image edit if the page has no approved on-art replacement.
+`fullpage-prompt` writes the page paths, dimensions, and text map to stdout. `--model <MODEL>` names the image editor in the prompt. The example uses the host's built-in image editor. The cleaned page is the crop source. Skip the image edit if the page has no approved on-art replacement.
 
 Crop one lettering zone at a time. Find the full visible footprint of the letters, including the farthest drop shadow, glow, and outline, and leave 120-240 px of artwork beyond it at the original page scale where the page permits. At a page edge, keep all visible effects and pad if the model needs more room without stretching. Record the source rectangle (`x`, `y`, width, height) and any padding. Keep adjacent balloons out of the crop where possible. Stage input crops inside the connection's allowed input root.
 
-On Numera's `default` connection using an `openai-images` gateway, use a `1:1` crop and request `size: "1024x1024"` (`1K`). In prior trials, rectangular and `512x512` requests returned `partial` and a 1024×1024 square anyway. Do not shrink the context to fit a small square. On routes that preserve framing at other [supported Gemini aspect ratios](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/3-1-flash-image), use a supported ratio and the smallest tier that keeps the glyphs legible (`0.5K` or `1K`). These tiers are output sizes for a given ratio, not arbitrary pixel dimensions.
+Use the editor's supported aspect ratio for the crop. Pad the crop at source scale when the editor needs a square. Record the padding and returned dimensions before registering the edit against the source. Keep all lettering effects and enough surrounding detail to spot alignment drift.
 
 For multiple small SFX or labels, a `2×2` grid can save requests. Use equal square crops with the same shadow-inclusive margins, separated by a 4 px magenta (`#FF00FF`) cross. Specify the exact text per quadrant (`TOP-LEFT`, `TOP-RIGHT`, `BOTTOM-LEFT`, `BOTTOM-RIGHT`). Use solo crops if a grid would clip effects, lose lettering detail, or put a nearby numeric badge at risk. Split the returned cells at the divider and realign each one separately.
 
 ## Submit and inspect the edit
 
-Send the crop as the only reference to `Numera-Gen-mcp` `edit_image` with the selected model and `target_language` set to `Persian`. Submit at most 2–3 `edit_image` requests concurrently on the `default` gateway to avoid transient upstream HTTP 502 timeouts. Use the documented pixel size for the ratio and tier if the connection supports it. Check the returned image's actual dimensions and keep the source crop and candidates separate.
+Send the crop as the only image reference. State that the target text is Persian when asking the editor to letter. Check the returned image's actual dimensions and keep the source crop and candidates separate.
 
 **Outline fidelity.** Before writing any prompt, measure the source outline at native page scale and state its color, width, and opacity or softness. Write `no outline` if there is none. In a clean-only prompt, use the measurement to define how far to erase. In a replacement prompt, use it to match the new letters. For example, `SAKURAKO GOKURAKUIN` may need a thin, faint 1 px halo with no thick white sticker outline; a chapter title may need a crisp 1.5 px white outline. For `FLASH` or `STEP`, specify a crisp thin white outline matching the original over intact halftone dots, with no flat white wipe box. Scale the width when resizing the crop.
 
@@ -39,7 +39,7 @@ Use the four-part Variant C prompt (or Variant D clean-only restoration followed
 3. **Step 1, erase and restore texture**: remove the exact English text plus its full drop shadow, outline, and glow, and name the exact surface texture to reconstruct (uniform black-dot halftone grid, sharp radial ink speedlines, flat `#000000` ink, or painted fabric/skin) with zero gray blur.
 4. **Variant C only, positive Persian lettering and glyph anatomy**: give verbatim Persian with line breaks, exact ink color and outer outline/halo color + pixel width, angle, scale, and positive Persian glyph descriptions (final/standalone `ی` has a smooth open tail with empty space and zero dots underneath; medial `ـیـ` keeps two small dots; `ک` keeps a clean diagonal top stroke; keep ASCII digits `0-9`; never write forbidden Arabic glyphs inside the prompt). Variant D stops after texture restoration and must return text-free artwork.
 
-Flat solid-color pages and multi-line lists (such as a table of contents) skip the image model and use deterministic Rust cleaning and Vazir typesetting. Ordinary speech balloons always use deterministic Rust Vazir (`Vazir-Medium` / `Vazir-Bold`) and never fall back to external image pixels.
+Flat solid-color pages and multi-line lists (such as a table of contents) use deterministic Rust cleaning and typesetting. Use the reviewed Persian family and weight for ordinary speech. Reserve model crops for repairs that need artwork reconstructed.
 
 Open the returned crop with `Read` at its actual resolution. Compare it with the original for ghost ink, mismatched outlines, lost tilt, smeared halftone, dotted final `ی`, altered badges or kana, and framing drift. Reject defective crops. Revise the prompt once or switch to clean-only restoration followed by Rust lettering.
 
@@ -59,7 +59,7 @@ revayat-comic typeset --doc "$WORK/comic.json" --external-dir "$EDITED"
 For Variant D, save the approved clean-only `<page_id>.png` in `$CLEAN_REPAIRS`, separate from `$EDITED`. Run full cleaning (omit `--bubbles-only`), then let Rust add the Persian lettering:
 
 ```bash
-revayat-comic clean --doc "$WORK/comic.json" --external-dir "$CLEAN_REPAIRS"
+revayat-comic clean --doc "$WORK/comic.json" --capture-editions --external-dir "$CLEAN_REPAIRS"
 revayat-comic typeset --doc "$WORK/comic.json"
 ```
 
