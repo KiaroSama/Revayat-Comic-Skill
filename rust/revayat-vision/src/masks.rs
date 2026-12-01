@@ -485,7 +485,12 @@ fn geometry_for_outline(balloon: Balloon, outline: RegionMask) -> Result<serde_j
 }
 
 pub(crate) fn text_inset(b: Rect) -> u32 {
-    (b.width().min(b.height()) as f32 * 0.045).round().max(1.0) as u32
+    (b.width()
+        .min(b.height())
+        .saturating_mul(8)
+        .saturating_add(50)
+        / 100)
+        .clamp(1, 28)
 }
 
 pub fn find_balloon(page: &RgbImage, text: Rect, dark: bool) -> Result<Option<Balloon>> {

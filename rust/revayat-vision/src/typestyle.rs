@@ -12,6 +12,7 @@ pub enum FontFamily {
     #[default]
     Vazir,
     Estedad,
+    Supplied,
 }
 
 impl FontFamily {
@@ -26,6 +27,10 @@ pub struct FontProof {
     pub weight: u16,
     pub synthetic_italic: bool,
     pub sha256: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alias: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolved_family: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -33,6 +38,8 @@ pub struct FontProof {
 pub struct TextStyle {
     #[serde(skip_serializing_if = "FontFamily::is_vazir")]
     pub family: FontFamily,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font_alias: Option<String>,
     pub bold: bool,
     pub medium: bool,
     pub italic: bool,
@@ -58,8 +65,12 @@ impl TextStyle {
     }
 
     pub fn font_proof(&self) -> Result<Option<FontProof>> {
-        if self.family == FontFamily::Vazir {
-            return Ok(None);
+        match self.family {
+            FontFamily::Vazir => return Ok(None),
+            FontFamily::Supplied => {
+                return Err(VisionError::invalid("the supplied font requires a binding"));
+            }
+            FontFamily::Estedad => {}
         }
         let weight = self.weight().0;
         let (_, sha256) = lettering::estedad_face(weight)
@@ -69,6 +80,8 @@ impl TextStyle {
             weight,
             synthetic_italic: self.italic,
             sha256: sha256.into(),
+            alias: None,
+            resolved_family: None,
         }))
     }
 }
@@ -81,12 +94,16 @@ pub fn normalize_style(value: &str) -> Result<String> {
 pub fn style_flags(value: &str) -> Result<TextStyle> {
     let normalized = normalize_style(value)?;
     let has = |t| normalized.split(',').any(|s| s.trim() == t);
+    let alias = lettering::font_alias(&normalized);
     Ok(TextStyle {
-        family: if has(ESTEDAD_STYLE) {
+        family: if alias.is_some() {
+            FontFamily::Supplied
+        } else if has(ESTEDAD_STYLE) {
             FontFamily::Estedad
         } else {
             FontFamily::Vazir
         },
+        font_alias: alias.map(str::to_owned),
         bold: has("bold") || has("bold-italic"),
         italic: has("italic") || has("bold-italic"),
         outline: has("outline"),
@@ -97,13 +114,17 @@ pub fn style_flags(value: &str) -> Result<TextStyle> {
     })
 }
 
+pub const MAX_OUTLINE_RADIUS: u32 = 12;
+
 pub fn effective_outline_radius(style: &TextStyle, font_size: f32) -> u32 {
     if !style.outline || style.no_outline {
         return 0;
     }
     style
         .outline_px
-        .map_or(((font_size as u32) / 14).clamp(1, 3), |r| r.clamp(1, 6))
+        .map_or(((font_size as u32) / 14).clamp(1, 3), |r| {
+            r.clamp(1, MAX_OUTLINE_RADIUS)
+        })
 }
 
 pub const MIN_ROTATION_DEG: f32 = 0.5;
@@ -183,29 +204,33 @@ pub fn detect_original_outline(
                     (sx >= 0 && sy >= 0 && b.contains(sx as u32, sy as u32))
                         .then(|| tone(sx as u32, sy as u32))
                 };
-                let (Some(first), Some(fourth), Some(fifth)) = (sample(1), sample(4), sample(5))
-                else {
+                let Some(first) = sample(1).filter(|tone| *tone > ink_limit) else {
                     continue;
                 };
-                if first <= ink_limit
-                    || (fourth - fifth).abs() > 16
-                    || (fourth - background).abs() > 28
-                {
-                    continue;
+                let profiles = (1..=i64::from(MAX_OUTLINE_RADIUS)).filter_map(|radius| {
+                    let outer = sample(radius + 1)?;
+                    let next = sample(radius + 2)?;
+                    ((outer - next).abs() <= 16 && (outer - background).abs() <= 48)
+                        .then_some((radius, (outer + next) / 2))
+                });
+                let mut measured = false;
+                for (radius, paper) in profiles {
+                    measured = true;
+                    let lift = first - paper;
+                    if lift < 12 || paper >= 243 {
+                        continue;
+                    }
+                    if !(1..=radius)
+                        .all(|d| sample(d).is_some_and(|v| v - paper >= (lift / 2).max(12)))
+                    {
+                        continue;
+                    }
+                    let paper = i32::from(paper);
+                    let alpha = ((i32::from(lift) * 255 + (255 - paper) / 2) / (255 - paper)) as u8;
+                    halos.push((radius as u32, alpha));
+                    break;
                 }
-                eligible += 1;
-                let paper = (fourth + fifth) / 2;
-                let lift = first - paper;
-                if lift < 12 || paper >= 243 {
-                    continue;
-                }
-                let radius = (2..=3)
-                    .take_while(|&d| sample(d).is_some_and(|v| v - paper >= (lift / 2).max(12)))
-                    .count() as u32
-                    + 1;
-                let paper = i32::from(paper);
-                let alpha = ((i32::from(lift) * 255 + (255 - paper) / 2) / (255 - paper)) as u8;
-                halos.push((radius, alpha));
+                eligible += usize::from(measured);
             }
         }
     }
@@ -362,7 +387,9 @@ mod tests {
         assert_eq!(effective_outline_radius(&style, 28.0), 2);
         assert_eq!(effective_outline_radius(&style, 84.0), 3);
         style.outline_px = Some(8);
-        assert_eq!(effective_outline_radius(&style, 28.0), 6);
+        assert_eq!(effective_outline_radius(&style, 28.0), 8);
+        style.outline_px = Some(13);
+        assert_eq!(effective_outline_radius(&style, 28.0), MAX_OUTLINE_RADIUS);
         assert_eq!(
             effective_outline_radius(&style_flags("outline no-outline")?, 28.0),
             0
@@ -399,6 +426,24 @@ mod tests {
         let (radius, alpha) = detect_original_outline(&image(180), bounds, true).unwrap();
         assert_eq!(radius, 1);
         assert!((110..=118).contains(&alpha));
+    }
+
+    #[test]
+    fn measures_wide_high_resolution_outline() {
+        let image = RgbImage::from_fn(160, 110, |x, y| {
+            let tone = if (40..112).contains(&x) && (44..64).contains(&y) {
+                16
+            } else if (32..120).contains(&x) && (36..72).contains(&y) {
+                251
+            } else {
+                114
+            };
+            Rgb([tone; 3])
+        });
+        let (radius, alpha) =
+            detect_original_outline(&image, Rect([0, 0, 160, 110]), true).unwrap();
+        assert_eq!(radius, 8);
+        assert!(alpha > 240);
     }
 
     #[test]

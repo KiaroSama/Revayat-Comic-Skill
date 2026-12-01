@@ -2,7 +2,7 @@ use crate::{ComicDocument, IrError, PageRecord, RegionRecord, ir, regions, works
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
-use textcore_rs::lettering::{estedad_hashes, uses_estedad};
+use textcore_rs::lettering::{estedad_hashes, font_alias, uses_estedad};
 
 pub const SCHEME: &str = "3";
 
@@ -133,6 +133,12 @@ fn region_render(region: &RegionRecord) -> Result<String, IrError> {
     ]
     .join("|"))
 }
+
+fn region_font_alias(region: &RegionRecord) -> Option<String> {
+    let style = str_field(&region.extra, "style").to_ascii_lowercase();
+    font_alias(&style).map(str::to_owned)
+}
+
 pub fn facet_revision(page: &PageRecord, facet: &str) -> Result<String, IrError> {
     use std::fmt::Write as _;
     let mut data = format!(
@@ -184,6 +190,17 @@ pub fn facet_revision(page: &PageRecord, facet: &str) -> Result<String, IrError>
                     "|estedad={}|",
                     sorted_json(&json!([estedad_hashes(), selected]))?
                 );
+            }
+            let supplied: Vec<_> = page
+                .regions
+                .iter()
+                .filter(|region| !region.target_text.trim().is_empty())
+                .filter_map(|region| {
+                    region_font_alias(region).map(|alias| (&region.id, alias, &region.typeset))
+                })
+                .collect();
+            if !supplied.is_empty() {
+                let _ = write!(data, "|supplied={}|", sorted_json(&json!(supplied))?);
             }
         }
         "source" => data.push_str(&stable(Some(&json!(
@@ -295,6 +312,19 @@ pub fn page_revision(
             facet_revision(page, facet)?
         };
         let _ = write!(data, "{facet}={revision}|");
+        if *facet == "lettering" {
+            let bindings = doc.meta.get("lettering_fonts");
+            let aliases: BTreeSet<_> = page
+                .regions
+                .iter()
+                .filter(|region| !region.target_text.trim().is_empty())
+                .filter_map(region_font_alias)
+                .collect();
+            for alias in aliases {
+                let binding = bindings.and_then(|fonts| fonts.get(&alias));
+                let _ = write!(data, "font:{alias}={}|", stable(binding)?);
+            }
+        }
     }
     let _ = write!(data, "options={}|", stable(options)?);
     for need in needs(stage) {

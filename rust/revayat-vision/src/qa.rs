@@ -23,6 +23,7 @@ pub const CODES: &[&str] = &[
     "package-page-dimensions",
     "page-dimensions",
     "protected-japanese-modified",
+    "restored-line-discontinuity",
     "script-collision",
     "source-script-left",
     "text-crosses-outline",
