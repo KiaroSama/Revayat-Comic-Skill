@@ -8,7 +8,7 @@ compatibility: "Works in agents that read Markdown skills. Revayat includes thes
 
 # Persian Writing & RTL Documents
 
-Revayat adapts the written guidance from [Persian Writing 1.4.0](https://github.com/ali2000hos/persian-writing/tree/75fcdf313fab65d6d205500ca50f9cb52db25783) under its [MIT license](LICENSE). For comics, follow the [Revayat workflow](../../../SKILL.md), including its glossary, ASCII digits and native verification. The original Python utilities, extra fonts and chat-only entry point are available in the upstream project.
+Revayat adapts the written guidance from [Persian Writing 1.4.0](https://github.com/ali2000hos/persian-writing/tree/75fcdf313fab65d6d205500ca50f9cb52db25783) under its [MIT license](LICENSE). For comics, follow the [Revayat workflow](../../../SKILL.md), including its glossary, Persian digits and native verification. The original Python utilities, extra fonts and chat-only entry point are available in the upstream project.
 
 Two failure modes make Persian output look machine-made, and they are independent:
 
@@ -121,7 +121,7 @@ Full rules in `references/orthography.md`. These apply to every deliverable:
 1. **ZWNJ (نیم‌فاصله, U+200C)** — می‌شود نه می شود؛ کتاب‌ها نه کتاب ها؛
    بزرگ‌تر، خانه‌ام، به‌عنوان. In code: `‌` or HTML `&zwnj;`.
 2. **Persian characters only:** ی (U+06CC) not ي، ک (U+06A9) not ك.
-3. **Persian digits** ۰۱۲۳۴۵۶۷۸۹ in standard Persian prose. Preserve digits in exact tokens such as URLs, emails, codes, hashtags, version numbers and Latin statistical notation. For comics, follow the ASCII digit rule in the [Revayat workflow](../../../SKILL.md).
+3. **Persian digits** ۰۱۲۳۴۵۶۷۸۹ in standard Persian prose. Preserve digits in exact tokens such as URLs, emails, codes, hashtags, version numbers and Latin statistical notation. For comics, follow the numeral policy in the [Revayat workflow](../../../SKILL.md).
 4. **Persian punctuation:** ، ؛ ؟ and «گیومه» for quotes. No space before, one after.
 4b. **هکسره** — never write the ezafe kasre as «ـه»: «کتابِ من»، not «کتابه من».
    The «ـه» ending is only the colloquial «است» («این کتابه» = این کتاب است).
@@ -143,7 +143,7 @@ For standard Persian prose, check a UTF-8 draft with the native linter. Leave ex
 revayat-comic voice lint text.md --check --style --digits persian
 ```
 
-Apply accepted changes to the original prose in context. Use `--digits keep` when the draft already follows another numeral policy and check that policy by hand. A merged comic uses `revayat-comic falint check --doc comic.json --digits latin`. See the [cleanup reference](references/cleanup/usage-patterns.md) for exact-token and worksheet handling.
+Apply accepted changes to the original prose in context. Use `--digits keep` when the draft already follows another numeral policy and check that policy by hand. A merged comic uses `revayat-comic falint check --doc comic.json`. See the [cleanup reference](references/cleanup/usage-patterns.md) for exact-token and worksheet handling.
 
 ## Fonts
 

@@ -1,6 +1,6 @@
 # Crop edits for lettering on artwork
 
-Use this workflow when lettering over artwork needs a cropped model edit. Read the overview, crop sheets, and `work/story.md` before writing replacements. Use ASCII digits (`0-9`) in replacement text.
+Use this workflow when lettering over artwork needs a cropped model edit. Read the overview, crop sheets, and `work/story.md` before writing replacements. Use Persian digits (`۰–۹`) for translated numbers.
 
 **Graphic badge preservation.** Never erase or redraw circled volume numbers such as `⑮`, adjacent Japanese katakana SFX, or other standalone numeric art such as map pins and watch displays. Mark them `keep: true` (`keep: yes` in the worksheet) and exclude their pixels from the edit and paste masks. Name them in the prompt and verify they are pixel-identical in the composite. On RTL Persian covers, title pages, and tables of contents, the circled volume badge belongs on the left of the Persian title (`⑮ سکیری`, shown in visual order). Position the title to the right of the kept badge without moving or overlapping it.
 
@@ -37,7 +37,7 @@ Use the four-part Variant C prompt (or Variant D clean-only restoration followed
 1. **Context and framing lock**: state the medium (`full-color` or `monochrome` manga crop), lock exact `1:1` framing, and name how many English elements are replaced.
 2. **Named protected freeze zones**: list every nearby landmark that must stay pixel-identical, especially adjacent Japanese hiragana/katakana/kanji (`うわあああ`, `ゴゴゴ`), standalone volume badges (`15`), map pins (`1-8`), character faces/hands, and panel or balloon borders.
 3. **Step 1, erase and restore texture**: remove the exact English text plus its full drop shadow, outline, and glow, and name the exact surface texture to reconstruct (uniform black-dot halftone grid, sharp radial ink speedlines, flat `#000000` ink, or painted fabric/skin) with zero gray blur.
-4. **Variant C only, positive Persian lettering and glyph anatomy**: give verbatim Persian with line breaks, exact ink color and outer outline/halo color + pixel width, angle, scale, and positive Persian glyph descriptions (final/standalone `ی` has a smooth open tail with empty space and zero dots underneath; medial `ـیـ` keeps two small dots; `ک` keeps a clean diagonal top stroke; keep ASCII digits `0-9`; never write forbidden Arabic glyphs inside the prompt). Variant D stops after texture restoration and must return text-free artwork.
+4. **Variant C only, positive Persian lettering and glyph anatomy**: give verbatim Persian with line breaks, exact ink color and outer outline/halo color + pixel width, angle, scale, and positive Persian glyph descriptions (final/standalone `ی` has a smooth open tail with empty space and zero dots underneath; medial `ـیـ` keeps two small dots; `ک` keeps a clean diagonal top stroke; keep approved Persian digits `۰–۹`; never write forbidden Arabic glyphs inside the prompt). Variant D stops after texture restoration and must return text-free artwork.
 
 Flat solid-color pages and multi-line lists (such as a table of contents) use deterministic Rust cleaning and typesetting. Use the reviewed Persian family and weight for ordinary speech. Reserve model crops for repairs that need artwork reconstructed.
 

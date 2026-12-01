@@ -570,8 +570,9 @@ pub fn falint(path: &Path, fix: bool, digits: falint::Digits) -> Result<(Value, 
     let apply = |document: &mut revayat_ir::ComicDocument| -> Result<Value> {
         let mut findings = Vec::new();
         let mut changed = 0;
+        let policy = document.policy().to_owned();
         for region in document.pages.iter_mut().flat_map(|p| &mut p.regions) {
-            if region.target_text.is_empty() {
+            if region.target_text.is_empty() || !regions::translatable(region, &policy) {
                 continue;
             }
             if fix {

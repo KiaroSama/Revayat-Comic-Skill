@@ -62,7 +62,7 @@ enum VoiceAction {
         #[arg(long)]
         style: bool,
         /// Digit style for translated text.
-        #[arg(long, value_enum, default_value = "latin")]
+        #[arg(long, value_enum, default_value = "persian")]
         digits: DigitMode,
     },
     Lookup {
@@ -144,7 +144,7 @@ enum Stage {
         #[command(flatten)]
         doc: Doc,
         /// Digit style for translated text.
-        #[arg(long, value_enum, default_value = "latin")]
+        #[arg(long, value_enum, default_value = "persian")]
         digits: DigitMode,
     },
     /// Remove source lettering inside approved masks.
