@@ -46,6 +46,14 @@ fn falint_defaults_to_persian_digits_and_preserves_exact_tokens() -> Result<()> 
 }
 
 #[test]
+fn falint_distinguishes_underscore_identifiers_from_persian_text() -> Result<()> {
+    let source = "برای _كتاب و _42كتاب 15 مورد داری؟ _id15 __id15 _42id15 _15";
+    let expected = "برای _کتاب و _۴۲کتاب ۱۵ مورد داری؟ _id15 __id15 _42id15 _15";
+    assert_eq!(falint::fix_text(source, Default::default())?, expected);
+    Ok(())
+}
+
+#[test]
 fn bidi_isolates_mixed_sentences_without_reversing_ocr_or_punctuation() -> Result<()> {
     let text = "Dr. Asano رسید؟! Oslo نرسید.";
     let isolated = "\u{2067}Dr. Asano رسید؟!\u{2069} \u{2067}Oslo نرسید.\u{2069}";
