@@ -43,7 +43,7 @@ RIGHT renders left-aligned. Use `START`, which in RTL always means visual right.
 new Paragraph({
   alignment: AlignmentType.RIGHT,
   bidirectional: true,
-  children: [new TextRun({ text: "متن فارسی", font: { name: "Vazirmatn" } })]
+  children: [new TextRun({ text: "متن فارسی", font: { name: "Vazir" } })]
 })
 
 // ✅ RIGHT — visually right-aligned
@@ -52,7 +52,7 @@ new Paragraph({
   bidirectional: true,
   children: [new TextRun({
     text: "متن فارسی",
-    font: { name: "Vazirmatn", hint: "cs" },
+    font: { name: "Vazir", hint: "cs" },
     rightToLeft: true
   })]
 })
@@ -69,7 +69,7 @@ Define a helper once and use it for all Persian runs:
 const fa = (text, opts = {}) => new TextRun({
   text,
   rightToLeft: true,
-  font: { name: "Vazirmatn", hint: "cs" },
+  font: { name: "Vazir", hint: "cs" },
   ...opts,
 });
 ```
@@ -116,18 +116,15 @@ and be consistent).
 ### 1.4 Symbols: verify glyphs exist
 
 Persian fonts miss many symbols; missing glyphs silently fall back to an ugly
-substitute font in the PDF. Check before using:
+substitute font in the PDF. For example, with FontTools installed, check the chosen face from `skills/revayat-comic/`:
 
 ```python
 from fontTools.ttLib import TTFont
-cmap = TTFont("Vazirmatn-Regular.ttf").getBestCmap()
+cmap = TTFont("assets/fonts/Vazir-Regular.ttf").getBestCmap()
 print(0x2299 in cmap)  # ⊙ supported?
 ```
 
-Verified safe in the bundled Vazirmatn and Lalezar: `•` (U+2022), `·` (U+00B7).
-NOT in Vazirmatn/Lalezar (falls back to DejaVu): ▪ ■ ⊙ ◆ ✓ ✕ ● ○ and emoji.
-Other Persian fonts have different coverage — run the check above before using
-any symbol; a fallback shows up later as a DejaVu row in `pdffonts`.
+The bundled Vazir and Estedad faces contain `•` (U+2022) and `·` (U+00B7). Check other symbols against the chosen face. `pdffonts` lists any font a PDF actually embeds.
 
 ### 1.5 Every section: bidi — and VERIFY it reached the XML
 
@@ -141,17 +138,7 @@ sections.push({
 })
 ```
 
-**Setting it is not the same as it being written.** Some docx-js versions
-silently drop `bidi` from section properties, and in python-docx it is easy to
-append `<w:bidi/>` in the wrong position. `<w:bidi/>` must be the FIRST child
-of `<w:sectPr>` (OOXML enforces child order — appended at the end, renderers
-ignore it). Always check the produced file, not your source code:
-
-```bash
-unzip -p output.docx word/document.xml | grep -o '<w:sectPr[^>]*>.\{0,20\}'
-# want: <w:sectPr ...><w:bidi/><w:pgSz .../>
-# a sectPr going straight to <w:pgSz/> means the flag was dropped
-```
+Verify section direction in the generated document. Extract `word/document.xml` from the DOCX and use a namespace-aware XML parser. Each current `w:sectPr` needs one enabled `w:bidi` child. In schema order it follows `w:pgSz` and `w:textDirection` when present, and precedes `w:rtlGutter`, `w:docGrid`, `w:printerSettings` and `w:sectPrChange`. [Section properties schema](https://github.com/python-openxml/python-docx/blob/master/docs/dev/analysis/features/header.rst#schema-excerpt)
 
 **What section bidi actually controls** (measured, LibreOffice render):
 it sets the section's BASE direction, which every element without its own
@@ -166,40 +153,16 @@ Treat section bidi as the safety net, not the mechanism: set it, verify it in
 the XML, AND set the per-paragraph/run/table flags. Belt and braces, because
 each covers what the other misses.
 
-**Patch it post-generation when the library drops it** — language-agnostic,
-works on any .docx from any toolchain:
+If the authoring library drops the flag, parse `word/document.xml` and work on a copy. For each current `w:sectPr`, enable its existing `w:bidi` in place. If it is absent, insert a single enabled `w:bidi` before the first of the four schema successors listed above, or at the end if none exist. Leave historical section properties inside `w:sectPrChange` as recorded. Save the copy, recheck the package, and open it to verify the result.
 
-```python
-import zipfile, re, shutil
-
-def force_section_bidi(docx_path):
-    """Insert <w:bidi/> as the first child of every <w:sectPr>. Idempotent."""
-    tmp = docx_path + '.tmp'
-    zin = zipfile.ZipFile(docx_path)
-    items = {n: zin.read(n) for n in zin.namelist()}
-    zin.close()
-    xml = items['word/document.xml'].decode('utf-8')
-    xml = re.sub(r'(<w:sectPr[^>]*>)(?!<w:bidi/>)', r'\1<w:bidi/>', xml)
-    items['word/document.xml'] = xml.encode('utf-8')
-    with zipfile.ZipFile(tmp, 'w', zipfile.ZIP_DEFLATED) as zout:
-        for n, d in items.items():
-            zout.writestr(n, d)
-    shutil.move(tmp, docx_path)
-    return xml.count('<w:sectPr')
-```
-
-Node equivalent if you're in docx-js: same regex over `word/document.xml`
-using `adm-zip` (`zip.readAsText` → replace → `zip.updateFile` → `writeZip`).
-The `(?!<w:bidi/>)` guard keeps it safe to run twice.
-
-### 1.6 Document default styles
+## 1.6 Document default styles
 
 ```javascript
 styles: {
   default: {
     document: {
       run: {
-        font: { name: "Vazirmatn", hint: "cs" },
+        font: { name: "Vazir", hint: "cs" },
         size: 22,            // 11pt — half-points
         rightToLeft: true,
       },
@@ -300,7 +263,7 @@ function sectionHeading(text) {
     // border/color OPTIONAL and neutral — omit for plain output; set only
     // from the user's brief or brand. Structure is what matters here.
     children: [
-      fa("•  ", { size: 32, bold: true }),   // • verified in Vazirmatn; ▪ is NOT
+      fa("•  ", { size: 32, bold: true }),   // • verified in Vazir; ▪ is NOT
       fa(text, { size: 36, bold: true }),
     ],
   });
@@ -394,10 +357,7 @@ new TableRow({ cantSplit: true, children: dataCells });                      // 
 
 ## 4. Fonts and PDF conversion
 
-1. Install fonts BEFORE converting (else LibreOffice substitutes silently):
-   ```bash
-   bash scripts/install_fonts.sh && fc-list | grep -i vazir
-   ```
+1. Make the chosen TTF available to LibreOffice before converting. If Fontconfig is available, check with `fc-match Vazir`. [Bundled fonts](fonts.md)
 2. Convert: `soffice --headless --convert-to pdf output.docx`
 3. Post-process white bars if you have full-bleed pages (§2).
 4. Verify (§5).
@@ -432,20 +392,7 @@ xmlns:mo=... in document.xml          ← Mac namespace
 <?xml version='1.0' ...?>             ← single quotes, not Office's form
 ```
 
-These usually open fine, but they are exactly the fingerprint found in files
-that Word reports as corrupt on Windows. For anything you hand to a client,
-clear them:
-
-```bash
-python3 scripts/verify_docx.py out.docx --fix --sanitize
-```
-
-`--sanitize` removes the stray parts, strips their references from
-`[Content_Types].xml` and the `.rels` files (leaving them would create dangling
-relationships — worse than the artifacts), and normalises the XML declarations.
-It re-validates afterwards and refuses to hand back a package it just broke.
-Measured on a real proposal: 17 parts → 15, content and RTL flags identical,
-PDF conversion still clean.
+If Word rejects a file, inspect package paths and XML on a copy. Update content types and relationships together whenever you remove a part. Reopen the result and recheck direction and styling.
 
 **The nuclear option — LibreOffice round-trip.** LibreOffice parses leniently
 and re-serialises into a clean, Office-compliant package, which fixes most
@@ -457,25 +404,23 @@ soffice --headless --convert-to docx --outdir <OTHER_dir> input.docx
 
 Input and output directories must differ, or soffice silently fails. Caveat:
 a round-trip re-renders styles, so re-run the RTL checks afterwards — it can
-also drop or alter formatting you set deliberately. Prefer `--sanitize` for
-files you generated; keep the round-trip for files that arrive already broken.
+also drop or alter formatting you set deliberately. Keep the source file available for comparison.
 
 **If a file is already corrupt**, work in this order: confirm it starts with the
-bytes `PK\x03\x04`; run `verify_docx.py` to name the defective part; try the
+bytes `PK\x03\x04`; inspect the container and its XML parts; try the
 LibreOffice round-trip; only then do manual surgery (rebuild the ZIP with
 `[Content_Types].xml` first, dropping the offending part and every reference to
 it). Never edit the user's original — always work on a copy.
 
 ## 5. Verification checklist (run every time)
 
-`python3 scripts/verify_pdf.py output.pdf --expect-font Vazirmatn` automates
-these; the manual equivalents:
+For a text-based PDF created in a document-authoring environment, use these Poppler commands and inspect the result:
 
 ```bash
 # 1. Near-empty pages (orphaned headings / stray breaks)
 pdftotext -layout output.pdf check.txt
 python3 - <<'EOF'
-pages = open('check.txt').read().split('\x0c')
+pages = open('check.txt', encoding='utf-8').read().split('\x0c')
 for i, p in enumerate(pages, 1):
     lines = [l.strip() for l in p.split('\n') if l.strip()]
     content = [l for l in lines if not l.isdigit()]   # drop bare page numbers
@@ -491,7 +436,7 @@ grep -iE "undefined|NaN|null" check.txt
 pdffonts output.pdf
 
 # 4. Page count sanity
-python3 -c "from pypdf import PdfReader; print(len(PdfReader('output.pdf').pages))"
+pdfinfo output.pdf
 ```
 
 Then open the PDF (or render pages to PNG with PyMuPDF and *look*): right
@@ -522,12 +467,15 @@ def rtl_paragraph(p):
     if jc is None:
         jc = _set(OxmlElement('w:jc'), pPr)
     jc.set(qn('w:val'), 'start')
+    return p
 
-def fa_run(p, text, font='Vazirmatn', size=11, bold=False):
+def fa_run(p, text, font='Vazir', size=11, bold=False):
     run = p.add_run(text)
     run.bold = bold
     rPr = run._r.get_or_add_rPr()
-    rFonts = rPr.find(qn('w:rFonts')) or _set(OxmlElement('w:rFonts'), rPr)
+    rFonts = rPr.find(qn('w:rFonts'))
+    if rFonts is None:
+        rFonts = _set(OxmlElement('w:rFonts'), rPr)
     for attr in ('w:ascii', 'w:hAnsi', 'w:cs'):
         rFonts.set(qn(attr), font)
     _set(OxmlElement('w:rtl'), rPr)                       # complex-script run
@@ -545,8 +493,13 @@ def rtl_table(table):
 
 def rtl_section(section):
     sectPr = section._sectPr
-    if sectPr.find(qn('w:bidi')) is None:
-        sectPr.append(OxmlElement('w:bidi'))
+    bidi = sectPr.find(qn('w:bidi'))
+    if bidi is None:
+        bidi = OxmlElement('w:bidi')
+        sectPr.insert_element_before(
+            bidi, 'w:rtlGutter', 'w:docGrid', 'w:printerSettings', 'w:sectPrChange'
+        )
+    bidi.set(qn('w:val'), '1')
 
 def keep_with_next(p):
     pPr = p._p.get_or_add_pPr()
@@ -577,14 +530,14 @@ Word/LibreOffice pull from `styles.xml` and `numbering.xml`, which python-docx
 generates from a Latin default template. All three are verified failures, not
 theory: without the fix below, a test document rendered `.1` (Latin digit,
 wrong side) for list items, a blue Heading nobody asked for, and pulled DejaVu +
-OpenSymbol into the PDF. With it: Persian «۱.», black heading, Vazirmatn only.
+OpenSymbol into the PDF. With it: Persian «۱.», black heading, Vazir only.
 
 **Run this once, right after `Document()`, before adding content:**
 
 ```python
 from docx.shared import Pt, RGBColor
 
-def persianize_styles(doc, font='Vazirmatn', size=11):
+def persianize_styles(doc, font='Vazir', size=11):
     """Fix the document-wide defaults python-docx inherits from its Latin template.
     Without this: Latin list numbers, Word's blue headings, DejaVu fallback."""
     st = doc.styles['Normal']
@@ -619,7 +572,7 @@ def persianize_styles(doc, font='Vazirmatn', size=11):
         _set(OxmlElement('w:bidi'), h.element.get_or_add_pPr())
 ```
 
-`verify_docx.py` validates `w:rtl`, `w:cs`, and `w:szCs` at both run level and style level (`styles.xml`), so documents initialized with `persianize_styles()` pass cleanly without requiring redundant inline properties on every single run.
+Inspect `w:rtl`, the `w:cs` font, and `w:szCs` at the run and style levels. Styles in `styles.xml` can supply defaults for runs that lack explicit properties.
 
 **Numbered and bulleted lists: do NOT use the built-in list styles.**
 `doc.add_paragraph(style='List Number')` writes numbering into `numbering.xml`,
@@ -638,7 +591,7 @@ for i, item in enumerate(items, 1):
 
 for item in bullets:
     p = rtl_paragraph(doc.add_paragraph())
-    fa_run(p, "•  ")                # • verified in Vazirmatn; ▪ is NOT
+    fa_run(p, "•  ")                # • verified in Vazir; ▪ is NOT
     fa_run(p, item)
 ```
 Indent with `p.paragraph_format.right_indent` (RTL side), not `left_indent`.
@@ -659,4 +612,4 @@ literal, or accept Latin numerals in the footer only.
 **Confirm the fix in the output, not the code:** `pdffonts out.pdf` must list
 your Persian font and nothing else. A `DejaVu` or `OpenSymbol` row means a
 glyph fell back — usually a list bullet or a symbol from §1.4.
-`scripts/verify_pdf.py` flags this automatically.
+Compare the font list with the faces the document intentionally uses.

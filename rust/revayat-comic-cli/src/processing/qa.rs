@@ -213,12 +213,8 @@ pub fn qa(path: &Path, strict: bool) -> Result<Value> {
                 }
                 continue;
             }
-            if rendered.is_none()
-                || !matches!(
-                    region.typeset.get("status").and_then(Value::as_str),
-                    Some("fit" | "external")
-                )
-            {
+            let status = region.typeset.get("status").and_then(Value::as_str);
+            if rendered.is_none() || !matches!(status, Some("fit" | "external")) {
                 findings
                     .push(json!({"code":MISSING_TYPESET_PROOF,"page":page.id,"region":region.id}));
                 if strict {
@@ -227,7 +223,7 @@ pub fn qa(path: &Path, strict: bool) -> Result<Value> {
                     warnings += 1;
                 }
             }
-            let native_fit = region.typeset.get("status").and_then(Value::as_str) == Some("fit");
+            let native_fit = status == Some("fit");
             let mut style = region
                 .extra
                 .get("style")
@@ -240,19 +236,25 @@ pub fn qa(path: &Path, strict: bool) -> Result<Value> {
             if region.typeset.get("weight").and_then(Value::as_str) == Some("medium") {
                 style.medium = true;
             }
-            let expected_font = style.font_proof().map_err(failed)?;
             let recorded_font = region.typeset.get("font");
-            let matching_font = match expected_font {
-                Some(font) => native_fit && recorded_font == Some(&json!(font)),
-                None => recorded_font.is_none(),
+            let matching_font = if native_fit {
+                let expected_font = style.font_proof().map_err(failed)?.map(|font| json!(font));
+                recorded_font == expected_font.as_ref()
+            } else {
+                recorded_font.is_none()
             };
             if !matching_font {
                 errors += 1;
+                let detail = if status == Some("external") {
+                    "External lettering carries a native font receipt. Rerun typeset."
+                } else {
+                    "Lettering font proof is missing or out of date. Rerun typeset."
+                };
                 findings.push(json!({
                     "code": MISSING_TYPESET_PROOF,
                     "page": page.id,
                     "region": region.id,
-                    "detail": "Lettering font proof is missing or out of date. Rerun typeset.",
+                    "detail": detail,
                 }));
             }
             if let Some(final_page) = &rendered

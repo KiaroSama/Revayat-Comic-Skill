@@ -1,5 +1,7 @@
 # paknevis Editorial Rules — Detailed Reference
 
+The optional Python functions and dictionary described here are from the [upstream Persian Writing checkout](https://github.com/ali2000hos/persian-writing/tree/75fcdf313fab65d6d205500ca50f9cb52db25783). Revayat bundles this reference and uses its native CLI for [comic cleanup and lint](usage-patterns.md).
+
 This file documents each editorial rule implemented from the paknevis project
 (<https://github.com/afshin-ir/paknevis>), with before/after examples.
 

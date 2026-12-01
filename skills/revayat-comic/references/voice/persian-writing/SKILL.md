@@ -1,29 +1,14 @@
 ---
 name: persian-writing
-description: >
-  Write natural, human-sounding Persian (Farsi) and build correct right-to-left
-  Persian deliverables. Use for ANY task involving Persian text or an Iranian
-  audience: writing, editing, translating, humanizing, SEO content and
-  copywriting (سئو، کپی‌رایتینگ، لندینگ), academic papers/theses, and Persian
-  output in Word/.docx, PDF, PowerPoint, HTML, Excel, images/posters, emails,
-  social posts. Covers register detection (رسمی/اداری/محاوره/علمی — errors here
-  are costly), Persian AI-tell removal, orthography (نیم‌فاصله/ZWNJ، اعداد
-  فارسی، «گیومه»), cleanup and spell-check (ویرایش، پاکسازی — bundled
-  paknevis+davat toolkit), RTL layout/pagination fixes, and Persian fonts
-  (Vazirmatn bundled). Trigger whenever you see Persian/Arabic script or words
-  like فارسی, Farsi, Persian, Iran, RTL, راست‌چین, نیم‌فاصله, ویرایش, مقاله,
-  پایان‌نامه, سئو, کپشن, Vazirmatn — even if the user never mentions this skill.
-metadata:
-  version: 1.4.0
-license: MIT (bundled fonts under SIL OFL)
-compatibility: >
-  Any agent that reads Markdown skills (Claude, Claude Code, Cursor, Codex,
-  custom harnesses; chat-only AIs via universal/persian-writing-universal.md).
-  Scripts: Python 3.8+ stdlib only. docx/pptx→PDF conversion: LibreOffice +
-  installed fonts. PDF checks: poppler-utils, pypdf, or PyMuPDF (any one).
+description: "Write, edit, translate, and review natural Persian (Farsi) for Iranian readers. Covers register, orthography, cleanup, RTL layout, pagination, and fonts across dialogue, academic and marketing prose, Word, PDF, PowerPoint, HTML, Excel, images, email, and social posts."
+metadata: { version: "1.4.0" }
+license: MIT
+compatibility: "Works in agents that read Markdown skills. Revayat includes these written guides and uses its native CLI for comic lint, typesetting, and PDF verification. Generic document examples require the toolchain named in each reference."
 ---
 
 # Persian Writing & RTL Documents
+
+Revayat adapts the written guidance from [Persian Writing 1.4.0](https://github.com/ali2000hos/persian-writing/tree/75fcdf313fab65d6d205500ca50f9cb52db25783) under its [MIT license](LICENSE). For comics, follow the [Revayat workflow](../../../SKILL.md), including its glossary, ASCII digits and native verification. The original Python utilities, extra fonts and chat-only entry point are available in the upstream project.
 
 Two failure modes make Persian output look machine-made, and they are independent:
 
@@ -47,7 +32,7 @@ read the reference file for your output format before generating anything.
 | Educational/technical content, docs, product pages, how-to | `references/content-structures.md` |
 | Telegram, Instagram, captions, carousels, reels, stories | `references/social-channels.md` |
 | SEO content, blog for search, landing/ad copy, کپشن فروش | `references/seo-copywriting.md` |
-| Cleanup/normalize/spell-check existing text (ویرایش، پاکسازی) | `references/cleanup/paknevis-rules.md` + `usage-patterns.md` |
+| Cleanup/normalize/spell-check existing text (ویرایش، پاکسازی) | [Editorial rules](references/cleanup/paknevis-rules.md) and [cleanup workflows](references/cleanup/usage-patterns.md) |
 | Choosing/embedding fonts | `references/fonts.md` |
 | Word/.docx or docx→PDF | `references/docx-pdf.md` |
 | PowerPoint/.pptx | `references/pptx.md` |
@@ -71,7 +56,7 @@ about RTL behavior, this skill wins — its rules come from debugging real Persi
 documents. If another active skill or the user specifies particular fonts or
 colors, those win on aesthetics; this skill still governs RTL mechanics and
 orthography. This skill itself is brand-neutral: colors in the code examples are
-placeholders, and Vazirmatn is just the default font, not a requirement.
+placeholders. Vazir is the bundled default font.
 
 ## Writing: the five-second summary
 
@@ -123,8 +108,7 @@ Full guide in `references/writing-style.md`. The core moves:
    If yes, rewrite before delivering. Two properties cause most of it:
    *predictability* (the expected collocation every time — اهمیتِ ویژه، نقشِ
    بسزا) and *uniformity* (every sentence 15–20 words, every paragraph the same
-   weight). Real specifics create real variation; `fa_lint.py --check --rhythm`
-   flags flat rhythm, but lexical tells matter far more — writing-style.md §3.5.
+   weight). Real specifics create real variation. Read aloud for flat rhythm and look for the stock phrases in [writing-style.md](references/writing-style.md).
    The goal is prose that is genuinely better, not prose tuned to a detector:
    AI detectors are unreliable and falsely flag second-language writers at very
    high rates, and this skill never helps disguise authorship (§3.6).
@@ -152,57 +136,21 @@ Full rules in `references/orthography.md`. These apply to every deliverable:
    on the wrong side, words scrambled. This covers every sentence, bullet,
    heading, table cell and caption. Lead with a Persian word instead:
    «کتابخانه‌ی React…»، «ابزار Docker…»، «دستور `npm install`…».
-   For plain-text output where a line must open with a name,
-   `persian_cleanup.py --bidi` adds an invisible direction mark. Full rules:
-   orthography.md §9.
+   For plain text, see [direction marks](references/orthography.md#9-mixed-persianenglish-text-direction-bidi).
 
-Two scripts enforce this mechanically — use both before delivering Persian text:
+Before delivering Persian, check a UTF-8 prose draft with the native linter:
 
 ```bash
-# 1. FIX: paknevis-style editorial pass (ZWNJ, chars, digits, punctuation, گیومه)
-python3 scripts/persian_cleanup.py --edit --in text.md --out text.md
-# 2. LINT: report what still needs contextual judgment (dashes, میشود forms,
-#    fake tanvin, register issues) — fix these by hand
-python3 scripts/fa_lint.py --check text.md
+revayat-comic voice lint text.md --check --style --digits keep
 ```
 
-`--edit` is safe on structured files. Fenced code blocks, inline code and table
-rows are lifted out before processing and restored byte-identical, and leading
-indentation is never collapsed. This matters because Persian typography rules
-are correct for prose and destructive in code: they would turn `"text"` into
-`«text»`, rewrite ASCII digits as Persian, and flatten the spacing a table's
-columns rely on. Pass `protect_code=False` (Python API) only if you truly want
-those rules applied everywhere. Keep the file in version control either way —
-the tool is careful, not omniscient.
-
-`persian_cleanup.py` is a full toolkit (paknevis + davat merged): aggressive
-cleaning for NLP (`--preset persian`), single functions (`--fn convert_digits`),
-spell-check against the bundled 453K-word frequency dictionary
-(`--edit --spellcheck`), custom pipelines. Persian «ویرایش» requests → `--edit`
-(conservative, content preserved); «پاکسازی/نرمالایز» → `--preset persian`
-(strips links/mentions/emojis). Details: `references/cleanup/`. Note: `--edit`
-applies the خانهٔ ezafe style; drop `fix_ezafe` from `--steps` to keep خانه‌ی.
+Review suggestions in context. Keep code, identifiers, URLs, locked glossary terms, and worksheet markers out of a general prose pass. For a merged comic, use `revayat-comic falint check --doc comic.json` and review the reported regions. The [cleanup reference](references/cleanup/usage-patterns.md) explains when upstream normalization can change the text.
 
 ## Fonts
 
-Bundled in `assets/fonts/` (SIL OFL — free for commercial use):
+Revayat ships **Vazir** and **Estedad** in Regular, Medium and Bold under SIL OFL in [the comic font directory](../../../assets/fonts/). Vazir is the default. Choose Estedad when a distinct family helps readers distinguish a role. See the [font inventory and glyph check](references/fonts.md).
 
-- **Vazirmatn** — the default for everything: body, UI, documents. 9 weights.
-- **Lalezar** — display font for headlines, covers, posters. One weight; never body.
-
-Other families (Shabnam, Sahel, Samim, Parastoo, Tanha, Gandom) and pairing advice:
-`references/fonts.md`. In offline sandboxes only bundled fonts exist —
-`scripts/download_fonts.py` works only where GitHub is reachable.
-
-**Before any docx→PDF or pptx→PDF conversion, install the fonts:**
-
-```bash
-bash scripts/install_fonts.sh   # copies assets/fonts → ~/.fonts, runs fc-cache
-fc-list | grep -i vazir         # verify — else LibreOffice silently falls back
-```
-
-Skipping this is the #1 cause of broken Persian PDFs: conversion "succeeds" but
-every glyph is DejaVu tofu or disconnected letters.
+The native comic CLI loads its bundled faces itself. To convert a separate Word or PowerPoint file, make the chosen TTF available to the converter and check the exported result for fallback fonts.
 
 ## Documents: the rules that always apply
 
@@ -227,70 +175,30 @@ Format-specific recipes live in the reference files. The universal ones:
    cards/boxes go inside a single-cell table with `cantSplit: true` (never split
    across pages); no separator after the last list item; no stray `PageBreak`
    before a section break (blank pages).
-7. **Symbols:** Persian fonts miss many glyphs. In bundled Vazirmatn/Lalezar
-   only • and · are verified; ▪ ■ ✓ ✕ ● ◆ ⊙ fall back to DejaVu. For any other
-   symbol/font, check the cmap first (fonts.md shows how).
+7. **Symbols:** the bundled Vazir and Estedad faces cover `•` and `·`. Check the chosen face’s glyph coverage before using other markers. [Font reference](references/fonts.md)
 
 ## Verify before delivering
 
-Two gates. Check the .docx BEFORE converting (catches what code review can't),
-then check the PDF:
+Check a Word file before conversion. Open it in its intended editor, check the package and verify section, paragraph and run direction in the generated XML. The section schema puts `w:bidi` after `w:textDirection` and before `w:rtlGutter` when those elements are present. See the [DOCX and PDF checklist](references/docx-pdf.md).
 
-```bash
-# 1. DOCX: package integrity FIRST (a file Word won't open can't be RTL-checked),
-#    then section bidi, jc=right traps, cs fonts, list numbering, heading colors.
-#    --fix repairs missing <w:bidi/>; --sanitize strips the Word-for-Mac template
-#    artifacts python-docx inherits (the classic "file is corrupt" fingerprint).
-python3 scripts/verify_docx.py output.docx --expect-font Vazirmatn --fix --sanitize
-
-# 2. PDF: fallback fonts, blank pages, template leaks, Arabic chars
-python3 scripts/verify_pdf.py output.pdf --expect-font Vazirmatn
-```
-
-`verify_docx.py` exists because setting an RTL flag and that flag reaching the
-XML are different things: libraries drop `bidi` from section properties, and
-OOXML requires `<w:bidi/>` to be the FIRST child of `<w:sectPr>` — appended
-anywhere else, renderers ignore it. Verify the artifact, never the source code.
-
-It also guards the package itself: `[Content_Types].xml` must be the first ZIP
-entry, every relationship Target must resolve, every XML part must be
-well-formed and free of control characters. Repairs are written to a temp file
-and validated before replacing anything, so a failed repair can't destroy the
-document. Details and the already-corrupt-file procedure: docx-pdf.md §4.5.
-
-It checks: near-empty pages, "undefined"/template leaks, non-embedded or fallback
-fonts, Arabic ي/ك in extracted text, and page count. Fix every warning, regenerate,
-re-verify. For prose, re-read your final text against the native test — one pass of
-`persian_cleanup.py --edit` + `fa_lint.py --check` plus one honest read-aloud
-catches most disasters.
+For typeset document PDFs, verify the expected fonts, blank pages, page count, text extraction and visual order. For raster comic PDFs, run `revayat-comic qa package --doc comic.json --package output.pdf` and inspect the pages in order. Read the final prose aloud and compare it with its source.
 
 ## Files
 
 ```
 persian-writing/
 ├── SKILL.md                    ← you are here
-├── references/
-│   ├── writing-style.md        ← registers, Persian AI tells, colloquial patterns
-│   ├── academic.md             ← نگارش علمی: papers, theses, citations, formulas
-│   ├── orthography.md          ← ZWNJ, characters, digits, punctuation, ezafe
-│   ├── cleanup/                ← paknevis rules, davat API, usage patterns
-│   ├── fonts.md                ← catalog, personalities, pairings, embedding
-│   ├── content-structures.md   ← POV, education vs promotion, body patterns
-│   ├── social-channels.md      ← Telegram/Instagram craft, repurposing
-│   ├── seo-copywriting.md      ← Persian SEO writing + کپی‌رایتینگ
-│   ├── docx-pdf.md             ← RTL docx recipes, pagination, PDF post-processing
-│   ├── pptx.md                 ← RTL PowerPoint via python-pptx / html2pptx
-│   ├── html-css.md             ← RTL web, mixed-direction text, print CSS
-│   └── format-skills-fa.md     ← PIL posters, reportlab PDFs, Excel RTL
-├── scripts/
-│   ├── persian_cleanup.py      ← FIX: edit/clean/normalize/spell-check (paknevis+davat)
-│   ├── fa_lint.py              ← LINT: report issues needing contextual judgment
-│   ├── verify_docx.py          ← DOCX RTL checks (+ --fix for section bidi)
-│   ├── verify_pdf.py           ← post-generation PDF checks
-│   ├── check_version.py        ← verify the version matches in all four places
-│   ├── install_fonts.sh        ← bundled fonts → ~/.fonts (run before PDF export)
-│   └── download_fonts.py       ← fetch extra families (needs GitHub access)
-└── assets/
-    ├── fonts/                  ← Vazirmatn + Lalezar TTFs
-    └── persian_words.txt       ← 453K-word frequency dictionary (spell-check)
+└── references/
+    ├── writing-style.md        ← registers, Persian AI tells, colloquial patterns
+    ├── academic.md             ← نگارش علمی: papers, theses, citations, formulas
+    ├── orthography.md          ← ZWNJ, characters, digits, punctuation, ezafe
+    ├── cleanup/                ← paknevis rules, davat API, usage patterns
+    ├── fonts.md                ← bundled faces, weights, and embedding
+    ├── content-structures.md   ← POV, education vs promotion, body patterns
+    ├── social-channels.md      ← Telegram/Instagram craft, repurposing
+    ├── seo-copywriting.md      ← Persian SEO writing + کپی‌رایتینگ
+    ├── docx-pdf.md             ← RTL docx recipes, pagination, PDF post-processing
+    ├── pptx.md                 ← RTL PowerPoint via python-pptx / html2pptx
+    ├── html-css.md             ← RTL web, mixed-direction text, print CSS
+    └── format-skills-fa.md     ← PIL posters, reportlab PDFs, Excel RTL
 ```

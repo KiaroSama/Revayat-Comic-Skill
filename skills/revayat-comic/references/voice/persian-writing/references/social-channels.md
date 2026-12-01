@@ -253,7 +253,4 @@ volatile facts, sources, limitations and warnings correct; content
 problem-centred rather than promotional; subtitles, contrast, element placement
 and chart explanations handled; the deliverable separated from internal notes.
 
-**Both:** run the text through `scripts/persian_cleanup.py --edit` and
-`scripts/fa_lint.py --check` before delivery — هکسره errors and broken
-نیم‌فاصله are the fastest way for a professional channel to look amateur
-(orthography.md §5.1).
+**Both:** check the prose with `revayat-comic voice lint text.md --check --style --digits keep` before delivery. Review contextual edits for هکسره and نیم‌فاصله. [Orthography](orthography.md)

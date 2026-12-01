@@ -1,12 +1,9 @@
 # Persian orthography: the mechanical layer
 
 Correct orthography is what separates a professional Persian document from a
-typed-in-a-hurry one. Readers may not name the rule, but they feel it. All of
-this is enforceable: `scripts/persian_cleanup.py --edit` fixes the mechanical
-layer automatically; `scripts/fa_lint.py --check` reports what needs judgment.
+typed-in-a-hurry one. Readers may not name the rule, but they feel it. Use [the native lint workflow](cleanup/usage-patterns.md) to check a prose draft and review findings before editing.
 
-When *you* write documentation that must show a wrong form on purpose — as the
-tables below do — suppress the linter on it rather than softening the example:
+When documenting an incorrect form on purpose, preserve the example as quoted. These ignore markers apply when using the [optional upstream linter](https://github.com/ali2000hos/persian-writing/tree/75fcdf313fab65d6d205500ca50f9cb52db25783):
 
 ```markdown
 <!-- fa-lint-ignore-next-line -->
@@ -153,9 +150,7 @@ or academic text write «است» in full — «این کتاب است»، not �
 formal document that contains «ـه» clitics has a register problem, not just an
 orthography one (see writing-style.md).
 
-`scripts/fa_lint.py --check` flags probable هکسره in both directions. It reports
-rather than auto-fixes, because only context decides which of two identical
-sounds the writer meant — and a wrong "fix" here changes the meaning.
+Review probable هکسره in context. A substitution changes meaning when it confuses the two sounds.
 
 ## 6. Spacing hygiene
 
@@ -241,25 +236,7 @@ Latin phrase with Persian words or punctuation, or from a Persian word ending
 in Latin punctuation. Write the run in one piece and use Persian punctuation
 after it: «از React، Vue و Svelte» (Persian «،», not «,»).
 
-**Rule 3: when a line must start with Latin** — a code identifier at the head
-of a list, a product name in a table cell, a reply that quotes a command —
-and the output is plain text or Markdown, run:
-
-```bash
-python3 scripts/persian_cleanup.py --bidi --in text.md --out text.md
-python3 scripts/persian_cleanup.py --edit --bidi --in text.md --out text.md
-```
-
-`--bidi` puts an invisible RIGHT-TO-LEFT MARK (U+200F, RLM) at the start of only
-those lines and table cells, after any Markdown marker (`- `, `## `, `> `,
-`1. `). It skips code blocks and English lines, and running it twice changes
-nothing. `fa_lint.py --check` reports the lines that need it as `bidi-start`.
-
-It is opt-in, not part of `--edit`, because invisible characters have costs:
-they break exact-match search, and pasted into code or a filename they cause
-errors that cannot be seen. Use it for text meant to be **read**. Never use it
-for code, data, filenames or URLs. It changes how a text displays, never what
-it says, and has nothing to do with hiding authorship.
+**Rule 3: when a Persian line must start with Latin.** In plain text put a right-to-left mark (U+200F) before the line’s visible text, followed by a right-to-left isolate (U+2067). Close the isolate with U+2069. In Markdown keep the list, heading or quote marker outside the isolate. Check the rendered result. Preserve code, identifiers, filenames and URLs verbatim.
 
 **Formats that carry direction in markup do not need marks.** Set the direction
 there instead: HTML `dir="rtl"` plus `<bdi>` around Latin fragments

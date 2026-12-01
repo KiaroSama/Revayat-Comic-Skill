@@ -154,6 +154,117 @@ fn capture_rejects_erasure_when_kept_art_blocks_its_entire_mask() {
 }
 
 #[test]
+fn flat_balloon_capture_rejects_a_protected_glyph_even_when_paper_changes() {
+    let fixture = Fixture::staged();
+    let original = RgbImage::from_fn(200, 180, |x, y| {
+        let radius =
+            ((f64::from(x) - 100.0) / 60.0).powi(2) + ((f64::from(y) - 80.0) / 40.0).powi(2);
+        let ink = (93..99).contains(&x) && (75..82).contains(&y);
+        Rgb([if (x, y) == (110, 82) {
+            249
+        } else if radius < 0.9 && !ink {
+            245
+        } else if radius <= 1.0 {
+            12
+        } else {
+            40
+        }; 3])
+    });
+    let mut erased = region("p0001r001", [80., 68., 40., 25.], "speech");
+    erased.erase = true;
+    erased.locked = true;
+    let mut kept = region("p0001r002", [92., 74., 8., 9.], "speech");
+    kept.keep = true;
+    import_page(&fixture, &original, &[erased, kept]);
+    success(&fixture.run(&["mask", "--doc", DOC], b""));
+
+    let before = fs::read(fixture.cwd.join(DOC)).unwrap();
+    let refused = fixture.run(
+        &[
+            "clean",
+            "--doc",
+            DOC,
+            "--bubbles-only",
+            "--capture-editions",
+        ],
+        b"",
+    );
+    assert!(!refused.status.success(), "{refused:?}");
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("No removable balloon ink"));
+    assert_eq!(fs::read(fixture.cwd.join(DOC)).unwrap(), before);
+
+    success(&fixture.run(&["clean", "--doc", DOC, "--bubbles-only"], b""));
+    let document = read_document(&fixture);
+    let page = &document["pages"][0];
+    assert_eq!(page["regions"][0]["fill"], "flat");
+    let cleaned = image::open(
+        fixture
+            .cwd
+            .join("work")
+            .join(page["clean"].as_str().unwrap()),
+    )
+    .unwrap()
+    .into_rgb8();
+    assert_eq!(cleaned.get_pixel(96, 78), original.get_pixel(96, 78));
+    assert_ne!(cleaned.get_pixel(110, 82), original.get_pixel(110, 82));
+}
+
+#[test]
+fn on_art_capture_requires_both_glyphs_removed_and_preserves_a_dark_outline() {
+    let original = RgbImage::from_fn(120, 100, |x, y| {
+        let glyph = ((40..46).contains(&x) || (53..59).contains(&x)) && (37..43).contains(&y);
+        Rgb([if glyph || y == 32 { 20 } else { 245 }; 3])
+    });
+    for overlap in [false, true] {
+        let fixture = Fixture::staged();
+        let mut erased = region("p0001r001", [35., 30., 30., 22.], "title");
+        erased.erase = true;
+        erased.locked = true;
+        let mut kept = region(
+            "p0001r002",
+            [if overlap { 39. } else { 84. }, 36., 8., 8.],
+            "title",
+        );
+        kept.keep = true;
+        import_page(&fixture, &original, &[erased, kept]);
+        success(&fixture.run(&["mask", "--doc", DOC], b""));
+        let before = fs::read(fixture.cwd.join(DOC)).unwrap();
+        let captured = fixture.run(&["clean", "--doc", DOC, "--capture-editions"], b"");
+        if overlap {
+            assert!(!captured.status.success(), "{captured:?}");
+            assert!(String::from_utf8_lossy(&captured.stderr).contains("No removable on-art ink"));
+            assert_eq!(fs::read(fixture.cwd.join(DOC)).unwrap(), before);
+            success(&fixture.run(&["clean", "--doc", DOC], b""));
+        } else {
+            success(&captured);
+        }
+        let document = read_document(&fixture);
+        let page = &document["pages"][0];
+        assert!(matches!(
+            page["regions"][0]["fill"].as_str(),
+            Some("flat" | "inpaint")
+        ));
+        let root = fixture.cwd.join("work");
+        let cleaned = image::open(root.join(page["clean"].as_str().unwrap()))
+            .unwrap()
+            .into_rgb8();
+        let mask = image::open(root.join(page["clean_mask"].as_str().unwrap()))
+            .unwrap()
+            .into_luma8();
+        assert_eq!(
+            cleaned.get_pixel(42, 40),
+            &Rgb([if overlap { 20 } else { 245 }; 3])
+        );
+        assert_eq!(cleaned.get_pixel(55, 40), &Rgb([245; 3]));
+        for (x, y, pixel) in original.enumerate_pixels() {
+            if y == 32 || mask.get_pixel(x, y)[0] == 0 {
+                assert_eq!(cleaned.get_pixel(x, y), pixel, "{x}, {y}");
+            }
+        }
+    }
+}
+
+#[test]
 fn completed_balloon_erasure_records_fill_and_reaches_strict_export() {
     for state_only in [false, true] {
         for bubbles_only in [false, true] {

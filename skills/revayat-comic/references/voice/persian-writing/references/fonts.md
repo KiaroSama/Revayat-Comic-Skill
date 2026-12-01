@@ -1,45 +1,13 @@
 # Persian fonts: catalog, pairing, embedding
 
-All fonts here are SIL OFL — free for commercial use, embedding allowed.
-Bundled families live in `assets/fonts/`. The rest need
-`scripts/download_fonts.py` (requires GitHub access — will NOT work in
-offline/allowlisted sandboxes; in that case use only what's bundled, or ask
-the user to drop TTFs into the project folder).
+The [comic font directory](../../../../assets/fonts/) includes Vazir and Estedad under SIL OFL. These are the faces available offline with Revayat:
 
-## Catalog
-
-| Font | Personality | Use for | Avoid for | Weights |
-|---|---|---|---|---|
-| **Vazirmatn** ★bundled | Neutral, clean, contemporary; the Persian Inter | Body text, UI, documents, anything | — (the safe default) | 9 (Thin–Black) |
-| **Lalezar** ★bundled | Loud, friendly, poster/tabloid display | Headlines, covers, banners, campaign titles | Body text, long headings | 1 |
-| **Shabnam** | Softer, rounder Vazir sibling | Body alternative, friendly docs | — | 5 + FD variants |
-| **Sahel** | Modern, slightly condensed | Headings, dashboards, UI labels | Dense long-form body | 3 + FD |
-| **Samim** | Sober text face tuned for reading | Long reports, articles, books | Display sizes | 3 + FD |
-| **Parastoo** | Bookish, literary, mild serif flavor | Formal letters, literary/academic docs | Modern tech branding | 2 + FD |
-| **Tanha** | Thin, elegant, airy display | Pull quotes, elegant covers, invitations | Body text (too light) | 1 |
-| **Gandom** | Warm, rounded, approachable | Casual brochures, kids/food/lifestyle content | Corporate formal docs | 2 + FD |
-
-("FD" variants ship with built-in Farsi digit glyphs mapped to ASCII digits —
-prefer real Persian digit characters instead; see orthography.md.)
-
-Sources (for `download_fonts.py` or manual download):
-- Vazirmatn: github.com/rastikerdar/vazirmatn (also on Google Fonts)
-- Lalezar: fonts.google.com/specimen/Lalezar (github.com/BornaIz/Lalezar)
-- Others: github.com/rastikerdar/{shabnam,sahel,samim,parastoo,tanha,gandom}-font
-
-## Pairings that work
-
-| Deliverable | Headings | Body |
+| Family | Weights | Files |
 |---|---|---|
-| Business proposal / invoice | Vazirmatn Bold/Black | Vazirmatn Regular |
-| Marketing one-pager, poster | Lalezar | Vazirmatn |
-| Long report / whitepaper | Vazirmatn Bold | Samim or Vazirmatn |
-| Product docs / dashboard | Sahel Bold | Shabnam or Vazirmatn |
-| Literary / formal letter | Parastoo Bold | Parastoo |
-| Elegant cover + quote | Tanha (display) | Vazirmatn |
+| Vazir | Regular (400), Medium (500), Bold (700) | `Vazir-Regular.ttf`, `Vazir-Medium.ttf`, `Vazir-Bold.ttf` |
+| Estedad | Regular (400), Medium (500), Bold (700) | `Estedad-Regular.ttf`, `Estedad-Medium.ttf`, `Estedad-Bold.ttf` |
 
-One display font per document, maximum. When in doubt: Vazirmatn everywhere,
-weights for hierarchy.
+Use Vazir Regular for body text and Vazir Bold for headings. Estedad can give captions, display text or another writing role a distinct face. These families ship upright faces. Use the actual face and weight in document examples.
 
 ## Typography rules for Persian
 
@@ -61,40 +29,37 @@ weights for hierarchy.
 ## Embedding per format
 
 ### docx (docx-js / python-docx)
-Font name exactly as the family name: `"Vazirmatn"`, `"Lalezar"`.
-Always with `hint: "cs"` (docx-js) or `w:rFonts w:cs=` (python-docx) — see
-docx-pdf.md. The font must be installed on the converting machine
-(`bash scripts/install_fonts.sh`) or LibreOffice substitutes DejaVu.
+Use the exact family name, `"Vazir"` or `"Estedad"`. Set `hint: "cs"` in docx-js or `w:rFonts w:cs` in python-docx. Make the chosen family available to the application that opens or converts the file. [DOCX reference](docx-pdf.md)
 
 ### HTML / CSS
+
+Place the chosen TTF beside the site’s styles under `fonts/`. Adjust the URL for the actual location.
+
 ```css
 @font-face {
-  font-family: "Vazirmatn";
-  src: url("fonts/Vazirmatn-Regular.woff2") format("woff2"),
-       url("fonts/Vazirmatn-Regular.ttf") format("truetype");
+  font-family: "Vazir";
+  src: url("fonts/Vazir-Regular.ttf") format("truetype");
   font-weight: 400; font-display: swap;
 }
 body {
-  font-family: "Vazirmatn", "Segoe UI", Tahoma, sans-serif; /* Tahoma = classic Persian-safe fallback */
+  font-family: "Vazir", "Segoe UI", Tahoma, sans-serif; /* Tahoma = classic Persian-safe fallback */
   line-height: 1.8;
 }
 ```
-Online pages can use Google Fonts (`family=Vazirmatn:wght@100..900` or
-`family=Lalezar`); offline/PDF-print pages must reference local files —
-copy them from `assets/fonts/`.
+Declare a separate `@font-face` for each additional weight you use. Keep the corresponding license beside redistributed fonts.
 
 ### pptx
 Set the font on both latin and cs typefaces of every run (see pptx.md).
 PowerPoint font embedding is unreliable cross-platform; if the deck must
 travel, export a PDF (with fonts installed) alongside it.
 
-### Checking a glyph exists (before using any symbol)
+### Checking a glyph exists
+
+Run the following example from the `skills/revayat-comic/` directory with FontTools in the document-authoring environment.
+
 ```python
 from fontTools.ttLib import TTFont
-cmap = TTFont("assets/fonts/Vazirmatn-Regular.ttf").getBestCmap()
+cmap = TTFont("assets/fonts/Vazir-Regular.ttf").getBestCmap()
 ok = all(ord(c) in cmap for c in "•·۱۲۳؟،؛«»٪٬")
 ```
-Known result for the bundled fonts: • · and all Persian punctuation/digits are
-present; ▪ ■ ✓ ● ◆ are NOT (they silently fall back to DejaVu in PDFs). Check
-before using anything fancier than • — `verify_pdf.py` will catch the fallback
-after the fact, but checking first is cheaper.
+All six bundled files contain `•` and `·`. Check the chosen face for other markers, then use `pdffonts` to check the rendered document PDF for unexpected substitutions.

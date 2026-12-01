@@ -200,8 +200,7 @@ technical facts.
 
 ### Verification for SEO/copy deliverables
 
-Same pipeline as all Persian text: `persian_cleanup.py --edit` →
-`fa_lint.py --check` → the native test — plus four genre checks:
+Check the prose with `revayat-comic voice lint text.md --check --style --digits keep` and read it aloud. Then check:
 does the title match ONE intent? is every factual claim sourced from the
 user/brief? does the CTA verb match the register? does every page in a batch
 carry genuinely unique content (no doorway clones)?

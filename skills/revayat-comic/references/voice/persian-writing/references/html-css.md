@@ -31,7 +31,7 @@ component survives reuse.
 
 ```css
 body {
-  font-family: "Vazirmatn", "Segoe UI", Tahoma, sans-serif;
+  font-family: "Vazir", "Segoe UI", Tahoma, sans-serif;
   font-size: 17px;          /* Persian reads small — go one step larger */
   line-height: 1.8;         /* 1.6 minimum; Persian clips below that */
   letter-spacing: 0;        /* NEVER track Persian — it breaks letter joins */
@@ -39,7 +39,7 @@ body {
 h1, h2, h3 { line-height: 1.5; font-weight: 700; }  /* real weights, no faux bold */
 ```
 
-Display headings: `font-family: "Lalezar"` — one display face per page, max.
+For a distinct display face, load Estedad and use `font-family: "Estedad"` on the headings.
 
 ### Mixed-direction content (the hard part)
 
@@ -76,23 +76,25 @@ Keep inputs like phone/URL fields `dir="ltr"` with `text-align: start`.
 ```css
 ul, ol { padding-inline-start: 1.5em; }   /* not padding-left */
 ```
-Ordered lists: browsers render Latin digits by default; for Persian numbering
-use `list-style: arabic-indic` (`list-style-type: persian` where supported) or
-generate markers manually with Persian digits.
+For Persian ordered lists use the standard `persian` counter style. Select the `fa-markers` class when a renderer supports custom counter styles and needs an explicit Persian digit definition.
+
+```css
+@counter-style fa-decimal {
+  system: numeric;
+  symbols: '۰' '۱' '۲' '۳' '۴' '۵' '۶' '۷' '۸' '۹';
+  suffix: '. ';
+}
+ol { list-style-type: persian; }
+ol.fa-markers { list-style-type: fa-decimal; }
+```
+
+Inspect the rendered markers. When the renderer lacks both styles, generate the markers in Persian explicitly. [CSS Counter Styles](https://www.w3.org/TR/css-counter-styles-3/#simple-numeric)
 
 Tables under `dir=rtl` mirror automatically: first `<th>` renders rightmost. ✓
 
 ## Persian web fonts
 
-See fonts.md for the catalog. Online: Google Fonts serves Vazirmatn and Lalezar:
-
-```html
-<link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@100..900&family=Lalezar&display=swap" rel="stylesheet">
-```
-
-Offline / HTML→PDF / email: embed local files from `assets/fonts/` via
-`@font-face`. Never rely on system fonts for Persian — Windows falls back to
-Segoe UI (passable), macOS to Geeza Pro (wrong flavor), Linux to DejaVu (broken).
+For offline HTML and PDF export, use the bundled Vazir or Estedad TTF with `@font-face`. Copy the chosen files into the project with their license and set the font URL relative to the stylesheet. [Font inventory and CSS example](fonts.md)
 
 ## HTML email
 
@@ -116,11 +118,8 @@ p { orphans: 2; widows: 2; }                   /* no lonely lines */
 ```
 
 - weasyprint honors `break-*` well and embeds @font-face fonts — good default.
-- Headless Chrome (`--print-to-pdf`) also works; ensure fonts are installed
-  (`bash scripts/install_fonts.sh`) or referenced via @font-face with absolute
-  paths.
-- Verify the output exactly like a docx-derived PDF:
-  `python3 scripts/verify_pdf.py out.pdf --expect-font Vazirmatn`.
+- Headless Chrome (`--print-to-pdf`) can use installed fonts or a reachable local `@font-face` URL.
+- Check the exported PDF’s fonts and page breaks. [DOCX and PDF checks](docx-pdf.md#5-verification-checklist-run-every-time)
 
 ## Pre-delivery checklist
 
@@ -129,7 +128,6 @@ p { orphans: 2; widows: 2; }                   /* no lonely lines */
    `text-align: left`, `padding-right` and justify each hit).
 3. `letter-spacing` nowhere on Persian text.
 4. Latin fragments wrapped in `<bdi>`/`dir="ltr"`.
-5. Persian digits in prose; `persian_cleanup.py --edit` + `fa_lint.py --check`
-   on the text content.
+5. Check Persian prose with `revayat-comic voice lint text.md --check --style --digits persian`.
 6. Fonts load (DevTools → Network, or pdffonts on the exported PDF).
-7. If printed/PDF: break rules applied, then verify_pdf.py.
+7. If printing or exporting PDF, verify page breaks and fonts in the output.

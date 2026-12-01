@@ -3,7 +3,7 @@
 The general docx/pptx/pdf/xlsx/canvas skills assume Latin text. Their default
 toolpaths silently mangle Persian: disconnected letters, reversed order,
 left-aligned sheets. This file patches each toolchain. (docx → docx-pdf.md,
-pptx → pptx.md; this file covers the rest.)
+pptx → pptx.md; this file covers the rest.) The examples require their named authoring tools. Run examples that read `assets/fonts/` from `skills/revayat-comic/` or supply the actual font path.
 
 ## 1. Images & posters (canvas-design skill, PIL/Pillow)
 
@@ -21,7 +21,7 @@ assert features.check('raqm')   # True in most modern Pillow builds
 
 ```python
 from PIL import Image, ImageDraw, ImageFont
-font = ImageFont.truetype('assets/fonts/Vazirmatn-Bold.ttf', 48)
+font = ImageFont.truetype('assets/fonts/Vazir-Bold.ttf', 48)
 draw.text(
     (width - margin, y),          # x = RIGHT edge of the text block
     'سلام دنیا ۱۲۳',
@@ -36,8 +36,7 @@ draw.text(
   Persian clips in tight leading.
 - Mixed Persian/Latin in one line: raqm handles bidi correctly — do NOT
   reverse strings manually.
-- Never letter-space; use Lalezar for display headlines, Vazirmatn otherwise
-  (fonts.md pairings apply to posters too).
+- Use natural letter joining. Choose Estedad for a distinct headline face or Vazir throughout. [Bundled fonts](fonts.md)
 - Persian digits ۰-۹ in all visible numbers.
 
 **Without raqm** (older Pillow, no libraqm): shaping needs
@@ -64,8 +63,7 @@ produces reversed, disconnected glyphs. Do not fight it. Route Persian PDF
 creation through a pipeline that shapes text natively:
 
 1. **python-docx → LibreOffice** (sandbox-proven, default):
-   build the document with the docx-pdf.md recipes, install fonts
-   (`scripts/install_fonts.sh`), then
+   build the document with the docx-pdf.md recipes, make the chosen TTF available to LibreOffice, then
    `soffice --headless --convert-to pdf file.docx`.
 2. **HTML → PDF** (weasyprint or headless Chrome, where available): write
    RTL HTML per html-css.md with `@page` rules, convert.
@@ -78,15 +76,15 @@ from reportlab.pdfbase.ttfonts import TTFont
 import arabic_reshaper
 from bidi.algorithm import get_display
 
-pdfmetrics.registerFont(TTFont('Vazirmatn', 'assets/fonts/Vazirmatn-Regular.ttf'))
-c.setFont('Vazirmatn', 14)
+pdfmetrics.registerFont(TTFont('Vazir', 'assets/fonts/Vazir-Regular.ttf'))
+c.setFont('Vazir', 14)
 line = get_display(arabic_reshaper.reshape('متن فارسی ۱۲۳'))
 c.drawRightString(page_width - margin, y, line)   # right-anchored per line
 ```
 
 Manipulating EXISTING Persian PDFs (merge/split/rotate/extract via pypdf,
 form-filling) is safe — those operations never touch text shaping.
-Always finish with `scripts/verify_pdf.py out.pdf --expect-font Vazirmatn`.
+Inspect the rendered pages and the PDF’s font list. [PDF verification](docx-pdf.md#5-verification-checklist-run-every-time)
 
 ## 3. Excel (xlsx skill, openpyxl / pandas)
 
@@ -102,8 +100,8 @@ ws.title = 'گزارش فروش'
 
 ws.sheet_view.rightToLeft = True          # ← THE critical line, per sheet
 
-fa_font   = Font(name='Vazirmatn', size=11)
-fa_header = Font(name='Vazirmatn', size=11, bold=True)
+fa_font   = Font(name='Vazir', size=11)
+fa_header = Font(name='Vazir', size=11, bold=True)
 fa_align  = Alignment(horizontal='right', vertical='center',
                       readingOrder=2)     # 2 = right-to-left reading order
 
@@ -116,7 +114,7 @@ for cell in row:
 - **Numbers stay real numbers** (Latin digits in numeric cells) so formulas,
   sorting and charts keep working; Persian digits belong in text/label cells.
   Give currency cells a format like `#,##0 "تومان"`.
-- Headers, sheet names, chart titles: Persian, Vazirmatn, bold.
+- Headers, sheet names, chart titles: Persian, Vazir, bold.
 - pandas: `df.to_excel(...)` first, then reopen with openpyxl to apply
   rightToLeft + fonts + alignment (pandas can't set them).
 - Column order: with rightToLeft the first column (A) displays rightmost —
@@ -132,4 +130,4 @@ for cell in row:
 | Web page / email | RTL HTML/CSS | html-css.md |
 | New PDF | docx or HTML pipeline, NOT raw reportlab | this file §2 |
 | Poster/social image | PIL + raqm (direction='rtl') | this file §1 |
-| Spreadsheet | openpyxl + rightToLeft + Vazirmatn | this file §3 |
+| Spreadsheet | openpyxl + rightToLeft + Vazir | this file §3 |

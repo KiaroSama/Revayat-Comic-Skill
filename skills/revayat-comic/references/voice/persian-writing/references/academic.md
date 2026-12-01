@@ -216,8 +216,7 @@ paraphrase, qualifiers kept, and a flag column.
   Keep the whole expression in one LTR run so bidi doesn't scramble it.
 - Formulas: LTR blocks (dir="ltr" / LTR paragraph), numbered «رابطه‌ی ۱».
 - Tables: «جدول ۱: عنوان» ABOVE the table, «شکل ۱: عنوان» BELOW the figure.
-  Caption paragraphs get keepNext (caption never strands on the wrong page) —
-  see docx-pdf.md.
+  Apply `keepNext` to the table caption above its table. For a caption below a figure, apply `keepNext` to the figure paragraph to keep it with the following caption. [DOCX pagination](docx-pdf.md)
 
 ## 7. Structure conventions (journal/thesis format)
 
@@ -335,7 +334,5 @@ evidence of having done the work — rather than trying to satisfy the tool.
 4. Terminology: one Persian term per concept + Latin on first use.
 5. Statistics/formulas in LTR runs; Persian digits in prose.
 6. Structure matches genre (conventional sections for papers/theses).
-7. Run `scripts/persian_cleanup.py --edit` then `scripts/fa_lint.py --check`
-   on the text; fix everything contextual (dashes, میشود forms).
-8. If producing docx/PDF: all rules in docx-pdf.md apply (RTL, keepNext
-   captions, footnote bidi, fonts installed before conversion).
+7. Run `revayat-comic voice lint text.md --check --style --digits persian` on the prose and fix findings in context.
+8. For DOCX and PDF, check RTL, caption pagination, footnote direction, and the fonts available to the converter. [DOCX and PDF checks](docx-pdf.md)

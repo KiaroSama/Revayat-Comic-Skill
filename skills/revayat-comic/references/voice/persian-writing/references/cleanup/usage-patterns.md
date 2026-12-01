@@ -1,23 +1,21 @@
 # Usage Patterns for AI Agents
 
-This file collects common usage patterns for AI agents working with Persian
-text. Each pattern includes: when to use it, the recommended command, and
-expected behavior.
+For Revayat, check a UTF-8 draft with `revayat-comic voice lint text.md --check --style --digits keep`. Review changes to prose in context. For a merged comic use `revayat-comic falint check --doc comic.json` and keep the comic’s ASCII digit policy. Check the [orthography guide](../orthography.md) before changing any text.
 
----
+The examples below document the separate [upstream Persian Writing checkout](https://github.com/ali2000hos/persian-writing/tree/75fcdf313fab65d6d205500ca50f9cb52db25783). Run them from that checkout’s root with Python and its bundled data. Revayat ships the written references, so its native workflow uses the commands above.
 
 ## Pattern 1: User pastes Persian text and asks to "ویرایش" / "fix" / "edit"
 
 **Use:** paknevis-style conservative editorial pass.
 
 ```bash
-python3 persian_cleanup.py --edit --in input.txt --out output.txt
+python3 scripts/persian_cleanup.py --edit --in input.txt --out output.txt
 ```
 
 Or as a one-liner:
 
 ```bash
-python3 persian_cleanup.py --edit "من می روم و خانه ام و 123"
+python3 scripts/persian_cleanup.py --edit "من می روم و خانه ام و 123"
 ```
 
 **What it does:** Fixes ZWNJ, Arabic→Persian chars, digits, punctuation,
@@ -34,7 +32,7 @@ not gutted. Links, mentions, hashtags, emojis all stay where they are.
 **Use:** davat-style aggressive clean.
 
 ```bash
-python3 persian_cleanup.py --preset persian --in input.txt --out output.txt
+python3 scripts/persian_cleanup.py --preset persian --in input.txt --out output.txt
 ```
 
 **What it does:** Removes links, mentions, hashtags (body kept), emojis;
@@ -48,38 +46,22 @@ typically not relevant for Persian NLP and inflate the vocabulary.
 
 ---
 
-## Pattern 3: User wants Persian text ready for an LLM prompt
+## Pattern 3: User wants Persian text ready for a prompt
 
-**Use:** paknevis-style editorial pass + normalize_persian.
-
-```bash
-# Two-pass: first editorial, then normalize
-python3 persian_cleanup.py --edit --in input.txt --out /tmp/step1.txt
-python3 persian_cleanup.py --normalize --in /tmp/step1.txt --out output.txt
-```
-
-Or in one pass with a custom pipeline:
+Keep identifiers, code, exact quotations, and deliberate repetition verbatim. Check a prose-only draft and apply fixes in context. For the generic upstream toolkit, restrict an editorial pass to that prose:
 
 ```bash
-python3 persian_cleanup.py --steps "normalize_persian,remove_extra_spaces" --in input.txt --out output.txt
+python3 scripts/persian_cleanup.py --edit --in input.txt --out output.txt
 ```
 
-**What it does:** Normalizes typography (ZWNJ, Arabic chars, digits,
-punctuation) without removing content. LLM tokenizers handle normalized
-Persian much better than mixed-form Persian.
-
-**Why this mode:** LLMs benefit from consistent input. ZWNJ placement
-especially matters — without it, `می‌روم` may tokenize as two separate
-tokens `می` and `روم`, doubling the token count for verbs.
-
----
+`normalize_persian` is for tasks that permit normalization. It removes diacritics and tatweel, converts digits, and collapses repeated letters, including inside Latin tokens. Use it on a copy only when those transformations are requested. Compare the output to the source before applying it.
 
 ## Pattern 4: User wants to convert only digits to Persian
 
 **Use:** Single-function call.
 
 ```bash
-python3 persian_cleanup.py --fn convert_digits --to fa "page 123 of 456"
+python3 scripts/persian_cleanup.py --fn convert_digits --to fa "page 123 of 456"
 # → page ۱۲۳ of ۴۵۶
 ```
 
@@ -92,7 +74,7 @@ For mixed-language text, this preserves non-digit characters.
 **Use:** Single-function call.
 
 ```bash
-python3 persian_cleanup.py --fn fix_persian_punctuation 'او گفت "سلام"?'
+python3 scripts/persian_cleanup.py --fn fix_persian_punctuation 'او گفت "سلام"?'
 # → او گفت «سلام»؟
 ```
 
@@ -103,23 +85,21 @@ python3 persian_cleanup.py --fn fix_persian_punctuation 'او گفت "سلام"?
 **Use:** Combine the three ZWNJ fixers.
 
 ```bash
-python3 persian_cleanup.py --steps "fix_zwnj_verbs,fix_zwnj_suffixes,fix_zwnj_possessives,fix_zwnj_compound_verbs" "من می روم و خانه ام و کثیف تر"
+python3 scripts/persian_cleanup.py --steps "fix_zwnj_verbs,fix_zwnj_suffixes,fix_zwnj_possessives,fix_zwnj_compound_verbs" "من می روم و خانه ام و کثیف تر"
 # → من می‌روم و خانه‌ام و کثیف‌تر
 ```
 
 ---
 
-## Pattern 7: User wants to remove noise (links/mentions/emojis) but keep Persian text intact
+## Pattern 7: User wants to remove links, mentions, and emoji
 
 **Use:** Custom pipeline.
 
 ```bash
-python3 persian_cleanup.py --steps "remove_links,remove_mentions,remove_emojis,normalize_persian,remove_extra_spaces" "tweet text"
+python3 scripts/persian_cleanup.py --steps "remove_links,remove_mentions,remove_emojis,remove_extra_spaces" "tweet text"
 ```
 
-This is the right pattern for social-media analysis where you want clean
-text but don't want to strip non-Persian characters (the tweet may contain
-English/Arabic words that are part of the content).
+Use this for analysis when those removals are authorized. Compare the output with the source if spacing or literal tokens matter.
 
 ---
 
@@ -128,7 +108,7 @@ English/Arabic words that are part of the content).
 **Use:** Editorial pass with spell-check.
 
 ```bash
-python3 persian_cleanup.py --edit --spellcheck "متن با غلط املایی"
+python3 scripts/persian_cleanup.py --edit --spellcheck "متن با غلط املایی"
 ```
 
 **Note:** The bundled dictionary has only ~500 words. For serious
@@ -137,7 +117,7 @@ list:
 
 ```bash
 curl -L https://raw.githubusercontent.com/shahind/Persian-Words-Database/master/words.txt \
-  -o skills/persian-text-cleanup/assets/persian_words.txt
+  -o assets/persian_words.txt
 ```
 
 ---
@@ -147,7 +127,7 @@ curl -L https://raw.githubusercontent.com/shahind/Persian-Words-Database/master/
 **Use:** normalize_persian with dictionary awareness.
 
 ```bash
-python3 persian_cleanup.py --normalize --use-dictionary "اللله موسسسسسه تردددد"
+python3 scripts/persian_cleanup.py --normalize --use-dictionary "اللله موسسسسسه تردددد"
 # → الله موسسه تردد
 ```
 
@@ -161,7 +141,7 @@ Without `--use-dictionary`, the same input becomes `اله موسه ترد` — 
 they're part of the tweet content.
 
 ```bash
-python3 persian_cleanup.py --edit "سلام @user! چطوری? #هشتگ https://x.com"
+python3 scripts/persian_cleanup.py --edit "سلام @user! چطوری? #هشتگ https://x.com"
 # → سلام @user! چطوری؟ #هشتگ https://x.com
 #   (only the ? → ؟ conversion happens, content preserved)
 ```
@@ -177,7 +157,7 @@ explicitly wrote the @mention and #hashtag — don't delete them.
 
 ```bash
 for f in inputs/*.txt; do
-  python3 persian_cleanup.py --edit --in "$f" --out "outputs/$(basename "$f")"
+  python3 scripts/persian_cleanup.py --edit --in "$f" --out "outputs/$(basename "$f")"
 done
 ```
 
@@ -188,7 +168,7 @@ done
 **Use:** `--json` flag.
 
 ```bash
-python3 persian_cleanup.py --edit --json "می روم"
+python3 scripts/persian_cleanup.py --edit --json "می روم"
 # {
 #   "input": "می روم",
 #   "output": "می‌روم",
@@ -240,8 +220,11 @@ User request
     ├─ "پاکسازی" / "نرمالایز" / "clean" / "normalize"
     │       → use --normalize  (or --preset persian for aggressive)
     │
-    ├─ "آماده برای NLP/ML/search/LLM"
-    │       → use --preset persian (aggressive) or --steps custom
+    ├─ "آماده برای NLP/ML/search"
+    │       → choose only the requested normalization steps
+    │
+    ├─ Prompt with code, identifiers, or quotations
+    │       → check prose separately and preserve exact tokens
     │
     ├─ "فقط اعداد/علائم/نیم‌فاصله"
     │       → use --fn <specific_function>

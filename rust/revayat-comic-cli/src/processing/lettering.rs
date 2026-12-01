@@ -3,6 +3,9 @@ use revayat_io::cleanup_editions::{self, CleanupEdition};
 use revayat_vision::{VisionError, clean, fullpage_edit, qa, typeset, typestyle};
 use std::collections::BTreeSet;
 
+mod ink;
+use ink::{EraseArea, cleared_ink};
+
 fn local_mask(root: &Path, region: &RegionRecord) -> Result<Option<masks::RegionMask>> {
     let Some(path) = &region.mask else {
         return Ok(None);
@@ -119,26 +122,6 @@ fn expects_ink_removal(region: &RegionRecord, strategy: clean::CleanStrategy) ->
         || strategy == clean::CleanStrategy::External
 }
 
-fn cleared_ink(
-    strategy: clean::CleanStrategy,
-    original: &RgbImage,
-    cleaned: &RgbImage,
-    bounds: Rect,
-) -> bool {
-    match strategy {
-        clean::CleanStrategy::NoInk => false,
-        clean::CleanStrategy::External => bounds
-            .intersection(Rect([0, 0, original.width(), original.height()]))
-            .is_some_and(|area| {
-                (area.y()..area.bottom()).any(|y| {
-                    (area.x()..area.right())
-                        .any(|x| original.get_pixel(x, y) != cleaned.get_pixel(x, y))
-                })
-            }),
-        _ => true,
-    }
-}
-
 pub fn clean(
     path: &Path,
     bubbles_only: bool,
@@ -225,11 +208,20 @@ pub fn clean(
                 external.as_ref(),
             )
             .map_err(failed)?;
-            for (index, strategy) in balloon_regions.into_iter().zip(&cleaned.strategies) {
+            for ((index, balloon), strategy) in balloon_regions
+                .into_iter()
+                .zip(balloons)
+                .zip(&cleaned.strategies)
+            {
                 let region = &mut page.regions[index];
                 if capture_editions
                     && expects_ink_removal(region, *strategy)
-                    && !cleared_ink(*strategy, &image, &cleaned.image, bounds(region)?)
+                    && !cleared_ink(
+                        *strategy,
+                        &image,
+                        &cleaned.image,
+                        EraseArea::Balloon(balloon),
+                    )?
                 {
                     return Err(failed(format!(
                         "No removable balloon ink for {} on {}; inspect its mask",
@@ -288,7 +280,16 @@ pub fn clean(
                     .map_err(failed)?;
                     if capture_editions
                         && expects_ink_removal(region, strategy)
-                        && !cleared_ink(strategy, &cleaned.image, &image, mask.bounds)
+                        && !cleared_ink(
+                            strategy,
+                            &cleaned.image,
+                            &image,
+                            EraseArea::Art {
+                                text: bounds(region)?,
+                                mask: mask.bounds,
+                                dark: dark(region),
+                            },
+                        )?
                     {
                         return Err(failed(format!(
                             "No removable on-art ink for {} on {}; inspect its mask",

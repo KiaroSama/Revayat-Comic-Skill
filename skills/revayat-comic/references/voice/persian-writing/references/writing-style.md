@@ -150,7 +150,7 @@ The single loudest tell. Also: به شمار می‌رود، محسوب می‌�
 قرار دارد (for است), گردیده است.
 
 > ❌ وردپرس یکی از محبوب‌ترین سیستم‌های مدیریت محتوا می‌باشد و ابزاری قدرتمند محسوب می‌شود.
-> ✅ وردپرس محبوب‌ترین سیستم مدیریت محتواست — قدرتش هم دقیقاً از همین‌جا می‌آید.
+> ‏⁧✅ وردپرس یکی از محبوب‌ترین سیستم‌های مدیریت محتواست و ابزار قدرتمندی است.⁩
 
 ### T2. Ceremonial filler announcements
 لازم به ذکر است که، شایان ذکر است، قابل توجه است که، همان‌طور که می‌دانید،
@@ -180,8 +180,9 @@ Openers: در دنیای امروز، در عصر دیجیتال، امروزه 
 با کیفیتی بی‌رقیب. Specifics or silence.
 
 > ❌ تیم ما با تجربه‌ای بی‌نظیر، خدماتی منحصربه‌فرد ارائه می‌دهد.
-> ✅ در پنج سال گذشته ۴۰ پروژه تحویل داده‌ایم؛ سه‌تایشان الان روزی
-> هزار سفارش دارند.
+> ‏⁧✅ تیم ما خدماتش را با تکیه بر تجربه‌اش ارائه می‌دهد.⁩
+
+Ask for a specific service or a result the client can verify before adding details.
 
 ### T7. Rule of three
 سریع، آسان و مطمئن؛ طراحی، توسعه و پشتیبانی — the triad rhythm is an AI
@@ -277,16 +278,11 @@ because the idea deserved it. Generated text clusters in a narrow band —
 sentences mostly 15–20 words, paragraphs of equal weight, sections of equal
 length, every list with the same number of items. The prose has no dynamics.
 
-Measured on the samples shipped with this skill: an AI-written services page
+Measured on the samples in the upstream Persian Writing project: an AI-written services page
 scored 0.39 sentence-length variation with paragraphs all within 0.19 of each
-other, while its rewrite reached 0.65 with sentences from 2 to 27 words. Check
-your own draft with:
+other, while its rewrite reached 0.65 with sentences from 2 to 27 words. Read your own draft aloud and mark stretches where sentences and paragraphs all have the same rhythm.
 
-```bash
-python3 scripts/fa_lint.py --check --rhythm text.md
-```
-
-Read the output as an editor's nudge, not a verdict. Rhythm is a **secondary**
+Rhythm is a **secondary**
 signal: in that same comparison, the count of lexical tells went from 11 to 0,
 which is the change a reader actually feels. A text with perfect variance and
 «می‌باشد» in every paragraph still reads as machine-written. Fix T1–T18 first;
@@ -348,8 +344,7 @@ protect them through the rewrite.
 
 1. Identify register from context (Part 1). Academic → also read `academic.md`.
 2. Draft.
-3. Audit against T1–T18 and orthography (`orthography.md`; fix with
-   `scripts/persian_cleanup.py --edit`, then lint with `scripts/fa_lint.py --check`).
+3. Audit against T1–T18 and [orthography](orthography.md). Run `revayat-comic voice lint text.md --check --style --digits keep` and review findings in context.
 4. Ask: «اگه یه ایرانی اینو ببینه، اسکرین‌شات می‌گیره بنویسه "متن هوش مصنوعی"؟»
    Name the remaining tells honestly.
 5. Rewrite into the final. Deliver only the final unless asked for the audit.

@@ -92,8 +92,26 @@ pub fn full_balloon_surviving_ink(
     cleaned: &RgbImage,
     b: Balloon,
 ) -> Result<u64> {
+    balloon_surviving_ink(original, cleaned, b, None)
+}
+
+/// Count residual ink in the reviewed text bounds of the safe balloon interior.
+pub fn balloon_text_surviving_ink(
+    original: &RgbImage,
+    cleaned: &RgbImage,
+    b: Balloon,
+) -> Result<u64> {
+    balloon_surviving_ink(original, cleaned, b, Some(b.text_bounds))
+}
+
+fn balloon_surviving_ink(
+    original: &RgbImage,
+    cleaned: &RgbImage,
+    b: Balloon,
+    text: Option<Rect>,
+) -> Result<u64> {
     same_geometry(original.dimensions(), cleaned.dimensions())?;
-    let safe = balloon_cleanup_interior(original, b)?;
+    let mut safe = balloon_cleanup_interior(original, b)?;
     let r = safe.bounds;
     let crop = imageops::crop_imm(cleaned, r.x(), r.y(), r.width(), r.height()).to_image();
     let gray = gray(&crop, b.dark);
@@ -107,6 +125,13 @@ pub fn full_balloon_surviving_ink(
             "no safe balloon paper available for residual ink QA",
         ));
     }
+    if let Some(text) = text {
+        for (x, y, p) in safe.pixels.enumerate_pixels_mut() {
+            if !text.contains(r.x() + x, r.y() + y) {
+                p[0] = 0;
+            }
+        }
+    }
     let counts = qacore_rs::port::detect_residual_ink(
         Some(gray.as_raw()),
         Some(safe.pixels.as_raw()),
@@ -118,6 +143,16 @@ pub fn full_balloon_surviving_ink(
     )
     .map_err(VisionError::kernel)?;
     Ok(counts.first().copied().unwrap_or_default() as u64)
+}
+
+/// Detect surviving source strokes using the same artwork guard as the erase mask.
+pub fn free_lettering_cleared(
+    original: &RgbImage,
+    cleaned: &RgbImage,
+    text: Rect,
+    dark: bool,
+) -> Result<bool> {
+    crate::masks::free_lettering_cleared(original, cleaned, text, dark)
 }
 
 pub fn text_crosses_outline(

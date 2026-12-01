@@ -164,6 +164,54 @@ fn external_typesetting_cannot_overwrite_an_overlapping_keep_region() {
         &mask(&fixture, &page["authorized_mask"]),
     );
     assert_eq!(qa(&fixture)["artwork_pixels_changed"], 0);
+
+    let path = fixture.cwd.join(DOC);
+    let mut imported = revayat_ir::ir::load_doc(&path).unwrap();
+    let placement = &imported.pages[0].regions[0].typeset;
+    assert!(placement.get("mask_sha256").is_some_and(Value::is_string));
+    assert!(!placement.contains_key("font"));
+
+    imported.pages[0].regions[0]
+        .extra
+        .insert("style".into(), json!("bold-italic, font-estedad"));
+    revayat_ir::ir::save_doc(&imported, &path).unwrap();
+    let check = ["qa", "check", "--strict", "--doc", DOC];
+    let stale = fixture.run(&check, b"");
+    assert_eq!(stale.status.code(), Some(1), "{stale:?}");
+    let stale = json_stdout(&stale);
+    assert!(stale["findings"].as_array().unwrap().iter().any(|finding| {
+        finding["code"] == "stale-stages"
+            && finding["detail"]
+                .as_str()
+                .is_some_and(|s| s.contains("typeset"))
+    }));
+    assert!(!has_finding(&stale, "missing-typeset-proof", "lettering"));
+
+    // A freshly stamped imported patch retains its raster evidence and style cue.
+    revayat_ir::stages::stamp_stage(&mut imported, "typeset", Default::default(), None, None)
+        .unwrap();
+    revayat_ir::ir::save_doc(&imported, &path).unwrap();
+    assert_eq!(qa(&fixture)["artwork_pixels_changed"], 0);
+
+    imported.pages[0].regions[0].typeset.insert(
+        "font".into(),
+        json!({
+            "family": "estedad",
+            "weight": 700,
+            "synthetic_italic": true,
+            "sha256": "946d8dc437d5c5e938a6785348c10194d323e3c9b48c8b83ff4c22fae6ba1add",
+        }),
+    );
+    revayat_ir::stages::stamp_stage(&mut imported, "typeset", Default::default(), None, None)
+        .unwrap();
+    revayat_ir::ir::save_doc(&imported, &path).unwrap();
+    let forged = fixture.run(&check, b"");
+    assert_eq!(forged.status.code(), Some(1), "{forged:?}");
+    assert!(has_finding(
+        &json_stdout(&forged),
+        "missing-typeset-proof",
+        "lettering"
+    ));
 }
 
 #[test]

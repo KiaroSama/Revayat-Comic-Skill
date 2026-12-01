@@ -19,7 +19,7 @@ def rtl_paragraph(paragraph, align=PP_ALIGN.RIGHT):
     pPr = paragraph._p.get_or_add_pPr()
     pPr.set('rtl', '1')
 
-def fa_run(run, font='Vazirmatn', size=18, bold=False, color=None):
+def fa_run(run, font='Vazir', size=18, bold=False, color=None):
     run.font.name = font          # sets latin typeface
     run.font.size = Pt(size)
     run.font.bold = bold
@@ -31,7 +31,7 @@ def fa_run(run, font='Vazirmatn', size=18, bold=False, color=None):
         cs = etree.SubElement(rPr, qn('a:cs'))
     cs.set('typeface', font)      # complex-script typeface — REQUIRED for Persian
 
-def fa_text_frame(tf, font='Vazirmatn', size=18):
+def fa_text_frame(tf, font='Vazir', size=18):
     """Apply to every paragraph+run in a text frame."""
     for p in tf.paragraphs:
         rtl_paragraph(p)
@@ -60,9 +60,9 @@ Persian slides mirror LTR conventions:
 
 ```python
 # Persian-safe bullet char (theme bullets often lack Persian-font glyphs).
-# • is verified in Vazirmatn/Lalezar; ▪ is NOT (falls back to DejaVu).
+# The bundled Vazir faces contain •.
 pPr = paragraph._p.get_or_add_pPr()
-buFont = etree.SubElement(pPr, qn('a:buFont')); buFont.set('typeface', 'Vazirmatn')
+buFont = etree.SubElement(pPr, qn('a:buFont')); buFont.set('typeface', 'Vazir')
 buChar = etree.SubElement(pPr, qn('a:buChar')); buChar.set('char', '•')
 ```
 
@@ -79,19 +79,15 @@ row: bold + fill; keep rows short — pptx tables don't paginate.
 
 ## Fonts and delivery
 
-- Use bundled Vazirmatn (+ Lalezar for title slides) — see fonts.md pairings.
-- PowerPoint font embedding is flaky cross-platform (and python-pptx can't do
-  it). If the deck travels beyond machines with the fonts installed, ALWAYS
-  ship a PDF export alongside: install fonts (`bash scripts/install_fonts.sh`),
-  then `soffice --headless --convert-to pdf deck.pptx`, then
-  `python3 scripts/verify_pdf.py deck.pdf --expect-font Vazirmatn`.
+- Use bundled Vazir consistently in runs, bullets, and the export. [Font inventory](fonts.md)
+- When sending the deck to a machine without the fonts, include a PDF. Make the chosen TTF available to the converter, run `soffice --headless --convert-to pdf deck.pptx` in an environment with LibreOffice, and inspect the PDF and its embedded fonts. [PDF checks](docx-pdf.md#5-verification-checklist-run-every-time)
 - No letter-spacing on Persian, real bold weights only, line spacing ≥1.3
   (`paragraph.line_spacing = 1.3`).
 
 ## If building via the pptx skill's HTML pipeline (html2pptx)
 
 Apply html-css.md rules in the source HTML: `<html dir="rtl" lang="fa">`,
-Vazirmatn @font-face, `text-align: right`, Persian digits, no letter-spacing.
+Vazir @font-face, `text-align: right`, Persian digits, no letter-spacing.
 Then visually verify a rendered screenshot of at least the first 3 slides —
 bidi bugs in HTML pipelines show up as scrambled punctuation at line edges.
 
@@ -100,6 +96,6 @@ bidi bugs in HTML pipelines show up as scrambled punctuation at line edges.
 1. Every paragraph: `rtl='1'`; every run: `a:cs` typeface set.
 2. Persian digits in all visible numbers (slide numbers can stay Latin).
 3. Layout mirrored (text right, flow right→left).
-4. Bullets use verified glyphs (• · in Vazirmatn), numbering manual Persian.
+4. Bullets use verified glyphs (• · in Vazir), numbering manual Persian.
 5. Tables column-reversed.
-6. PDF exported with fonts installed + verify_pdf.py clean.
+6. Verify fonts and RTL in the exported PDF.
