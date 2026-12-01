@@ -3,7 +3,7 @@ name: revayat-comic
 description: Translate manga, manhwa, manhua and Western comics into Persian and produce a finished CBZ, PDF or folder of pages. Detects panels, speech balloons and sound effects, reads them with your own eyes from rendered crops, removes the original lettering without altering the artwork, and typesets real right-to-left Persian into each balloon. Use for translating a manga chapter, a webtoon, a comic, a CBZ/CBR archive or a comic PDF into Persian (فارسی).
 license: GPL-3.0-or-later
 allowed-tools: Read, Write, Edit, Bash, Glob, Grep, Task, Agent, AskUserQuestion
-metadata: {"homepage":"https://github.com/KiaroSama/Revayat-Comic-Skill","version":"2.1.1","requires":{"bins":["revayat-comic"]}}
+metadata: {"homepage":"https://github.com/KiaroSama/Revayat-Comic-Skill","version":"2.1.2","requires":{"bins":["revayat-comic"]}}
 ---
 
 # Revayat Comic: comics into Persian
@@ -16,7 +16,7 @@ Set `WORK` to the chapter workspace and `OUTPUT` to the final CBZ, PDF or page f
 
 The examples use the standalone v2 `revayat-comic` on `PATH`. Set `DRAFT` to a UTF-8 file when linting draft prose and `BATCH` to a separate shard directory when using batch mode.
 
-**English Digits Standing Law.** Write every digit in dialogue, titles, captions, and on-art text as ASCII (`0-9`). Standalone numeric artwork, such as a volume badge `15`, map pins `1-8`, or a watch showing `00:00`, stays pixel-for-pixel unchanged. Keep its lettering, position, and background; exclude it from cleaning and edit masks. On RTL Persian covers, title pages, and tables of contents, the circled volume badge sits on the left of the Persian title (`⑮ سکیری`, in visual order). Set the title to the right of the preserved badge without overlapping it. In bonus sketch pages, preserve tilted captions, hand lettering, and hand-drawn frames.
+**Persian numerals.** Write the numbers in translated dialogue, titles, captions, and on-art text with Persian digits (`۰–۹`). Preserve exact URLs, emails, and identifiers. Standalone numeric artwork, such as a volume badge `15`, map pins `1-8`, or a watch showing `00:00`, stays pixel-for-pixel unchanged. Keep its lettering, position, and background; exclude it from cleaning and edit masks. On RTL Persian covers, title pages, and tables of contents, the circled volume badge sits on the left of the Persian title (`⑮ سکیری`, in visual order). Set the title to the right of the preserved badge without overlapping it. In bonus sketch pages, preserve tilted captions, hand lettering, and hand-drawn frames.
 
 **Story Continuity Memory.** Every chapter or book keeps `work/story.md` (`$WORK/story.md` for a custom workspace). Start it before drafting. Every translation worker, including every shard, reads it before drafting and updates it with the beats from their pages. Track the plot so far, active scene, speakers and listeners, relationships and honorifics, emotional register, and open sentences crossing bubble or page boundaries (for example `p0019 -> p0020`). Use `references/translation-policy.md` for the entry format and `references/multi-agent-workflow.md` for coordinated updates.
 

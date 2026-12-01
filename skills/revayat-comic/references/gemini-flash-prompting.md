@@ -56,7 +56,7 @@ Include the matching clause whenever the target Persian contains these letters:
 - **Persian `ک`** (`سکیری`, `ساکوراکو`, `گوکوراکوئین`): clean diagonal top stroke (`سرکش`).
 - **Four Persian-only letters**: `پ` (three dots cleanly below), `چ` (three dots inside the belly), `ژ` (three dots above), `گ` (double parallel diagonal top strokes).
 - **Medial hamza `ـئـ`** (`گوکوراکوئین`): small hamza cleanly above its connected tooth.
-- **Digits**: keep ASCII digits (`0-9`) verbatim.
+- **Digits**: Keep the approved Persian digits (`۰–۹`) verbatim.
 
 ## Copy-paste templates
 

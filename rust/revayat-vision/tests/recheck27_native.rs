@@ -35,7 +35,7 @@ fn digit_modes_preserve_links_logical_marks_and_are_idempotent() -> Result<()> {
     }
     let mixed = "\u{2067}GPU ۱۵ تست را گذراند.\u{2069}";
     let fixed = falint::fix_text(mixed, Default::default())?;
-    assert_eq!(fixed, "\u{2067}GPU 15 تست را گذراند.\u{2069}");
+    assert_eq!(fixed, "\u{2067}GPU ۱۵ تست را گذراند.\u{2069}");
     assert!(bidi::has_logical_order(&fixed)?);
     assert_eq!(falint::fix_text(&fixed, Default::default())?, fixed);
     Ok(())

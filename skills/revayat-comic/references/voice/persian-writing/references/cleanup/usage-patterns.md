@@ -13,10 +13,10 @@ Review suggestions and apply only the requested changes to the original prose. I
 ## Check a merged comic
 
 ```bash
-revayat-comic falint check --doc comic.json --digits latin
+revayat-comic falint check --doc comic.json
 ```
 
-Review the reported regions against the source and the chapter glossary. Keep the comic’s ASCII digits and protect worksheet markers, region IDs and locked text. For drafts before merge, check only the editable prose and follow the same numeral rule. [Revayat workflow](../../../../../SKILL.md)
+Review the reported regions against the source and the chapter glossary. Use Persian numerals in translated text and preserve worksheet markers, region IDs and locked text. For drafts before merge, check only the editable prose and follow the same numeral rule. [Revayat workflow](../../../../../SKILL.md)
 
 ## Optional upstream tools
 

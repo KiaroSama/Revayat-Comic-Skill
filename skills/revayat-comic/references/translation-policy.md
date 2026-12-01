@@ -265,11 +265,11 @@ is absent, use the defaults above.
 
 ## Persian specifics
 
-- **English Digits Standing Law.** Use ASCII digits (`0-9`) in dialogue,
+- **Persian numerals.** Use Persian digits (`۰–۹`) in dialogue,
   titles, captions, and translated on-art text. Preserve the value, separators,
   and signs of quantities, dates, and times. `falint` and `voice lint` default
-  to `--digits latin`; `--digits persian` is an explicit CLI override, not the
-  comic policy. Keep standalone numeric art (`15` on a volume badge, map pins
+  to `--digits persian`. Use `--digits latin` or `--digits keep` to apply
+  a different numeral policy. Keep standalone numeric art (`15` on a volume badge, map pins
   `1-8`, or a watch reading `00:00`) pixel-for-pixel unchanged. Mark it `keep`
   and exclude it from cleanup and crop composites.
 - Natural Persian punctuation: `،` `؛` `؟` `«»`. The typography pass fixes

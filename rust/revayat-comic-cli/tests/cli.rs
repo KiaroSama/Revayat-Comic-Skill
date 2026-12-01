@@ -261,15 +261,15 @@ fn persian_voice_lint_and_lookup_run_without_a_path_tool() {
     success(&fixture.run(&["voice", "lint", "--check", "--style", "lines.txt"], b""));
     assert_eq!(
         fs::read_to_string(&input).unwrap(),
-        "من تا ساعت 05 می‌روم و 15 کتاب می‌برم."
+        "من تا ساعت ۰۵ می‌روم و ۱۵ کتاب می‌برم."
     );
     success(&fixture.run(
-        &["voice", "lint", "--fix", "--digits", "persian", "lines.txt"],
+        &["voice", "lint", "--fix", "--digits", "latin", "lines.txt"],
         b"",
     ));
     assert_eq!(
         fs::read_to_string(&input).unwrap(),
-        "من تا ساعت ۰۵ می‌روم و ۱۵ کتاب می‌برم."
+        "من تا ساعت 05 می‌روم و 15 کتاب می‌برم."
     );
     let lookup = fixture.run(&["voice", "lookup", "business partners"], b"");
     success(&lookup);
@@ -304,16 +304,21 @@ fn falint_check_and_fix_apply_the_selected_digits() {
     .unwrap();
     region.source_text = "I have 15 books.".into();
     region.target_text = "من 15 کتاب دارم.".into();
-    doc["pages"][0]["regions"] = json!([region]);
+    let mut badge = region.clone();
+    badge.id = format!("{id}r002");
+    badge.keep = true;
+    badge.source_text = "15".into();
+    badge.target_text = "15".into();
+    doc["pages"][0]["regions"] = json!([region, badge]);
     let original = serde_json::to_vec(&doc).unwrap();
     fs::write(&file, &original).unwrap();
     let default_check = fixture.run(&["falint", "check", "--doc", path], b"");
-    success(&default_check);
+    assert_eq!(default_check.status.code(), Some(1));
     let check = fixture.run(
-        &["falint", "check", "--doc", path, "--digits", "persian"],
+        &["falint", "check", "--doc", path, "--digits", "latin"],
         b"",
     );
-    assert_eq!(check.status.code(), Some(1));
+    success(&check);
     assert_eq!(
         fs::read(&file).unwrap(),
         original,
@@ -321,8 +326,8 @@ fn falint_check_and_fix_apply_the_selected_digits() {
     );
 
     for (args, expected) in [
-        (vec!["--digits", "persian"], "من ۱۵ کتاب دارم."),
-        (vec![], "من 15 کتاب دارم."),
+        (vec![], "من ۱۵ کتاب دارم."),
+        (vec!["--digits", "latin"], "من 15 کتاب دارم."),
     ] {
         let mut command = vec!["falint", "fix", "--doc", path];
         command.extend(args);
@@ -331,6 +336,7 @@ fn falint_check_and_fix_apply_the_selected_digits() {
         assert_eq!(json_stdout(&output)["changed"], 1);
         let fixed: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
         assert_eq!(fixed["pages"][0]["regions"][0]["target_text"], expected);
+        assert_eq!(fixed["pages"][0]["regions"][1]["target_text"], "15");
     }
 }
 

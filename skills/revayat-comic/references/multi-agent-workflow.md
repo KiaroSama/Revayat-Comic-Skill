@@ -53,7 +53,7 @@ Instructions:
    - Translate sound effects (SFX) and exclamations idiomatically (e.g., "MM-HMM" -> «آره، آره.» or «اوهوم، اوهوم.»; "TCH!" -> «اِه!» or «چِق!»; "UWAAAAH!" -> «آااااه!» with madda ONLY on the first alef).
    - Never soften, omit, or censor meaning.
 4. Preserve every stable region ID (`@@ pNNNNrNNN`) and assign an explicit terminal action (`fa:`, `keep`, `drop`, `erase`).
-5. Write ASCII digits (0-9) in dialogue, titles, captions, and translated on-art text. Mark standalone numeric art (volume 15, map pins 1-8, watch 00:00) keep and exclude it from edit masks. Record the source angle and weight of handwritten or tilted sketch lettering and preserve hand-drawn frames.
+5. Write Persian digits (۰–۹) in dialogue, titles, captions, and translated on-art text. Mark standalone numeric art (volume 15, map pins 1-8, watch 00:00) keep and exclude it from edit masks. Record the source angle and weight of handwritten or tilted sketch lettering and preserve hand-drawn frames.
 6. Update story.md with the page or shard beats and open continuations in the assigned write slot. Keep Japanese honorifics in Persian script and read connected balloons aloud together.
 
 Output: Draft worksheets (pNNNN.done.txt), story.md updates, and glossary proposals for the coordinator.
@@ -82,7 +82,7 @@ Instructions:
 2. Classify EVERY active region into exactly one rendering route:
    - `typeset`: speech balloons, flat titles and lists, slanted caption boxes, and crisp SFX Rust can match. Keep the speech-balloon size cap separate from the size of captions and SFX.
    - `fullpage_edit`: on-art lettering whose background or hand-drawn shape needs a cropped edit. Use Stage 4's `revayat-comic fullpage-prompt` manifest.
-3. Verify ASCII digits (`0-9`) and Persian mechanics: proper ZWNJ (`می‌`, `نمی‌`, `‌ها`, `‌ترین`), Persian punctuation (`،`, `؛`, `؟`), and `RLI`/`PDI` isolation for mixed Latin/Persian lines (e.g., `MBI`).
+3. Verify Persian digits (`۰–۹`) and Persian mechanics: proper ZWNJ (`می‌`, `نمی‌`, `‌ها`, `‌ترین`), Persian punctuation (`،`, `؛`, `؟`), and `RLI`/`PDI` isolation for mixed Latin/Persian lines (e.g., `MBI`).
 
 Output: Layout-planned worksheets and per-page `fullpage_edit` region manifests.
 ```
