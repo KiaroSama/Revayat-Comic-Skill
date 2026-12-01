@@ -8,12 +8,21 @@ const FA: &str = "ء-غف-يٮ-ۓۺ-ۿ";
 const LINKS: &str = r"(?:https?://|www\.)\S+|[\w.+-]+@[\w-]+\.[\w.-]+";
 const NUMBER: &str = r"(?<![\w.,٫٬])[+\-−]?(?:\d+(?:[.,٫٬:/-]\d+)+(?:[eE][+\-−]?\d+)?|\d+[eE][+\-−]?\d+|[.,٫]\d+(?:[eE][+\-−]?\d+)?)(?!\d)";
 const LATIN_TOKEN: &str = r"\b(?:[A-Za-z][\w.'’-]*|_[A-Za-z0-9_.'’-]*)\b";
-static PROTECTED: LazyLock<std::result::Result<Fancy, fancy_regex::Error>> =
-    LazyLock::new(|| Fancy::new(&format!(r"(?i){LINKS}|{NUMBER}|{LATIN_TOKEN}")));
+const DIGIT_PREFIXED_IDENTIFIER: &str =
+    r"\b(?!\d+e[+\-−]?\d+\b)[0-9][0-9_]*[A-Za-z][A-Za-z0-9_.'’-]*\b";
+static PROTECTED: LazyLock<std::result::Result<Fancy, fancy_regex::Error>> = LazyLock::new(|| {
+    Fancy::new(&format!(
+        r"(?i){LINKS}|{NUMBER}|{LATIN_TOKEN}|{DIGIT_PREFIXED_IDENTIFIER}"
+    ))
+});
 static ADDRESSES: LazyLock<std::result::Result<Fancy, fancy_regex::Error>> =
     LazyLock::new(|| Fancy::new(&format!(r"(?i){LINKS}|{NUMBER}")));
 static PERSIAN_DIGIT_GUARDS: LazyLock<std::result::Result<Fancy, fancy_regex::Error>> =
-    LazyLock::new(|| Fancy::new(&format!(r"(?i){LINKS}|{LATIN_TOKEN}")));
+    LazyLock::new(|| {
+        Fancy::new(&format!(
+            r"(?i){LINKS}|{LATIN_TOKEN}|{DIGIT_PREFIXED_IDENTIFIER}"
+        ))
+    });
 static LINK: LazyLock<std::result::Result<Fancy, fancy_regex::Error>> =
     LazyLock::new(|| Fancy::new(&format!(r"(?i){LINKS}")));
 static RULES: LazyLock<std::result::Result<Vec<Fancy>, fancy_regex::Error>> = LazyLock::new(|| {
