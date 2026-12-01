@@ -476,8 +476,10 @@ A worksheet entry such as `style: font:thought, outline` requests that exact
 face. The path is relative to the document folder. QA reopens the pinned bytes
 and checks the recorded face before accepting the render. Use a valid bundled
 face when the licensed local face lacks a required glyph. The native fitter
-reserves 8% of the shorter balloon dimension up to 28 px, then separates joined
-lobes. Inspect narrow and shared balloons at reading scale before delivery.
+reserves 8% of the shorter balloon dimension up to 28 px in larger
+balloons. It preserves room for text in balloons narrower than 96 px and separates
+joined lobes. QA recognizes pages rendered under the earlier margin policy. Rerun
+typeset to apply the wider clearance to an older render. Inspect narrow and shared balloons at reading scale before delivery.
 
 The cleanup PDFs preserve native samples and paper geometry. Continue to
 typesetting and strict review before exporting the final translation.

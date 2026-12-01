@@ -66,7 +66,7 @@ pub fn qa(path: &Path, strict: bool) -> Result<Value> {
     let mut changed = 0;
     let mut errors = 0;
     let mut warnings = 0;
-    let (mut shaper, _) = super::fonts::lettering_shaper(&root, &document.meta, &[])?;
+    let (mut shaper, _) = super::fonts::lettering_shaper(&root, &document, &[])?;
     for finding in revayat_ir::certify::certify_publication(&root, &document).map_err(failed)? {
         findings.push(json!(finding));
         if strict {
@@ -376,7 +376,7 @@ pub fn qa(path: &Path, strict: bool) -> Result<Value> {
                 spans: spans[index].as_deref(),
             })
             .collect::<Vec<_>>();
-        let mut result = qa::run_strict_qa_with_reviews(
+        let mut result = qa::run_strict_qa_with_clearance(
             qa::QaPage {
                 original: &image,
                 cleaned: &clean,
@@ -385,6 +385,7 @@ pub fn qa(path: &Path, strict: bool) -> Result<Value> {
                 regions: &regions,
             },
             &reviews,
+            page.extra.get("optical_clearance").and_then(Value::as_bool) == Some(true),
         )
         .map_err(failed)?;
         let excluded = excluded_balloon_regions(page, document.policy(), source_lang)?;

@@ -424,7 +424,7 @@ pub fn typeset(path: &Path, external: Option<&Path>, fonts: &[String]) -> Result
     write_doc(path, "typeset", |loaded| {
         let root = ir::doc_dir(loaded.path()).to_owned();
         let (mut shaper, bindings) =
-            super::fonts::lettering_shaper(&root, &loaded.document.meta, fonts)?;
+            super::fonts::lettering_shaper(&root, &loaded.document, fonts)?;
         if !bindings.is_empty() {
             loaded
                 .document
@@ -725,6 +725,7 @@ pub fn typeset(path: &Path, external: Option<&Path>, fonts: &[String]) -> Result
                 )?),
             );
             page.rendered = Some(save_image(&root, "rendered", &page.id, rendered)?);
+            page.extra.insert("optical_clearance".into(), json!(true));
             page.extra.insert("delivery".into(), json!({
                 "size": [page.width, page.height], "final": digest(&root, page.rendered.as_deref())?,
                 "clean": digest(&root, page.cleaned.as_deref())?,

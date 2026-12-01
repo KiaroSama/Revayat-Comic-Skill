@@ -7,7 +7,7 @@ use std::{borrow::Cow, sync::LazyLock};
 const FA: &str = "ء-غف-يٮ-ۓۺ-ۿ";
 const LINKS: &str = r"(?:https?://|www\.)\S+|[\w.+-]+@[\w-]+\.[\w.-]+";
 const NUMBER: &str = r"(?<![\w.,٫٬])[+\-−]?(?:\d+(?:[.,٫٬:/-]\d+)+(?:[eE][+\-−]?\d+)?|\d+[eE][+\-−]?\d+|[.,٫]\d+(?:[eE][+\-−]?\d+)?)(?!\d)";
-const LATIN_TOKEN: &str = r"\b[A-Za-z][\w.'’-]*\b";
+const LATIN_TOKEN: &str = r"\b[A-Za-z_][\w.'’-]*\b";
 static PROTECTED: LazyLock<std::result::Result<Fancy, fancy_regex::Error>> =
     LazyLock::new(|| Fancy::new(&format!(r"(?i){LINKS}|{NUMBER}|{LATIN_TOKEN}")));
 static ADDRESSES: LazyLock<std::result::Result<Fancy, fancy_regex::Error>> =

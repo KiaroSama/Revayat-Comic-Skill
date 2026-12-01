@@ -1,4 +1,5 @@
-use super::{Result, asset, failed, ir, usage};
+use super::{Result, asset, failed, lettering::protected_japanese, regions, usage};
+use revayat_ir::ComicDocument;
 use revayat_vision::typefont::{MAX_FONT_BINDINGS, MAX_FONT_BYTES, Shaper};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -7,7 +8,7 @@ use std::{
     io::Read,
     path::Path,
 };
-use textcore_rs::lettering::valid_font_alias;
+use textcore_rs::lettering::{font_alias, valid_font_alias};
 
 pub(super) const LETTERING_FONTS: &str = "lettering_fonts";
 
@@ -21,13 +22,14 @@ pub(super) struct FontBinding {
 /// their bytes; repeating an explicit binding deliberately updates the pin.
 pub(super) fn lettering_shaper(
     root: &Path,
-    meta: &ir::Fields,
+    document: &ComicDocument,
     specifications: &[String],
 ) -> Result<(Shaper, BTreeMap<String, FontBinding>)> {
     if specifications.len() > MAX_FONT_BINDINGS {
         return Err(usage("too many --font bindings"));
     }
-    let mut bindings: BTreeMap<String, FontBinding> = meta
+    let mut bindings: BTreeMap<String, FontBinding> = document
+        .meta
         .get(LETTERING_FONTS)
         .cloned()
         .map_or_else(|| Ok(BTreeMap::new()), serde_json::from_value)
@@ -53,8 +55,31 @@ pub(super) fn lettering_shaper(
         return Err(usage("too many workspace font bindings"));
     }
 
+    let policy = document.policy();
+    let source_language = document
+        .meta
+        .get("source_language")
+        .and_then(serde_json::Value::as_str);
+    let active: BTreeSet<_> = document
+        .pages
+        .iter()
+        .flat_map(|page| &page.regions)
+        .filter(|region| {
+            !region.target_text.trim().is_empty()
+                && regions::translatable(region, policy)
+                && !regions::uses_gloss(region, policy)
+                && !protected_japanese(source_language, region)
+        })
+        .filter_map(|region| {
+            let style = region.extra.get("style")?.as_str()?.to_ascii_lowercase();
+            font_alias(&style).map(str::to_owned)
+        })
+        .collect();
     let mut shaper = Shaper::new().map_err(failed)?;
     for (alias, binding) in &mut bindings {
+        if !active.contains(alias) && !updates.contains(alias) {
+            continue;
+        }
         let path = asset(root, &binding.path)?;
         let mut bytes = Vec::new();
         File::open(path)?

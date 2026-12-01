@@ -3,6 +3,7 @@ use image::RgbImage;
 use serde::{Deserialize, Serialize};
 
 const SEARCH: i32 = 6;
+const BACKGROUND_SEARCH: i32 = 20;
 const ANCHOR_SAMPLES: usize = 5;
 
 #[derive(Clone, Copy, Debug, Deserialize)]
@@ -54,22 +55,50 @@ fn section(page: &RgbImage, point: [f64; 2], normal: [f64; 2], light: bool) -> O
         Some(if light { 255.0 - value } else { value })
     };
 
-    let background = (tone(-SEARCH - 1)? + tone(SEARCH + 1)?) * 0.5;
-    let (offset, ink) = (-SEARCH..=SEARCH)
-        .filter_map(|d| tone(d).map(|value| (d, value)))
-        .min_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.abs().cmp(&b.0.abs())))?;
-    if background - ink < 18.0 {
-        return None;
+    let mut profile = [0.0; (2 * BACKGROUND_SEARCH + 1) as usize];
+    for (index, d) in (-BACKGROUND_SEARCH..=BACKGROUND_SEARCH).enumerate() {
+        profile[index] = tone(d)?;
     }
-    let left = tone(offset - 1)?;
-    let right = tone(offset + 1)?;
-    let curvature = left + right - 2.0 * ink;
-    let adjustment = if curvature > 0.0 {
-        (0.5 * (left - right) / curvature).clamp(-0.5, 0.5)
-    } else {
-        0.0
-    };
-    Some((f64::from(offset) + adjustment).abs())
+
+    // Sample both sides so a broad stroke still has a measurable paper reference.
+    let center = BACKGROUND_SEARCH as usize;
+    let paper = [
+        profile[..center].iter().copied().fold(0.0, f64::max),
+        profile[center + 1..].iter().copied().fold(0.0, f64::max),
+    ]
+    .into_iter()
+    .sum::<f64>()
+        * 0.5;
+    let mut nearest = f64::INFINITY;
+    let mut index = 1;
+    while index + 1 < profile.len() {
+        let start = index;
+        let ink = profile[index];
+        while index + 1 < profile.len() && (profile[index + 1] - ink).abs() <= 0.5 {
+            index += 1;
+        }
+        let end = index;
+        index += 1;
+        if end + 1 >= profile.len() || ink > paper - 18.0 {
+            continue;
+        }
+        let left = profile[start - 1];
+        let right = profile[end + 1];
+        if left <= ink || right <= ink {
+            continue;
+        }
+        let offset = (start + end) as f64 * 0.5 - f64::from(BACKGROUND_SEARCH);
+        let adjustment = if start == end {
+            (0.5 * (left - right) / (left + right - 2.0 * ink)).clamp(-0.5, 0.5)
+        } else {
+            0.0
+        };
+        let distance = (offset + adjustment).abs();
+        if distance <= f64::from(SEARCH) {
+            nearest = nearest.min(distance);
+        }
+    }
+    nearest.is_finite().then_some(nearest)
 }
 
 /// Compare a cleaned straight stroke to a segment with both endpoints on visible source ink.
@@ -173,6 +202,29 @@ mod tests {
             )?
             .source_anchors
         );
+        Ok(())
+    }
+
+    #[test]
+    fn line_qa_measures_wide_strokes_and_ignores_darker_parallel_ink() -> Result<()> {
+        let wide = RgbImage::from_fn(160, 80, |_, y| {
+            Rgb([if (30..=46).contains(&y) { 80 } else { 216 }; 3])
+        });
+        let adjacent = RgbImage::from_fn(160, 80, |_, y| {
+            Rgb([match y {
+                38 => 80,
+                42 => 0,
+                _ => 216,
+            }; 3])
+        });
+        let line = RestoredLine {
+            start: [22, 38],
+            end: [137, 38],
+            light: false,
+            tolerance_px: 2.0,
+        };
+        assert!(check_restored_line(&wide, &wide, line)?.passes());
+        assert!(check_restored_line(&adjacent, &adjacent, line)?.passes());
         Ok(())
     }
 }

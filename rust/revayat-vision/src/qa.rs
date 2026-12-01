@@ -206,6 +206,14 @@ pub fn run_strict_qa_with_reviews(
     page: QaPage<'_>,
     reviews: &[QaTextReview<'_>],
 ) -> Result<QaReport> {
+    run_strict_qa_with_clearance(page, reviews, true)
+}
+
+pub fn run_strict_qa_with_clearance(
+    page: QaPage<'_>,
+    reviews: &[QaTextReview<'_>],
+    optical: bool,
+) -> Result<QaReport> {
     let QaPage {
         original,
         cleaned,
@@ -383,8 +391,14 @@ pub fn run_strict_qa_with_reviews(
             );
         }
         if let Some(balloon) = region.balloon {
-            let crossing =
-                qachecks::text_crosses_outline(original, cleaned, final_image, balloon, b)?;
+            let crossing = qachecks::text_crosses_outline_with_clearance(
+                original,
+                cleaned,
+                final_image,
+                balloon,
+                b,
+                optical,
+            )?;
             if crossing > 0 {
                 report.add(
                     "text-crosses-outline",
@@ -410,7 +424,7 @@ pub fn verify_rotated_ink(
     use crate::{mask_bounds, typefit, typestyle};
 
     same_geometry(clean.dimensions(), rendered.dimensions())?;
-    if region.font != style.font_proof()? {
+    if region.font != shaper.font_proof(style)? {
         return Err(VisionError::invalid(
             "rotated lettering font proof does not match the selected face",
         ));
