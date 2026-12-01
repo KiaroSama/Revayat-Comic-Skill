@@ -54,6 +54,14 @@ fn falint_distinguishes_underscore_identifiers_from_persian_text() -> Result<()>
 }
 
 #[test]
+fn falint_distinguishes_digit_prefixed_identifiers_from_numbers() -> Result<()> {
+    let source = "شناسه 123abc و 123_abc با 15 و 2e+3 و 2e-٣ و 123كتاب فرق دارد.";
+    let expected = "شناسه 123abc و 123_abc با ۱۵ و ۲e+۳ و ۲e-۳ و ۱۲۳کتاب فرق دارد.";
+    assert_eq!(falint::fix_text(source, Default::default())?, expected);
+    Ok(())
+}
+
+#[test]
 fn bidi_isolates_mixed_sentences_without_reversing_ocr_or_punctuation() -> Result<()> {
     let text = "Dr. Asano رسید؟! Oslo نرسید.";
     let isolated = "\u{2067}Dr. Asano رسید؟!\u{2069} \u{2067}Oslo نرسید.\u{2069}";
