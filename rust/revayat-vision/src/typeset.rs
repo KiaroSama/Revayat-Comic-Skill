@@ -156,11 +156,20 @@ pub fn typeset_page_with_occupied(
     regions: &[TextRegion],
     occupied_external: Option<&GrayImage>,
 ) -> Result<TypesetPage> {
+    typeset_page_with_shaper(page, regions, occupied_external, &mut Shaper::new()?)
+}
+
+/// Typeset with a caller-provided shaper carrying the document's selected fonts.
+pub fn typeset_page_with_shaper(
+    page: &RgbImage,
+    regions: &[TextRegion],
+    occupied_external: Option<&GrayImage>,
+    shaper: &mut Shaper,
+) -> Result<TypesetPage> {
     crate::same_geometry(page.dimensions(), page.dimensions())?;
     if let Some(ext) = occupied_external {
         crate::same_geometry(page.dimensions(), ext.dimensions())?;
     }
-    let mut shaper = Shaper::new()?;
     let mut ids = BTreeSet::new();
     let mut mask = GrayImage::new(page.width(), page.height());
     let mut occupied = occupied_external
@@ -228,7 +237,7 @@ pub fn typeset_page_with_occupied(
             region.max_size
         };
         let fit = fit_region(
-            &mut shaper,
+            shaper,
             &logical,
             &region.style,
             FitOptions {
@@ -275,7 +284,7 @@ pub fn typeset_page_with_occupied(
             line_height,
             ink_box,
             lines,
-            font: region.style.font_proof()?,
+            font: shaper.font_proof(&region.style)?,
             angle_deg: typestyle::effective_angle_deg(&region.style),
             outline_px: typestyle::effective_outline_radius(&region.style, font_size),
         });
@@ -353,11 +362,17 @@ fn split_shared_interiors(regions: &[TextRegion]) -> Result<Vec<Option<RegionMas
             continue;
         }
         let anchors = members.iter().map(|(_, r)| r.bounds).collect::<Vec<_>>();
+        let seam = anchors
+            .iter()
+            .map(|anchor| anchor.width().min(anchor.height()))
+            .min()
+            .unwrap_or(0)
+            / 20;
         let partitions = partition_shared_interiors(
             &interior.pixels,
             [interior.bounds.x(), interior.bounds.y()],
             &anchors,
-            1,
+            seam.clamp(1, 8),
         )?;
         for ((index, member), pixels) in members.into_iter().zip(partitions) {
             assigned.insert(index);

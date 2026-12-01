@@ -66,7 +66,7 @@ pub fn qa(path: &Path, strict: bool) -> Result<Value> {
     let mut changed = 0;
     let mut errors = 0;
     let mut warnings = 0;
-    let mut shaper = revayat_vision::typefont::Shaper::new().map_err(failed)?;
+    let (mut shaper, _) = super::fonts::lettering_shaper(&root, &document, &[])?;
     for finding in revayat_ir::certify::certify_publication(&root, &document).map_err(failed)? {
         findings.push(json!(finding));
         if strict {
@@ -131,6 +131,30 @@ pub fn qa(path: &Path, strict: bool) -> Result<Value> {
             ir::is_rtl_language(document.meta.get("target_language").and_then(Value::as_str));
         let neighbors = on_art_bounds(page)?;
         for region in &page.regions {
+            if let Some(lines) = region.extra.get("restored_lines") {
+                let lines = lines
+                    .as_array()
+                    .filter(|lines| (1..=16).contains(&lines.len()))
+                    .ok_or_else(|| {
+                        failed(format!("{}: expected 1–16 restored lines", region.id))
+                    })?;
+                for (index, line) in lines.iter().enumerate() {
+                    let line = serde_json::from_value(line.clone()).map_err(failed)?;
+                    let proof = revayat_vision::qachecks::check_restored_line(&image, &clean, line)
+                        .map_err(failed)?;
+                    if !proof.passes() {
+                        findings.push(json!({
+                            "code":"restored-line-discontinuity", "page":page.id,
+                            "region":region.id, "line":index + 1, "detail":proof
+                        }));
+                        if strict {
+                            errors += 1;
+                        } else {
+                            warnings += 1;
+                        }
+                    }
+                }
+            }
             if region.dropped || region.state == Some(regions::RegionState::Dropped) {
                 let has_duplicate = region.extra.contains_key("duplicate_of");
                 let needs_review = !protected_japanese(source_lang, region)
@@ -238,7 +262,10 @@ pub fn qa(path: &Path, strict: bool) -> Result<Value> {
             }
             let recorded_font = region.typeset.get("font");
             let matching_font = if native_fit {
-                let expected_font = style.font_proof().map_err(failed)?.map(|font| json!(font));
+                let expected_font = shaper
+                    .font_proof(&style)
+                    .map_err(failed)?
+                    .map(|font| json!(font));
                 recorded_font == expected_font.as_ref()
             } else {
                 recorded_font.is_none()
@@ -349,7 +376,7 @@ pub fn qa(path: &Path, strict: bool) -> Result<Value> {
                 spans: spans[index].as_deref(),
             })
             .collect::<Vec<_>>();
-        let mut result = qa::run_strict_qa_with_reviews(
+        let mut result = qa::run_strict_qa_with_clearance(
             qa::QaPage {
                 original: &image,
                 cleaned: &clean,
@@ -358,6 +385,7 @@ pub fn qa(path: &Path, strict: bool) -> Result<Value> {
                 regions: &regions,
             },
             &reviews,
+            page.extra.get("optical_clearance").and_then(Value::as_bool) == Some(true),
         )
         .map_err(failed)?;
         let excluded = excluded_balloon_regions(page, document.policy(), source_lang)?;

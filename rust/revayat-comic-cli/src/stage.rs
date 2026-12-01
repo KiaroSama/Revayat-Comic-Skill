@@ -62,7 +62,7 @@ enum VoiceAction {
         #[arg(long)]
         style: bool,
         /// Digit style for translated text.
-        #[arg(long, value_enum, default_value = "latin")]
+        #[arg(long, value_enum, default_value = "persian")]
         digits: DigitMode,
     },
     Lookup {
@@ -144,7 +144,7 @@ enum Stage {
         #[command(flatten)]
         doc: Doc,
         /// Digit style for translated text.
-        #[arg(long, value_enum, default_value = "latin")]
+        #[arg(long, value_enum, default_value = "persian")]
         digits: DigitMode,
     },
     /// Remove source lettering inside approved masks.
@@ -167,6 +167,9 @@ enum Stage {
         doc: Doc,
         #[arg(long)]
         external_dir: Option<PathBuf>,
+        /// Select one local font face with ALIAS=PATH. Paths are relative to the document.
+        #[arg(long = "font", value_name = "ALIAS=PATH")]
+        fonts: Vec<String>,
     },
     /// Build a page-level manifest for cropped on-art lettering edits.
     FullpagePrompt {
@@ -516,9 +519,11 @@ fn stage_output(stage: Stage, output: &mut dyn Write) -> Result<i32, StageError>
             external_dir.as_deref(),
             capture_editions,
         )?,
-        Stage::Typeset { doc, external_dir } => {
-            processing::typeset(&doc.doc, external_dir.as_deref())?
-        }
+        Stage::Typeset {
+            doc,
+            external_dir,
+            fonts,
+        } => processing::typeset(&doc.doc, external_dir.as_deref(), &fonts)?,
         Stage::FullpagePrompt {
             doc,
             page,

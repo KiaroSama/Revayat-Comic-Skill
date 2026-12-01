@@ -263,13 +263,28 @@ Every non-empty entry is handed to the translator under `constraints`, beside
 the locked glossary, and printed at the top of every worksheet. When an entry
 is absent, use the defaults above.
 
+## Reference lettering and clearance
+
+Compare several repeated words in the supplied exemplar before naming a font.
+Record the face and the visible evidence that supports it. A raster page can
+identify a font's outline without identifying the exact font binary used by the
+letterer. Use the family's verified license before bundling font files.
+
+Fit dialogue and connected balloons to the measured paper shape. Inspect the
+narrowest ink-to-outline gap and the seam between adjacent readings. Rebreak
+text when the letter block nearly touches a border. For a short repeated cue,
+compare the three treatments side by side and keep size and weight consistent.
+Over artwork, match the source lettering's local contrast and outline weight,
+then compare the empty clean image and the lettered result at native scale and
+reading scale.
+
 ## Persian specifics
 
-- **English Digits Standing Law.** Use ASCII digits (`0-9`) in dialogue,
+- **Persian numerals.** Use Persian digits (`۰–۹`) in dialogue,
   titles, captions, and translated on-art text. Preserve the value, separators,
   and signs of quantities, dates, and times. `falint` and `voice lint` default
-  to `--digits latin`; `--digits persian` is an explicit CLI override, not the
-  comic policy. Keep standalone numeric art (`15` on a volume badge, map pins
+  to `--digits persian`. Use `--digits latin` or `--digits keep` to apply
+  a different numeral policy. Keep standalone numeric art (`15` on a volume badge, map pins
   `1-8`, or a watch reading `00:00`) pixel-for-pixel unchanged. Mark it `keep`
   and exclude it from cleanup and crop composites.
 - Natural Persian punctuation: `،` `؛` `؟` `«»`. The typography pass fixes

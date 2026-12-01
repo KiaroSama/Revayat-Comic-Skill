@@ -7,10 +7,22 @@ use std::{borrow::Cow, sync::LazyLock};
 const FA: &str = "ء-غف-يٮ-ۓۺ-ۿ";
 const LINKS: &str = r"(?:https?://|www\.)\S+|[\w.+-]+@[\w-]+\.[\w.-]+";
 const NUMBER: &str = r"(?<![\w.,٫٬])[+\-−]?(?:\d+(?:[.,٫٬:/-]\d+)+(?:[eE][+\-−]?\d+)?|\d+[eE][+\-−]?\d+|[.,٫]\d+(?:[eE][+\-−]?\d+)?)(?!\d)";
-static PROTECTED: LazyLock<std::result::Result<Fancy, fancy_regex::Error>> =
-    LazyLock::new(|| Fancy::new(&format!(r"(?i){LINKS}|{NUMBER}|\b[A-Za-z][\w.'’-]*\b")));
+const LATIN_TOKEN: &str = r"\b(?:[A-Za-z][\w.'’-]*|_[A-Za-z0-9_.'’-]*)\b";
+const DIGIT_PREFIXED_IDENTIFIER: &str =
+    r"\b(?!\d+e[+\-−]?\d+\b)[0-9][0-9_]*[A-Za-z][A-Za-z0-9_.'’-]*\b";
+static PROTECTED: LazyLock<std::result::Result<Fancy, fancy_regex::Error>> = LazyLock::new(|| {
+    Fancy::new(&format!(
+        r"(?i){LINKS}|{NUMBER}|{LATIN_TOKEN}|{DIGIT_PREFIXED_IDENTIFIER}"
+    ))
+});
 static ADDRESSES: LazyLock<std::result::Result<Fancy, fancy_regex::Error>> =
     LazyLock::new(|| Fancy::new(&format!(r"(?i){LINKS}|{NUMBER}")));
+static PERSIAN_DIGIT_GUARDS: LazyLock<std::result::Result<Fancy, fancy_regex::Error>> =
+    LazyLock::new(|| {
+        Fancy::new(&format!(
+            r"(?i){LINKS}|{LATIN_TOKEN}|{DIGIT_PREFIXED_IDENTIFIER}"
+        ))
+    });
 static LINK: LazyLock<std::result::Result<Fancy, fancy_regex::Error>> =
     LazyLock::new(|| Fancy::new(&format!(r"(?i){LINKS}")));
 static RULES: LazyLock<std::result::Result<Vec<Fancy>, fancy_regex::Error>> = LazyLock::new(|| {
@@ -18,7 +30,7 @@ static RULES: LazyLock<std::result::Result<Vec<Fancy>, fancy_regex::Error>> = La
     format!(r"(?<=[{FA}0-9۰-۹]) *,"),format!(r"(?<=[{FA}0-9۰-۹]) *;"),format!(r"(?<=[{FA}0-9۰-۹]) *\?"),
     format!(r"[ \t]+(?!…[{FA}])([،؛؟!:.»…])"),format!(r"([،؛؟!:])(?=[{FA}])"),r"«\s+|\s+»".into(),r"([!؟])\1{2,}".into(),
     format!(r"([{FA}]{{2,}}) +(های|ها)(?= +(?:را|ی)\b)"),
-    format!(r"([{FA}]{{2,}}) +(هایشان|هایتان|هایمان|هایی|هایم|هایت|هایش)\b"),r"(?<![\w.:/-])[0-9]+(?![\w.:/-])".into(),
+    format!(r"([{FA}]{{2,}}) +(هایشان|هایتان|هایمان|هایی|هایم|هایت|هایش)\b"),
     format!(r"[{FA}]{{2,}} +(?:ترین|تری|تر)\b|[{FA}]{{2,}} +(?:های|ها)\b(?! +(?:را|ی)\b)|\b(?:نمی|می) +[{FA}]{{2,}}"),
 ].iter().map(|p|Fancy::new(p)).collect()
 });
@@ -33,8 +45,8 @@ static LATIN: LazyLock<std::result::Result<Regex, regex::Error>> =
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Digits {
-    #[default]
     Latin,
+    #[default]
     Persian,
     Keep,
 }
@@ -136,6 +148,9 @@ fn normalize_digits(text: &str, digits: Digits) -> Result<Cow<'_, str>> {
         (Digits::Latin, '۰'..='۹') => {
             char::from_u32(c as u32 - '۰' as u32 + '0' as u32).unwrap_or(c)
         }
+        (Digits::Persian, '0'..='9') => {
+            char::from_u32(c as u32 - '0' as u32 + '۰' as u32).unwrap_or(c)
+        }
         (Digits::Persian, '٠'..='٩') => {
             char::from_u32(c as u32 - '٠' as u32 + '۰' as u32).unwrap_or(c)
         }
@@ -144,8 +159,13 @@ fn normalize_digits(text: &str, digits: Digits) -> Result<Cow<'_, str>> {
     if !text.chars().any(|c| convert(c) != c) {
         return Ok(Cow::Borrowed(text));
     }
+    let guards = if digits == Digits::Persian {
+        &*PERSIAN_DIGIT_GUARDS
+    } else {
+        &*LINK
+    };
     Ok(Cow::Owned(
-        parts(text, regex(&*LINK)?)?
+        parts(text, regex(guards)?)?
             .into_iter()
             .flat_map(|(guard, span)| {
                 span.chars()
@@ -153,13 +173,6 @@ fn normalize_digits(text: &str, digits: Digits) -> Result<Cow<'_, str>> {
             })
             .collect(),
     ))
-}
-
-fn digits_changed(text: &str, fixed: &str) -> bool {
-    let is_digit = |c: &char| matches!(c, '0'..='9' | '٠'..='٩' | '۰'..='۹');
-    text.chars()
-        .filter(is_digit)
-        .ne(fixed.chars().filter(is_digit))
 }
 
 fn fix_segment(text: &str, o: Options, persian_line: bool) -> Result<String> {
@@ -178,15 +191,6 @@ fn fix_segment(text: &str, o: Options, persian_line: bool) -> Result<String> {
     let rules = regex(&*RULES)?;
     if o.ellipsis {
         t = regex(&*ELLIPSIS)?.replace_all(&t, "…").into_owned();
-    }
-    if o.digits == Digits::Persian && persian_line {
-        t = rules[9]
-            .replace_all(&t, |c: &fancy_regex::Captures<'_, str>| {
-                c[0].chars()
-                    .map(|d| char::from_u32(d as u32 - 48 + 0x6f0).unwrap_or(d))
-                    .collect::<String>()
-            })
-            .into_owned();
     }
     if o.punctuation {
         if persian_line {
@@ -252,7 +256,7 @@ pub fn fix_text(text: &str, options: Options) -> Result<String> {
 
 pub fn ambiguous_spans(text: &str) -> Result<Vec<String>> {
     let visible = unprotected(text)?;
-    regex(&*RULES)?[10]
+    regex(&*RULES)?[9]
         .find_iter(&visible)
         .map(|m| {
             m.map(|m| m.as_str().to_owned())
@@ -314,18 +318,7 @@ fn lint_inner(
     }
     let visible = unprotected(text)?;
     let wrong_digits = match digits {
-        Some(Digits::Keep) => false,
-        Some(Digits::Latin) => normalize_digits(text, Digits::Latin)? != text,
-        Some(Digits::Persian) => digits_changed(
-            text,
-            &fix_text(
-                text,
-                Options {
-                    digits: Digits::Persian,
-                    ..Options::default()
-                },
-            )?,
-        ),
+        Some(digits) => normalize_digits(text, digits)? != text,
         None => visible.chars().any(|c| matches!(c, '٠'..='٩')),
     };
     if visible.contains(['ي', 'ك', 'ى', 'ـ']) || wrong_digits {

@@ -385,7 +385,8 @@ fn lettering_style(region: &RegionRecord) -> Result<typestyle::TextStyle> {
             })
             .transpose()
     };
-    style.outline_px = integer("outline_px", 6)?.map(|n| n as u32);
+    style.outline_px =
+        integer("outline_px", u64::from(typestyle::MAX_OUTLINE_RADIUS))?.map(|n| n as u32);
     style.outline_alpha = integer("outline_alpha", 255)?.map(|n| n as u8);
     style.outline = !style.no_outline && (style.outline || style.outline_px.is_some());
     if let Some(value) = region.extra.get("angle") {
@@ -419,9 +420,17 @@ fn needs_backing_outline(page: &RgbImage, area: Rect, dark: bool) -> bool {
     n > 0 && (weak * 4 >= n || squares / count - (sum / count).powi(2) >= 144.0)
 }
 
-pub fn typeset(path: &Path, external: Option<&Path>) -> Result<Value> {
+pub fn typeset(path: &Path, external: Option<&Path>, fonts: &[String]) -> Result<Value> {
     write_doc(path, "typeset", |loaded| {
         let root = ir::doc_dir(loaded.path()).to_owned();
+        let (mut shaper, bindings) =
+            super::fonts::lettering_shaper(&root, &loaded.document, fonts)?;
+        if !bindings.is_empty() {
+            loaded
+                .document
+                .meta
+                .insert(super::fonts::LETTERING_FONTS.into(), json!(bindings));
+        }
         let policy = loaded.document.policy().to_owned();
         let source_lang = loaded
             .document
@@ -668,7 +677,12 @@ pub fn typeset(path: &Path, external: Option<&Path>) -> Result<Value> {
                 cleaned.clone()
             };
             let output = loop {
-                match typeset::typeset_page_with_occupied(&base, &text, Some(&external_mask)) {
+                match typeset::typeset_page_with_shaper(
+                    &base,
+                    &text,
+                    Some(&external_mask),
+                    &mut shaper,
+                ) {
                     Err(VisionError::Overflow { id }) if auto_tilt_ids.remove(&id) => {
                         if let Some(entry) = text.iter_mut().find(|r| r.id == id) {
                             entry.style.angle_deg = None;
@@ -711,6 +725,7 @@ pub fn typeset(path: &Path, external: Option<&Path>) -> Result<Value> {
                 )?),
             );
             page.rendered = Some(save_image(&root, "rendered", &page.id, rendered)?);
+            page.extra.insert("optical_clearance".into(), json!(true));
             page.extra.insert("delivery".into(), json!({
                 "size": [page.width, page.height], "final": digest(&root, page.rendered.as_deref())?,
                 "clean": digest(&root, page.cleaned.as_deref())?,

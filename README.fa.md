@@ -180,7 +180,7 @@ cp target/release/revayat-comic bin/revayat-comic
 - `review-docx --doc <comic.json> --out <review.docx>`: خروجی فایل Word دوزبانهٔ بازبینی با جهت راست‌به‌چپ.
 - `watermark --doc <comic.json> ...`: مشخص‌کردن کادر دقیق واترمارک مجاز برای حذف.
 - `batch plan|merge|status`: تقسیم فصل‌های بلند به بخش‌های موازی و ادغام امن.
-- `voice lint <file> --check --style` نگارش فارسی را بررسی می‌کند و `voice lookup <text>` واژه‌نامه را جست‌وجو می‌کند. `falint` و `voice lint` به‌طور پیش‌فرض ارقام انگلیسی را به کار می‌برند. برای انتخاب ارقام فارسی، `--digits persian` را اضافه کنید.
+- `voice lint <file> --check --style` نگارش فارسی را بررسی می‌کند و `voice lookup <text>` واژه‌نامه را جست‌وجو می‌کند. `falint` و `voice lint` به‌طور پیش‌فرض اعداد متن ترجمه‌شده را با ارقام فارسی می‌نویسند. برای ارقام لاتین از `--digits latin` و برای حفظ شکل فعلی ارقام از `--digits keep` استفاده کنید.
 - `serve --stdio` سرور MCP را راه می‌اندازد. برای HTTP محلی، `REVAYAT_HTTP_TOKEN` را تنظیم کنید و `serve --http 127.0.0.1:8765` را اجرا کنید.
 - `ocr` و `translate`: کمک‌ابزار اختیاری مدل‌های میزبانی‌شده (نیازمند نشانی HTTPS و توکن Bearer).
 - `install` و `eval`: نصب تراکنشی مهارت و ارزیابی با نمونه‌های ساختگی.

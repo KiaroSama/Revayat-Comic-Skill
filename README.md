@@ -162,7 +162,8 @@ Additional commands:
 - `review-docx --doc <comic.json> --out <review.docx>`: export an RTL Persian bilingual review document.
 - `watermark --doc <comic.json> ...`: mark an exact authorized watermark rectangle for removal.
 - `batch plan|merge|status`: split long chapters into shards and merge them safely.
-- `voice lint <file> --check --style` checks Persian prose; `voice lookup <text>` searches the terminology glossary. `falint` and `voice lint` default to ASCII digits. Use `--digits persian` to opt in to Persian digits.
+- Supply licensed workspace faces with `typeset --font speech=fonts/dialogue.ttf` and select them with `font:speech` in worksheet styles. Strict QA checks font receipts and declared straight-line repairs.
+- `voice lint <file> --check --style` checks Persian prose; `voice lookup <text>` searches the terminology glossary. `falint` and `voice lint` default to Persian digits in translated text. Use `--digits latin` or `--digits keep` for a different numeral policy.
 - `serve --stdio` starts the MCP server. For loopback HTTP, set `REVAYAT_HTTP_TOKEN` and run `serve --http 127.0.0.1:8765`.
 - `ocr` and `translate`: optional hosted model helpers (require explicit HTTPS endpoint and Bearer token).
 - `install`: transactional skill installer.

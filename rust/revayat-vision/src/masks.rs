@@ -462,7 +462,7 @@ pub fn balloon_geometry_from_interior(
 fn geometry_for_outline(balloon: Balloon, outline: RegionMask) -> Result<serde_json::Value> {
     use imageproc::contours::{BorderType, find_contours};
 
-    let margin = text_inset(balloon.bounds);
+    let margin = text_inset(balloon.bounds, true);
     let mut value = serde_json::to_value(balloon)?;
     let b = outline.bounds;
     if let Some(contour) = find_contours::<i32>(&outline.pixels)
@@ -484,8 +484,12 @@ fn geometry_for_outline(balloon: Balloon, outline: RegionMask) -> Result<serde_j
     Ok(value)
 }
 
-pub(crate) fn text_inset(b: Rect) -> u32 {
-    (b.width().min(b.height()) as f32 * 0.045).round().max(1.0) as u32
+pub(crate) fn text_inset(b: Rect, optical: bool) -> u32 {
+    let short_side = b.width().min(b.height());
+    if !optical || short_side < 96 {
+        return (short_side as f32 * 0.045).round().max(1.0) as u32;
+    }
+    (short_side.saturating_mul(8).saturating_add(50) / 100).clamp(1, 28)
 }
 
 pub fn find_balloon(page: &RgbImage, text: Rect, dark: bool) -> Result<Option<Balloon>> {
