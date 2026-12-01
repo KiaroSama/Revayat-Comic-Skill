@@ -80,6 +80,11 @@ strict QA and ordinary export.
 | `sort-pages` | `["page10.png","page2.png","page2.png"]` | Names in natural order, including duplicates. Does not touch files. |
 | `check-geometry` | `{"dimensions":[[1200,1800]],"max_aspect_ratio":2,"min_edge":100,"max_pixels":4000000}` | JSON with `ok` and zero-based `invalid_pages`. |
 
+For custom lettering, place a licensed single-face TTF or OTF in the comic
+workspace. Run `typeset --doc work/comic.json --font body=fonts/dialogue.ttf`
+and use `font:body` in the matching worksheet styles. Each alias pins the file
+digest. Re-run typeset with an explicit binding to adopt new bytes deliberately.
+
 The kernel commands cap stdin at 1 MiB. `wrap-lines` accepts 4,096 word widths and up to 128 band widths. Supply widths as strings of up to 128 ASCII digits. `sort-pages` and `check-geometry` each accept at most 4,096 entries.
 
 ## Status and logs

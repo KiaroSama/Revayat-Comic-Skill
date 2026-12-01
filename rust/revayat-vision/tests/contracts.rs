@@ -9,7 +9,7 @@ fn falint_fixes_persian_but_leaves_structured_spans_and_ambiguous_words() -> Res
         "كيان , گفت: \"سلام Bob\" 25 ... https://example.org/a.2",
         falint::Options::default(),
     )?;
-    assert_eq!(normal, "کیان، گفت: «سلام Bob» 25… https://example.org/a.2");
+    assert_eq!(normal, "کیان، گفت: «سلام Bob» ۲۵… https://example.org/a.2");
     assert_eq!(
         falint::fix_text("موهایم تر شد.", falint::Options::default())?,
         "موهایم تر شد."

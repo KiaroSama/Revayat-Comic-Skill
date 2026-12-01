@@ -1,6 +1,6 @@
 use crate::{
     Rect, Result, VisionError,
-    typestyle::{FontFamily, TextStyle},
+    typestyle::{FontFamily, FontProof, TextStyle},
 };
 use cosmic_text::{
     Align, Attrs, Buffer, Color, Family, FontSystem, Metrics, Shaping, SwashCache, Weight, Wrap,
@@ -10,7 +10,7 @@ use std::{
     borrow::Cow,
     collections::{BTreeMap, btree_map::Entry},
 };
-use textcore_rs::lettering::{ESTEDAD_FAMILY, estedad_face};
+use textcore_rs::lettering::{ESTEDAD_FAMILY, estedad_face, font_sha256, valid_font_alias};
 
 fn shaping_text(text: &str, rtl: bool) -> Cow<'_, str> {
     // cosmic-text 0.19 Wrap::None can drop an initial run at the opposite bidi level.
@@ -34,6 +34,16 @@ pub const ESTEDAD_LICENSE: &str =
 pub struct Shaper {
     vazir: FaceShaper,
     estedad: BTreeMap<u16, FaceShaper>,
+    supplied: BTreeMap<String, SuppliedFace>,
+}
+
+pub const MAX_FONT_BYTES: u64 = 8 * 1024 * 1024;
+pub const MAX_FONT_BINDINGS: usize = 16;
+
+struct SuppliedFace {
+    shaper: FaceShaper,
+    weight: Weight,
+    sha256: String,
 }
 
 struct FaceShaper {
@@ -58,24 +68,106 @@ impl Shaper {
         Ok(Self {
             vazir: FaceShaper::new("Vazir", [VAZIR_REGULAR, VAZIR_MEDIUM, VAZIR_BOLD])?,
             estedad: BTreeMap::new(),
+            supplied: BTreeMap::new(),
         })
     }
 
-    fn for_style(&mut self, style: &TextStyle) -> Result<&mut FaceShaper> {
-        if style.family == FontFamily::Vazir {
-            return Ok(&mut self.vazir);
+    /// Install a single explicit face in an isolated font database.
+    pub fn bind_font(&mut self, alias: &str, data: Vec<u8>) -> Result<String> {
+        if !valid_font_alias(alias)
+            || self.supplied.contains_key(alias)
+            || self.supplied.len() >= MAX_FONT_BINDINGS
+            || data.len() as u64 > MAX_FONT_BYTES
+        {
+            return Err(VisionError::invalid(format!(
+                "invalid font binding: {alias}"
+            )));
         }
-        let weight = style.weight().0;
-        match self.estedad.entry(weight) {
-            Entry::Occupied(entry) => Ok(entry.into_mut()),
+        let sha256 = font_sha256(&data);
+        let mut db = cosmic_text::fontdb::Database::new();
+        db.load_font_data(data);
+        let (family, weight) = {
+            let mut faces = db.faces();
+            let Some(face) = faces.next().filter(|_| faces.next().is_none()) else {
+                return Err(VisionError::invalid(format!(
+                    "font {alias} must contain exactly one readable face"
+                )));
+            };
+            let family = face
+                .families
+                .first()
+                .map(|(name, _)| name.clone())
+                .filter(|name| !name.trim().is_empty())
+                .ok_or_else(|| VisionError::invalid(format!("font {alias} has no family name")))?;
+            (family, face.weight)
+        };
+        self.supplied.insert(
+            alias.into(),
+            SuppliedFace {
+                shaper: FaceShaper::from_database(db, family),
+                weight,
+                sha256: sha256.clone(),
+            },
+        );
+        Ok(sha256)
+    }
+
+    fn alias(style: &TextStyle) -> Result<&str> {
+        style
+            .font_alias
+            .as_deref()
+            .ok_or_else(|| VisionError::invalid("the supplied font requires an alias"))
+    }
+
+    fn unbound(alias: &str) -> VisionError {
+        VisionError::invalid(format!(
+            "font:{alias} is not bound; run typeset with --font {alias}=PATH"
+        ))
+    }
+
+    pub fn font_proof(&self, style: &TextStyle) -> Result<Option<FontProof>> {
+        if style.family != FontFamily::Supplied {
+            return style.font_proof();
+        }
+        let alias = Self::alias(style)?;
+        let face = self
+            .supplied
+            .get(alias)
+            .ok_or_else(|| Self::unbound(alias))?;
+        Ok(Some(FontProof {
+            family: style.family,
+            weight: face.weight.0,
+            synthetic_italic: style.italic,
+            sha256: face.sha256.clone(),
+            alias: Some(alias.into()),
+            resolved_family: Some(face.shaper.family.clone()),
+        }))
+    }
+
+    fn for_style(&mut self, style: &TextStyle) -> Result<(&mut FaceShaper, Weight)> {
+        if style.family == FontFamily::Supplied {
+            let alias = Self::alias(style)?;
+            let face = self
+                .supplied
+                .get_mut(alias)
+                .ok_or_else(|| Self::unbound(alias))?;
+            return Ok((&mut face.shaper, face.weight));
+        }
+        let weight = style.weight();
+        if style.family == FontFamily::Vazir {
+            return Ok((&mut self.vazir, weight));
+        }
+        let shaper = match self.estedad.entry(weight.0) {
+            Entry::Occupied(entry) => entry.into_mut(),
             Entry::Vacant(entry) => {
-                let (data, _) = estedad_face(weight).ok_or_else(|| {
+                let (data, _) = estedad_face(weight.0).ok_or_else(|| {
                     VisionError::invalid("the requested Estedad weight is unavailable")
                 })?;
                 // This database contains exactly one face, so shaping cannot select another weight.
-                Ok(entry.insert(FaceShaper::new(ESTEDAD_FAMILY, [data])?))
+                entry.insert(FaceShaper::new(ESTEDAD_FAMILY, [data])?)
             }
-        }
+        };
+        Ok((shaper, weight))
     }
 
     pub fn width(&mut self, text: &str, size: f32, weight: Weight) -> Result<f32> {
@@ -90,8 +182,8 @@ impl Shaper {
         style: &TextStyle,
         rtl: bool,
     ) -> Result<f32> {
-        self.for_style(style)?
-            .width(text, size, style.weight(), rtl)
+        let (face, weight) = self.for_style(style)?;
+        face.width(text, size, weight, rtl)
     }
 
     pub fn draw(&mut self, text: &str, size: f32, weight: Weight) -> Result<ShapedLine> {
@@ -106,7 +198,8 @@ impl Shaper {
         style: &TextStyle,
         rtl: bool,
     ) -> Result<ShapedLine> {
-        self.for_style(style)?.draw(text, size, style.weight(), rtl)
+        let (face, weight) = self.for_style(style)?;
+        face.draw(text, size, weight, rtl)
     }
 }
 
@@ -125,12 +218,16 @@ impl FaceShaper {
             .ok_or_else(|| {
                 VisionError::invalid(format!("bundled {name} font could not be loaded"))
             })?;
+        Ok(Self::from_database(db, family))
+    }
+
+    fn from_database(mut db: cosmic_text::fontdb::Database, family: String) -> Self {
         db.set_sans_serif_family(family.clone());
-        Ok(Self {
+        Self {
             fonts: FontSystem::new_with_locale_and_db("fa-IR".into(), db),
             cache: SwashCache::new(),
             family,
-        })
+        }
     }
 
     fn buffer(&mut self, text: &str, size: f32, weight: Weight) -> Result<Buffer> {

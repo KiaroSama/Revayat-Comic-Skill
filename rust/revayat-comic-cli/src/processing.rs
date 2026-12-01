@@ -1,3 +1,4 @@
+mod fonts;
 mod lettering;
 mod qa;
 mod review_pack;

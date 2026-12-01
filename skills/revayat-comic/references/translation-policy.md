@@ -263,6 +263,21 @@ Every non-empty entry is handed to the translator under `constraints`, beside
 the locked glossary, and printed at the top of every worksheet. When an entry
 is absent, use the defaults above.
 
+## Reference lettering and clearance
+
+Compare several repeated words in the supplied exemplar before naming a font.
+Record the face and the visible evidence that supports it. A raster page can
+identify a font's outline without identifying the exact font binary used by the
+letterer. Use the family's verified license before bundling font files.
+
+Fit dialogue and connected balloons to the measured paper shape. Inspect the
+narrowest ink-to-outline gap and the seam between adjacent readings. Rebreak
+text when the letter block nearly touches a border. For a short repeated cue,
+compare the three treatments side by side and keep size and weight consistent.
+Over artwork, match the source lettering's local contrast and outline weight,
+then compare the empty clean image and the lettered result at native scale and
+reading scale.
+
 ## Persian specifics
 
 - **Persian numerals.** Use Persian digits (`۰–۹`) in dialogue,

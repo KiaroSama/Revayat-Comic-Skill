@@ -453,6 +453,32 @@ revayat-comic qa package --doc "$WORK/comic.json" --package "$OUT_DIR/02-all-let
 ```
 
 Use approved external repairs with the relevant `clean` call when required.
+For a line interrupted by source lettering, record both visible source endpoints
+on the same straight stroke. In the region record, add a `restored_lines` array
+with up to 16 segments. Use native page coordinates and choose the stroke
+polarity. For example, `"restored_lines": [{"start": [110, 142], "end": [252, 310], "tolerance_px": 2}]`.
+Use `"light": true` for light ink on a dark background. Run `qa check --strict`
+and inspect the cleaned page with its new lettering hidden. Compare it with the
+original at the same zoom. Verify adjacent artwork, halftone phase and both
+connections visually.
+
+To match a supplied reference, compare recognizable repeated words across its
+dialogue, thought, captions, and effects. Bind the verified typefaces to those
+roles in the worksheet. Copy licensed font files into the document workspace
+and pass a separate binding for each single-face TTF or OTF:
+
+```bash
+revayat-comic typeset --doc work/comic.json \
+  --font speech=fonts/dialogue.ttf --font thought=fonts/thought.ttf
+```
+
+A worksheet entry such as `style: font:thought, outline` requests that exact
+face. The path is relative to the document folder. QA reopens the pinned bytes
+and checks the recorded face before accepting the render. Use a valid bundled
+face when the licensed local face lacks a required glyph. The native fitter
+reserves 8% of the shorter balloon dimension up to 28 px, then separates joined
+lobes. Inspect narrow and shared balloons at reading scale before delivery.
+
 The cleanup PDFs preserve native samples and paper geometry. Continue to
 typesetting and strict review before exporting the final translation.
 
@@ -480,7 +506,8 @@ Set numeric rendering overrides and `drop_reason` on the matching region in the 
 | Setting | When to use it |
 | --- | --- |
 | `extra.angle` | Match a slanted caption or crisp tilted SFX, in degrees from `-45` to `45`. Manual angles with magnitude at least `0.5°` rotate and are flagged for review; smaller angles render level. Automatic tilt detection starts at `2°`. Positive rotates clockwise; negative tilts up to the right. |
-| `extra.outline_px` | Match the original outline with an integer radius of `1` to `6` pixels. |
+| `style: font:alias` | Select a licensed local font previously registered with `typeset --font alias=fonts/face.ttf`. |
+| `extra.outline_px` | Match the original outline with an integer radius of `1` to `12` native pixels. |
 | `extra.outline_alpha` | Match opacity on a scale of `1` to `255`; `255` is opaque. Use a lower value for a faint original halo. |
 | `no-outline` in `extra.style` | Suppress automatic outlining when the source has no outline and the replacement remains legible. In a worksheet, use `style: no-outline`. |
 | `extra.drop_reason` | Explain why a dropped detection containing source text should stay excluded, such as a duplicate region already covered elsewhere. Never use it to excuse missed lettering. |
@@ -560,7 +587,8 @@ it cannot waive pixel, glyph, geometry, freshness or package integrity failures.
 | `balloon-ink-survives` | Source lettering remains in an approved balloon interior. | Inspect the mask and polarity, clean the actual glyphs, then typeset again. |
 | `halo-artifact` | Cleaning leaves visible edge or color residue. | Correct the cleaning region or approved external edit and inspect its boundary. |
 | `unsafe-balloon` | A balloon contour cannot safely authorize the requested lettering. | Inspect the current text anchor, panel, polarity and outline; correct the region and rebuild its mask. |
-| `text-crosses-outline` | Lettering alters or crosses a balloon border. | Reflow within the measured interior and rerender; keep the outline outside the mask. |
+| `text-crosses-outline` | Lettering crosses the safe inset of the balloon. | Reflow inside the measured paper contour, including at a joined lobe seam. |
+| `restored-line-discontinuity` | A declared restored stroke bends, breaks or lacks source anchors. | Confirm its two visible original endpoints, repair the native crop, and run QA again. |
 | `text-overlap` | Placed lettering regions overlap. | Separate their layout or region geometry and rerender both. |
 | `text-not-rendered` | Text has no valid visible rendered placement. | Resolve fit or missing placement evidence and rerun typeset. |
 | `tight-line-spacing` | Line spacing is below the required readability floor. | Reflow with the required spacing; review a full/short variant if necessary. |

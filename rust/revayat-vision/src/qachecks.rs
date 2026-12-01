@@ -1,3 +1,7 @@
+mod line;
+
+pub use line::{LineContinuity, RestoredLine, check_restored_line};
+
 use crate::{
     Rect, Result, VisionError, gray,
     masks::{
