@@ -1,4 +1,4 @@
-# Revayat Comic CLI 2.1.1
+# Revayat Comic CLI 2.1.2
 
 `revayat-comic` imports comic pages, prepares translation worksheets, sets Persian lettering in the cleaned artwork, and exports CBZ, PDF, or page images. The executable uses Rust for the local pipeline and includes the Vazir fonts and Persian terminology data. Hosted OCR and translation are optional.
 
@@ -59,7 +59,7 @@ captured stage, with native image and paper dimensions. Run `qa package` on
 each PDF. For standard delivery, use one full `clean` followed by typesetting,
 strict QA and ordinary export.
 
-- `glossary scan` adds recurring terms and `glossary check` reports drift. Both take `--doc`. `falint check` reports text issues without writing.
+- `glossary scan` adds recurring terms and `glossary check` reports drift. Both take `--doc`. `falint check` reports text issues without writing. `falint` and `voice lint` default to Persian digits. Both commands accept `--digits latin` and `--digits keep`.
 - `watermark --doc work/comic.json --box x,y,w,h` marks a fixed erase rectangle. Run `mask` again before `clean`; omit `--bubbles-only` to process the watermark.
 - `fullpage-prompt --doc work/comic.json --page p0001` emits the full-page edit manifest after cleaning. It does not contact an image service. Use `<page>.png` filenames for `typeset --external-dir`; imported edits are confined to the lettering mask and remain unverified until the lettering is reviewed. The CLI will not certify them as locally fitted text.
 - `context --doc work/comic.json --page p0001` prints page context. `ocr` and `translate` use an OpenAI-compatible endpoint configured through `REVAYAT_API_BASE`, `REVAYAT_API_KEY`, and the relevant `REVAYAT_OCR_MODEL` or `REVAYAT_TRANSLATION_MODEL` variable. Set `--model` to override the model. Hosted transcription and translation send source material to that endpoint. Local manga-OCR is not included.
@@ -79,6 +79,11 @@ strict QA and ordinary export.
 | `wrap-lines` | `{"word_widths":["5","5"],"space_width":"1","band_widths":["11"]}` | Zero-based `[start, end)` word-index pairs, or `[]` when the words do not fit. |
 | `sort-pages` | `["page10.png","page2.png","page2.png"]` | Names in natural order, including duplicates. Does not touch files. |
 | `check-geometry` | `{"dimensions":[[1200,1800]],"max_aspect_ratio":2,"min_edge":100,"max_pixels":4000000}` | JSON with `ok` and zero-based `invalid_pages`. |
+
+For custom lettering, place a licensed single-face TTF or OTF in the comic
+workspace. Run `typeset --doc work/comic.json --font body=fonts/dialogue.ttf`
+and use `font:body` in the matching worksheet styles. Each alias pins the file
+digest. Re-run typeset with an explicit binding to adopt new bytes deliberately.
 
 The kernel commands cap stdin at 1 MiB. `wrap-lines` accepts 4,096 word widths and up to 128 band widths. Supply widths as strings of up to 128 ASCII digits. `sort-pages` and `check-geometry` each accept at most 4,096 entries.
 

@@ -1,3 +1,7 @@
+mod line;
+
+pub use line::{LineContinuity, RestoredLine, check_restored_line};
+
 use crate::{
     Rect, Result, VisionError, gray,
     masks::{
@@ -69,7 +73,7 @@ pub fn reconcile_image_dimensions(image: &RgbImage, target: (u32, u32)) -> Resul
 }
 
 pub fn balloon_text_interior(original: &RgbImage, b: Balloon) -> Result<RegionMask> {
-    balloon_interior(original, b, crate::masks::text_inset(b.bounds))
+    balloon_interior(original, b, crate::masks::text_inset(b.bounds, true))
 }
 
 /// Check balloon cleanup using the same 2 px inset as cleanup itself (and source window for open balloons).
@@ -179,9 +183,20 @@ pub fn text_crosses_outline(
     b: Balloon,
     footprint: Rect,
 ) -> Result<u64> {
+    text_crosses_outline_with_clearance(original, cleaned, final_image, b, footprint, true)
+}
+
+pub(crate) fn text_crosses_outline_with_clearance(
+    original: &RgbImage,
+    cleaned: &RgbImage,
+    final_image: &RgbImage,
+    b: Balloon,
+    footprint: Rect,
+    optical: bool,
+) -> Result<u64> {
     same_geometry(original.dimensions(), cleaned.dimensions())?;
     same_geometry(original.dimensions(), final_image.dimensions())?;
-    let safe = balloon_text_interior(original, b)?;
+    let safe = balloon_interior(original, b, crate::masks::text_inset(b.bounds, optical))?;
     let footprint = footprint.checked(original.dimensions())?;
     let mut crossing = 0;
     for y in footprint.y()..footprint.bottom() {

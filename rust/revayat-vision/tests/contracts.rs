@@ -9,7 +9,7 @@ fn falint_fixes_persian_but_leaves_structured_spans_and_ambiguous_words() -> Res
         "كيان , گفت: \"سلام Bob\" 25 ... https://example.org/a.2",
         falint::Options::default(),
     )?;
-    assert_eq!(normal, "کیان، گفت: «سلام Bob» 25… https://example.org/a.2");
+    assert_eq!(normal, "کیان، گفت: «سلام Bob» ۲۵… https://example.org/a.2");
     assert_eq!(
         falint::fix_text("موهایم تر شد.", falint::Options::default())?,
         "موهایم تر شد."
@@ -27,20 +27,37 @@ fn falint_fixes_persian_but_leaves_structured_spans_and_ambiguous_words() -> Res
 }
 
 #[test]
-fn falint_defaults_to_ascii_digits_and_accepts_explicit_persian() -> Result<()> {
-    let text = "ساعت ٠٥:٣٠ رسیدم و ۱۵ کتاب دارم. https://example.test/٠٥";
-    assert_eq!(
-        falint::fix_text(text, falint::Options::default())?,
-        "ساعت 05:30 رسیدم و 15 کتاب دارم. https://example.test/٠٥"
-    );
-    let options = falint::Options {
-        digits: falint::Digits::Persian,
+fn falint_defaults_to_persian_digits_and_preserves_exact_tokens() -> Result<()> {
+    let source = "ساعت ٠٥:30 رسیدم و 15 کتاب دارم. https://example.test/15";
+    let persian = "ساعت ۰۵:۳۰ رسیدم و ۱۵ کتاب دارم. https://example.test/15";
+    assert_eq!(falint::fix_text(source, Default::default())?, persian);
+    assert_eq!(falint::fix_text("97", Default::default())?, "۹۷");
+    let protected = "PM250 و v1.2.3 و p0001_r002 و _id15 و user12@example.test";
+    assert!(falint::fix_text(protected, Default::default())?.contains(protected));
+    let latin = falint::Options {
+        digits: falint::Digits::Latin,
         ..Default::default()
     };
     assert_eq!(
-        falint::fix_text("شماره 15 یا ٠٥ است.", options)?,
-        "شماره ۱۵ یا ۰۵ است."
+        falint::fix_text(persian, latin)?,
+        "ساعت 05:30 رسیدم و 15 کتاب دارم. https://example.test/15"
     );
+    Ok(())
+}
+
+#[test]
+fn falint_distinguishes_underscore_identifiers_from_persian_text() -> Result<()> {
+    let source = "برای _كتاب و _42كتاب 15 مورد داری؟ _id15 __id15 _42id15 _15";
+    let expected = "برای _کتاب و _۴۲کتاب ۱۵ مورد داری؟ _id15 __id15 _42id15 _15";
+    assert_eq!(falint::fix_text(source, Default::default())?, expected);
+    Ok(())
+}
+
+#[test]
+fn falint_distinguishes_digit_prefixed_identifiers_from_numbers() -> Result<()> {
+    let source = "شناسه 123abc و 123_abc با 15 و 2e+3 و 2e-٣ و 123كتاب فرق دارد.";
+    let expected = "شناسه 123abc و 123_abc با ۱۵ و ۲e+۳ و ۲e-۳ و ۱۲۳کتاب فرق دارد.";
+    assert_eq!(falint::fix_text(source, Default::default())?, expected);
     Ok(())
 }
 

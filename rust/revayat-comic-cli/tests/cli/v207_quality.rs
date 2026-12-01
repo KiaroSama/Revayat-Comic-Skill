@@ -487,7 +487,7 @@ fn invalid_lettering_overrides_fail_without_saving_partial_results() {
     stage(&fixture, "clean", &[]);
     let clean = document(&fixture);
     for (field, bad) in [
-        ("outline_px", json!(7)),
+        ("outline_px", json!(13)),
         ("outline_alpha", json!("faint")),
         ("angle", json!(-46.0)),
     ] {
@@ -642,6 +642,97 @@ fn selected_persian_face_is_used_and_checked_on_artwork() {
     assert!(has_finding(
         &json_stdout(&check),
         "missing-typeset-proof",
+        "spark"
+    ));
+}
+
+#[test]
+fn supplied_worksheet_font_is_reused_and_verified_by_qa() {
+    let fixture = halftone_fixture();
+    render(&fixture);
+    let original = document(&fixture);
+
+    stage(&fixture, "crops", &[]);
+    let worksheets = run(&fixture, &["worksheet", "build", "--doc", DOC]);
+    let draft = PathBuf::from(worksheets["built"][0].as_str().unwrap());
+    let filled = fs::read_to_string(&draft)
+        .unwrap()
+        .replace("fa: جرقه\n", "fa: جرقه\nstyle: font:Display, outline\n");
+    fs::write(draft.with_file_name("p0001.done.txt"), filled).unwrap();
+    run(&fixture, &["worksheet", "merge", "--doc", DOC]);
+    let mut merged = document(&fixture);
+    merged["pages"][0]["regions"][0]["angle"] = json!(-0.5);
+    write_doc(&fixture, &merged);
+    let missing = fixture.run(&["typeset", "--doc", DOC], b"");
+    assert!(!missing.status.success(), "{missing:?}");
+
+    let font_data = revayat_vision::typefont::VAZIR_BOLD;
+    let font_dir = fixture.cwd.join("work/fonts");
+    fs::create_dir_all(&font_dir).unwrap();
+    let font_file = font_dir.join("display.ttf");
+    fs::write(&font_file, font_data).unwrap();
+    stage(
+        &fixture,
+        "typeset",
+        &["--font", "display=fonts/display.ttf"],
+    );
+    let rendered = document(&fixture);
+    let proof = &rendered["pages"][0]["regions"][0]["typeset"]["font"];
+    let sha256 = revayat_ir::ir::sha256_bytes(font_data);
+    assert_eq!(
+        rendered["pages"][0]["regions"][0]["typeset"]["angle_deg"],
+        -0.5
+    );
+    assert_eq!(proof["alias"], "display");
+    assert_eq!(proof["family"], "supplied");
+    assert_eq!(proof["weight"], 700);
+    assert!(proof["resolved_family"].is_string());
+    assert_eq!(proof["sha256"], sha256);
+    assert_eq!(
+        rendered["meta"]["lettering_fonts"]["display"]["sha256"],
+        sha256
+    );
+    assert_ne!(rendered["pages"][0]["final"], original["pages"][0]["final"]);
+    assert_eq!(review_item(&review(&fixture), "spark")["font"], *proof);
+    assert!(!has_finding(
+        &qa(&fixture),
+        "missing-typeset-proof",
+        "spark"
+    ));
+    assert!(!has_finding(
+        &qa(&fixture),
+        "missing-glyph-coverage",
+        "spark"
+    ));
+    stage(&fixture, "typeset", &[]);
+    assert_eq!(
+        document(&fixture)["pages"][0]["regions"][0]["typeset"]["font"],
+        *proof
+    );
+
+    fs::write(&font_file, revayat_vision::typefont::VAZIR_REGULAR).unwrap();
+    let changed = fixture.run(&["qa", "check", "--strict", "--doc", DOC], b"");
+    assert!(!changed.status.success(), "{changed:?}");
+    assert!(String::from_utf8_lossy(&changed.stderr).contains("workspace font display changed"));
+
+    fs::remove_file(&font_file).unwrap();
+    let mut bundled = document(&fixture);
+    bundled["pages"][0]["regions"][0]["style"] = json!("outline");
+    write_doc(&fixture, &bundled);
+    stage(&fixture, "typeset", &[]);
+    let bundled = document(&fixture);
+    assert!(
+        bundled["pages"][0]["regions"][0]["typeset"]
+            .get("font")
+            .is_none()
+    );
+    assert_eq!(
+        bundled["meta"]["lettering_fonts"]["display"]["sha256"],
+        sha256
+    );
+    assert!(!has_finding(
+        &qa(&fixture),
+        "missing-glyph-coverage",
         "spark"
     ));
 }

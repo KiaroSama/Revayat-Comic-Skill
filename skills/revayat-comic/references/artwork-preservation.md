@@ -275,3 +275,21 @@ hash, or silently substitute the enhanced copy for the certified edition.
 No upscaler is bundled or required by this skill. Use an available suitable
 tool when it improves the actual scan; if none is available, record the specific
 quality issue and limitation instead of claiming enhancement happened.
+
+
+## Straight lines behind lettering
+
+Place two anchors on visible original ink, one on each side of the covered
+stretch. Reconnect between them from the native crop. Match thickness, polarity,
+and edge softness. For screentone, measure the local dot or line pitch and phase
+from visible source art. Review the repair with the lettering removed. Check for
+repeated donor marks and verify adjacent original contours at 100% and reading
+zoom. Preserve uncovered line samples where the result connects to the source.
+
+To check straightness in the CLI, declare the anchors on the edited region with
+`restored_lines`. Each entry supplies native `start` and `end` pixel coordinates,
+optional `light` polarity, and optional `tolerance_px` (0.5 to 4, default 2).
+The original must show the stroke around both anchors. Place anchors far enough
+from the page boundary for perpendicular sampling. A straight stroke must span
+at least 16 pixels. Strict QA flags off-axis runs and interrupted ink; inspect
+each manual repair for texture and curved geometry.
