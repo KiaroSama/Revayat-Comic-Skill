@@ -53,6 +53,17 @@ impl RegionMask {
             }
         }
     }
+
+    pub fn exclude_page_mask(&mut self, protected: &GrayImage) -> Result<()> {
+        let bounds = self.bounds.checked(protected.dimensions())?;
+        same_geometry((bounds.width(), bounds.height()), self.pixels.dimensions())?;
+        for (x, y, pixel) in self.pixels.enumerate_pixels_mut() {
+            if protected.get_pixel(bounds.x() + x, bounds.y() + y)[0] != 0 {
+                pixel[0] = 0;
+            }
+        }
+        Ok(())
+    }
 }
 
 pub(crate) fn from_raw(size: (u32, u32), bytes: Vec<u8>) -> Result<GrayImage> {

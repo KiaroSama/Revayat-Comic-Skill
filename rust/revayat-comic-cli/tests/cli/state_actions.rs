@@ -269,6 +269,104 @@ fn on_art_capture_requires_both_glyphs_removed_and_preserves_a_dark_outline() {
 }
 
 #[test]
+fn overlapping_on_art_regions_use_the_original_and_completed_page() {
+    let fixture = Fixture::staged();
+    let mut first = region("p0001r001", [35., 30., 20., 20.], "title");
+    first.source_text = "A".into();
+    first.state = Some(RegionState::Erased);
+    first.locked = true;
+    let mut second = first.clone();
+    second.id = "p0001r002".into();
+    import_page(&fixture, &free_page(), &[first, second]);
+    success(&fixture.run(&["mask", "--doc", DOC], b""));
+    success(&fixture.run(&["clean", "--doc", DOC, "--capture-editions"], b""));
+
+    let document = read_document(&fixture);
+    let page = &document["pages"][0];
+    let cleaned = image::open(
+        fixture
+            .cwd
+            .join("work")
+            .join(page["clean"].as_str().unwrap()),
+    )
+    .unwrap()
+    .into_rgb8();
+    assert_eq!(cleaned.get_pixel(42, 40), &Rgb([245; 3]));
+    assert!(page["cleanup_editions"]["all-lettering"].is_object());
+}
+
+#[test]
+fn padded_on_art_repair_preserves_verified_balloon_pixels() {
+    let fixture = Fixture::staged();
+    let balloon_ink = |x, y| (101..104).contains(&x) && (75..82).contains(&y);
+    let on_art_ink = |x, y| (116..123).contains(&x) && (75..82).contains(&y);
+    let original = RgbImage::from_fn(200, 180, |x, y| {
+        let radius =
+            ((f64::from(x) - 100.0) / 60.0).powi(2) + ((f64::from(y) - 80.0) / 40.0).powi(2);
+        Rgb(
+            [if radius < 0.9 && !balloon_ink(x, y) && !on_art_ink(x, y) {
+                245
+            } else if radius <= 1.0 {
+                12
+            } else {
+                40
+            }; 3],
+        )
+    });
+    let mut speech = region("p0001r001", [91., 70., 14., 20.], "speech");
+    speech.source_text = "A".into();
+    speech.state = Some(RegionState::Erased);
+    speech.locked = true;
+    let mut title = region("p0001r002", [105., 63., 30., 30.], "title");
+    title.source_text = "B".into();
+    title.state = Some(RegionState::Erased);
+    title.locked = true;
+    import_page(&fixture, &original, &[speech, title]);
+    success(&fixture.run(&["mask", "--doc", DOC, "--free-lettering", "solid"], b""));
+    let mask_bounds = &read_document(&fixture)["pages"][0]["regions"][1]["mask_bounds"];
+    assert_eq!(mask_bounds, &json!([101, 59, 38, 38]));
+
+    fs::create_dir(fixture.cwd.join("external")).unwrap();
+    let repair = RgbImage::from_fn(200, 180, |x, y| {
+        if on_art_ink(x, y) {
+            Rgb([245; 3])
+        } else {
+            *original.get_pixel(x, y)
+        }
+    });
+    repair.save(fixture.cwd.join("external/p0001.png")).unwrap();
+    success(&fixture.run(
+        &[
+            "clean",
+            "--doc",
+            DOC,
+            "--capture-editions",
+            "--external-dir",
+            "external",
+        ],
+        b"",
+    ));
+    let document = read_document(&fixture);
+    let snapshots = &document["pages"][0]["cleanup_editions"];
+    let open = |edition: &str| {
+        image::open(
+            fixture
+                .cwd
+                .join("work")
+                .join(snapshots[edition]["image"].as_str().unwrap()),
+        )
+        .unwrap()
+        .into_rgb8()
+    };
+    let balloons = open("balloons");
+    let all = open("all-lettering");
+    assert_eq!(balloons.get_pixel(103, 78), &Rgb([245; 3]));
+    assert_eq!(all.get_pixel(103, 78), balloons.get_pixel(103, 78));
+    assert_eq!(balloons.get_pixel(119, 78), original.get_pixel(119, 78));
+    assert_eq!(all.get_pixel(119, 78), &Rgb([245; 3]));
+}
+
+#[test]
 fn completed_balloon_erasure_records_fill_and_reaches_strict_export() {
     for state_only in [false, true] {
         for bubbles_only in [false, true] {

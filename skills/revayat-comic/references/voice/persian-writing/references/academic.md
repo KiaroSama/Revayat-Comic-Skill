@@ -334,5 +334,5 @@ evidence of having done the work — rather than trying to satisfy the tool.
 4. Terminology: one Persian term per concept + Latin on first use.
 5. Statistics/formulas in LTR runs; Persian digits in prose.
 6. Structure matches genre (conventional sections for papers/theses).
-7. Run `revayat-comic voice lint text.md --check --style --digits persian` on a prose-only copy. Leave out the Latin statistics and formulas from §6, along with any exact quotations. If they appear in a lint suggestion, keep their original digits and formatting when applying changes to the document.
+7. Run `revayat-comic voice lint text.md --check --style --digits persian` on a prose-only copy. Preserve exact quotations, Latin statistics, formulas, and citation identifiers. Leave these spans out of the copy, including bracketed reference labels and their definitions, and keep their original digits and formatting when applying suggestions to the document.
 8. For DOCX and PDF, check RTL, caption pagination, footnote direction, and the fonts available to the converter. [DOCX and PDF checks](docx-pdf.md)

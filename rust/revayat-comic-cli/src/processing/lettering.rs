@@ -216,12 +216,7 @@ pub fn clean(
                 let region = &mut page.regions[index];
                 if capture_editions
                     && expects_ink_removal(region, *strategy)
-                    && !cleared_ink(
-                        *strategy,
-                        &image,
-                        &cleaned.image,
-                        EraseArea::Balloon(balloon),
-                    )?
+                    && !cleared_ink(&image, &cleaned.image, EraseArea::Balloon(balloon))?
                 {
                     return Err(failed(format!(
                         "No removable balloon ink for {} on {}; inspect its mask",
@@ -251,7 +246,9 @@ pub fn clean(
                     .map_err(failed)?;
             }
             if !bubbles_only {
-                for region in &mut page.regions {
+                let mut measured_regions = Vec::new();
+                let mut all_lettering_mask = capture_editions.then(|| cleaned.mask.clone());
+                for (index, region) in page.regions.iter_mut().enumerate() {
                     if !editable(region, &policy)
                         || protected_japanese(source_lang.as_deref(), region)
                         || (bubble_kind(region)
@@ -264,13 +261,18 @@ pub fn clean(
                         .ok_or_else(|| failed("missing region mask; run mask first"))?;
                     // Saved masks must never override a current keep decision.
                     mask.exclude(&preserved);
-                    mask.apply_to(&mut cleaned.mask).map_err(failed)?;
+                    if let Some(combined) = &mut all_lettering_mask {
+                        mask.exclude_page_mask(&cleaned.mask).map_err(failed)?;
+                        mask.apply_to(combined).map_err(failed)?;
+                    } else {
+                        mask.apply_to(&mut cleaned.mask).map_err(failed)?;
+                    }
                     let require_external = region
                         .extra
                         .get("solid_mask")
                         .and_then(Value::as_bool)
                         .unwrap_or(false);
-                    let (image, strategy) = clean::clean_region_with_solid(
+                    let (repaired, strategy) = clean::clean_region_with_solid(
                         &cleaned.image,
                         &mask,
                         None,
@@ -278,29 +280,32 @@ pub fn clean(
                         require_external,
                     )
                     .map_err(failed)?;
-                    if capture_editions
-                        && expects_ink_removal(region, strategy)
-                        && !cleared_ink(
-                            strategy,
-                            &cleaned.image,
-                            &image,
-                            EraseArea::Art {
-                                text: bounds(region)?,
-                                dark: dark(region),
-                            },
-                        )?
-                    {
-                        return Err(failed(format!(
-                            "No removable on-art ink for {} on {}; inspect its mask",
-                            region.id, page.id
-                        )));
+                    if capture_editions && expects_ink_removal(region, strategy) {
+                        measured_regions.push(index);
                     }
-                    cleaned.image = image;
+                    cleaned.image = repaired;
                     region.fill = serde_json::to_value(strategy)
                         .map_err(failed)?
                         .as_str()
                         .unwrap_or("cleaned")
                         .to_owned();
+                }
+                // Every region must pass against the same original and completed page.
+                for index in measured_regions {
+                    let region = &page.regions[index];
+                    let area = EraseArea::Art {
+                        text: bounds(region)?,
+                        dark: dark(region),
+                    };
+                    if !cleared_ink(&image, &cleaned.image, area)? {
+                        return Err(failed(format!(
+                            "No removable on-art ink for {} on {}; inspect its mask",
+                            region.id, page.id
+                        )));
+                    }
+                }
+                if let Some(combined) = all_lettering_mask {
+                    cleaned.mask = combined;
                 }
             }
             let native_clean =
