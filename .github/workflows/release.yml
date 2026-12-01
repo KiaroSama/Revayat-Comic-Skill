@@ -187,6 +187,9 @@ jobs:
           REVAYAT_SIGNING_PRIVATE_KEY_PEM: ${{ secrets.REVAYAT_SIGNING_PRIVATE_KEY_PEM }}
         run: |
           $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
+            throw 'Temporary machine trust requires a GitHub-hosted runner.'
+          }
           $privateKey = $env:REVAYAT_SIGNING_PRIVATE_KEY_PEM
           Remove-Item Env:REVAYAT_SIGNING_PRIVATE_KEY_PEM -ErrorAction SilentlyContinue
           if ([string]::IsNullOrWhiteSpace($privateKey)) {
@@ -233,9 +236,11 @@ jobs:
           $store = 'Cert:\CurrentUser\My'
           $signerPath = Join-Path $store $thumbprint
           if (Test-Path -LiteralPath $signerPath) { throw 'The publisher certificate already exists in the personal store.' }
+          $rootPath = Join-Path 'Cert:\LocalMachine\Root' $thumbprint
+          $certutil = Join-Path $env:SystemRoot 'System32\certutil.exe'
 
           $work = Join-Path $env:RUNNER_TEMP "revayat-authenticode-$([Guid]::NewGuid())"
-          $trustAdditions = @()
+          $rootImportAttempted = $false
           $password = $null
           $signer = $null
           New-Item -ItemType Directory -Path $work | Out-Null
@@ -243,6 +248,7 @@ jobs:
             $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
             & icacls.exe $work /inheritance:r /grant:r "*${sid}:(OI)(CI)F" /q
             if ($LASTEXITCODE -ne 0) { throw 'Could not restrict access to the signing directory.' }
+            Write-Host 'Preparing the temporary encrypted publisher PFX.'
             try {
               $signer = [RevayatPublisherCertificate]::WithKey($publisher.certificate_pem, $privateKey)
             } catch {
@@ -255,41 +261,70 @@ jobs:
             $pfxPath = Join-Path $work 'publisher.pfx'
             [IO.File]::WriteAllBytes($pfxPath, $signer.Export([Security.Cryptography.X509Certificates.X509ContentType]::Pfx, $pfxPassword))
             $pfxPassword = $null
+            Write-Host 'Importing the publisher PFX into CurrentUser My.'
             $imported = @(Import-PfxCertificate -FilePath $pfxPath -CertStoreLocation $store -Password $password)
             Remove-Item -LiteralPath $pfxPath -Force
             if ($imported.Count -ne 1 -or -not $imported[0].HasPrivateKey -or $imported[0].Thumbprint -ne $thumbprint) {
               throw 'The temporary PFX must import the pinned certificate with its private key.'
             }
+            Write-Host 'The pinned publisher key is available in CurrentUser My.'
 
-            # The pinned publisher is self-signed. Trust only its public certificate in this runner user.
-            $publicPath = Join-Path $work 'publisher.cer'
-            [IO.File]::WriteAllBytes($publicPath, $certificate.RawData)
-            foreach ($trustStore in @('Root', 'TrustedPublisher')) {
-              $trustLocation = "Cert:\CurrentUser\$trustStore"
-              $trustPath = Join-Path $trustLocation $thumbprint
-              if (-not (Test-Path -LiteralPath $trustPath)) {
-                $trustAdditions += $trustPath
-                Import-Certificate -FilePath $publicPath -CertStoreLocation $trustLocation | Out-Null
-              }
+            # CurrentUser Root can require a native confirmation dialog on unattended runners.
+            Write-Host 'Checking temporary machine trust for the pinned public certificate.'
+            if (-not (Test-Path -LiteralPath $rootPath)) {
+              $publicPath = Join-Path $work 'publisher.cer'
+              [IO.File]::WriteAllBytes($publicPath, $certificate.RawData)
+              $rootImportAttempted = $true
+              & $certutil -f -addstore Root $publicPath
+              if ($LASTEXITCODE -ne 0) { throw 'Machine Root import of the pinned publisher certificate failed.' }
             }
-            & $signtool sign /s My /sha1 $thumbprint /fd SHA256 /tr 'http://timestamp.digicert.com' /td SHA256 $binary
-            if ($LASTEXITCODE -ne 0) { throw 'Authenticode signing or RFC 3161 timestamping failed.' }
-            & $signtool verify /pa /all /tw $binary
+            $trustedRoot = Get-Item -LiteralPath $rootPath
+            if ($trustedRoot.GetCertHashString($sha256) -ine $publisher.certificate_sha256) {
+              throw 'Machine Root must contain the exact pinned publisher certificate.'
+            }
+            Write-Host 'The exact pinned public certificate is trusted on this runner.'
+
+            Write-Host 'Signing the Windows executable with Authenticode.'
+            & $signtool sign /v /s My /sha1 $thumbprint /fd SHA256 $binary
+            if ($LASTEXITCODE -ne 0) { throw 'Authenticode signing failed.' }
+            Write-Host 'Timestamping the Authenticode signature with RFC 3161.'
+            & $signtool timestamp /tr 'http://timestamp.digicert.com' /td SHA256 $binary
+            if ($LASTEXITCODE -ne 0) { throw 'RFC 3161 timestamping failed.' }
+            Write-Host 'Verifying the Authenticode signature and RFC 3161 timestamp.'
+            & $signtool verify /pa /all /tw /v $binary
             if ($LASTEXITCODE -ne 0) { throw 'Authenticode signature or timestamp verification failed.' }
             $signature = Get-AuthenticodeSignature -LiteralPath $binary
             if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Thumbprint -ne $thumbprint -or
+                $signature.SignerCertificate.GetCertHashString($sha256) -ine $publisher.certificate_sha256 -or
                 -not $signature.TimeStamperCertificate) {
               throw 'The executable must have a valid timestamped signature from the imported certificate.'
             }
+            Write-Host 'Verified the Windows executable signature and timestamp.'
           } finally {
-            Remove-Item -LiteralPath $work -Recurse -Force
-            if (Test-Path -LiteralPath $signerPath) { Remove-Item -LiteralPath $signerPath -DeleteKey }
-            foreach ($trustPath in $trustAdditions) {
-              if (Test-Path -LiteralPath $trustPath) { Remove-Item -LiteralPath $trustPath }
+            try {
+              Remove-Item -LiteralPath $work -Recurse -Force
+            } finally {
+              try {
+                if (Test-Path -LiteralPath $signerPath) {
+                  Remove-Item -LiteralPath $signerPath -DeleteKey
+                  if (Test-Path -LiteralPath $signerPath) { throw 'Could not remove the temporary publisher key.' }
+                }
+              } finally {
+                if ($password) { $password.Dispose() }
+                if ($signer) { $signer.Dispose() }
+                $certificate.Dispose()
+                if ($rootImportAttempted -and (Test-Path -LiteralPath $rootPath)) {
+                  $trustedRoot = Get-Item -LiteralPath $rootPath
+                  if ($trustedRoot.GetCertHashString($sha256) -ine $publisher.certificate_sha256) {
+                    throw 'Machine Root no longer contains the exact certificate added by this job.'
+                  }
+                  & $certutil -delstore Root $thumbprint
+                  if ($LASTEXITCODE -ne 0 -or (Test-Path -LiteralPath $rootPath)) {
+                    throw 'Could not remove temporary machine trust for the pinned publisher certificate.'
+                  }
+                }
+              }
             }
-            if ($password) { $password.Dispose() }
-            if ($signer) { $signer.Dispose() }
-            $certificate.Dispose()
           }
 
       - name: Validate the source and package the CLI
