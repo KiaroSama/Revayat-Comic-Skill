@@ -1,4 +1,7 @@
+use std::io::{self, Read};
+
 use image::{DynamicImage, GrayImage, RgbImage};
+use revayat_ir::ir::sha256_reader;
 
 use crate::{IoError, geometry::validate_pixels, inputs::MAX_PAGE_PIXELS, invalid};
 
@@ -63,6 +66,45 @@ impl<'a> NativeImage<'a> {
             _ => [sample(0), sample(1), sample(2), sample(3)],
         }
     }
+}
+
+struct SampleBytes<I>(I);
+
+impl<I: Iterator<Item = u8>> Read for SampleBytes<I> {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        let mut count = 0;
+        for (byte, sample) in out.iter_mut().zip(&mut self.0) {
+            *byte = sample;
+            count += 1;
+        }
+        Ok(count)
+    }
+}
+
+/// Hash the dimensions, layout and unconverted samples in a platform-independent format.
+pub(crate) fn native_pixel_digest(image: &DynamicImage) -> Result<String, IoError> {
+    let native = NativeImage::new(image)?;
+    let depth = match &native.samples {
+        Samples::Eight(_) => 8,
+        Samples::Sixteen(_) => 16,
+    };
+    // The four layouts have distinct channel counts: Gray, Gray+Alpha, RGB and RGBA.
+    let layout = [depth, native.channels as u8];
+    let width = image.width().to_be_bytes();
+    let height = image.height().to_be_bytes();
+    let header = b"revayat:native-pixels:v1\0"
+        .as_slice()
+        .chain(layout.as_slice())
+        .chain(width.as_slice())
+        .chain(height.as_slice());
+    let digest = match native.samples {
+        Samples::Eight(samples) => sha256_reader(header.chain(samples)),
+        Samples::Sixteen(samples) => {
+            let bytes = SampleBytes(samples.iter().flat_map(|sample| sample.to_be_bytes()));
+            sha256_reader(header.chain(bytes))
+        }
+    };
+    Ok(digest?)
 }
 
 fn rgb8_sample(value: u16) -> u8 {
@@ -195,4 +237,22 @@ pub fn count_changed_outside_mask(
             allowed.as_raw()[index] == 0 && before.rgba16(index) != after.rgba16(index)
         })
         .count() as u64)
+}
+
+pub(crate) fn same_sample_depth_and_alpha(
+    original: &DynamicImage,
+    candidate: &DynamicImage,
+) -> Result<bool, IoError> {
+    let before = NativeImage::new(original)?;
+    let after = NativeImage::new(candidate)?;
+    let size = (original.width(), original.height());
+    if size != (candidate.width(), candidate.height())
+        || std::mem::discriminant(&before.samples) != std::mem::discriminant(&after.samples)
+        || before.channels.is_multiple_of(2) != after.channels.is_multiple_of(2)
+    {
+        return Ok(false);
+    }
+    let count = (u64::from(size.0) * u64::from(size.1)) as usize;
+    Ok(!before.channels.is_multiple_of(2)
+        || (0..count).all(|index| before.rgba16(index)[3] == after.rgba16(index)[3]))
 }

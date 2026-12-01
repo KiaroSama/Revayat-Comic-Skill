@@ -3,6 +3,10 @@ use image::{GrayImage, Luma, RgbImage, imageops};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 
+mod ink;
+pub(crate) use ink::free_lettering_cleared;
+use ink::{free_ink, free_ink_guard};
+
 pub const OUTLINE_INSET: f32 = 0.035;
 pub(crate) const OPEN_BALLOON_PAD: f32 = 0.3;
 
@@ -48,6 +52,17 @@ impl RegionMask {
                 }
             }
         }
+    }
+
+    pub fn exclude_page_mask(&mut self, protected: &GrayImage) -> Result<()> {
+        let bounds = self.bounds.checked(protected.dimensions())?;
+        same_geometry((bounds.width(), bounds.height()), self.pixels.dimensions())?;
+        for (x, y, pixel) in self.pixels.enumerate_pixels_mut() {
+            if protected.get_pixel(bounds.x() + x, bounds.y() + y)[0] != 0 {
+                pixel[0] = 0;
+            }
+        }
+        Ok(())
     }
 }
 
@@ -673,63 +688,6 @@ pub fn elliptical_lettering_area(page: &RgbImage, bounds: Rect, dark: bool) -> R
     Ok(RegionMask {
         bounds: b,
         pixels: morphology(&paper, margin, true)?,
-    })
-}
-
-fn free_ink_guard(oriented: &GrayImage, threshold: u8) -> u8 {
-    let mut histogram = [0usize; 256];
-    for &luma in oriented.iter() {
-        histogram[usize::from(luma)] += 1;
-    }
-    let lighter = &histogram[usize::from(threshold) + 1..];
-    let mut remaining = lighter.iter().sum::<usize>() / 2 + 1;
-    let paper = lighter.iter().enumerate().find_map(|(offset, &count)| {
-        if remaining <= count {
-            Some(threshold + 1 + offset as u8)
-        } else {
-            remaining -= count;
-            None
-        }
-    });
-    // Keep the art guard below the current paper, but include every detected ink shade.
-    threshold
-        .max(179)
-        .min(paper.unwrap_or(255).saturating_sub(1))
-}
-
-fn free_ink(
-    oriented: &GrayImage,
-    window: Rect,
-    anchor: Rect,
-    threshold: u8,
-    guard: u8,
-) -> GrayImage {
-    use imageproc::region_labelling::{Connectivity, connected_components};
-
-    let (w, h) = oriented.dimensions();
-    let dark = GrayImage::from_fn(w, h, |x, y| {
-        Luma([if oriented.get_pixel(x, y)[0] <= guard {
-            255
-        } else {
-            0
-        }])
-    });
-    let labels = connected_components(&dark, Connectivity::Eight, Luma([0]));
-    let mut components =
-        vec![(false, false); labels.iter().copied().max().unwrap_or(0) as usize + 1];
-    for (x, y, label) in labels.enumerate_pixels().filter(|(_, _, p)| p[0] != 0) {
-        let (has_ink, hits_art) = &mut components[label[0] as usize];
-        *has_ink |= oriented.get_pixel(x, y)[0] <= threshold;
-        // A dark component crossing the source text box may be an outline or artwork.
-        *hits_art |= x == 0
-            || y == 0
-            || x + 1 == w
-            || y + 1 == h
-            || !anchor.contains(window.x() + x, window.y() + y);
-    }
-    GrayImage::from_fn(w, h, |x, y| {
-        let (has_ink, hits_art) = components[labels.get_pixel(x, y)[0] as usize];
-        Luma([if has_ink && !hits_art { 255 } else { 0 }])
     })
 }
 

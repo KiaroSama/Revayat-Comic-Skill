@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 
 use crate::{
     IoError,
+    cleanup_editions::{self, CleanupEdition},
     fsutil::{canonical_destination, file_digest, parent, read_file, workspace_asset},
     geometry::pdf_points,
     invalid,
@@ -53,6 +54,7 @@ pub struct ExportOptions {
     pub tool: String,
     pub quality: u8,
     pub draft: bool,
+    pub cleanup_edition: Option<CleanupEdition>,
 }
 
 impl Default for ExportOptions {
@@ -65,6 +67,7 @@ impl Default for ExportOptions {
             tool: "revayat-comic".into(),
             quality: 0,
             draft: false,
+            cleanup_edition: None,
         }
     }
 }
@@ -94,6 +97,8 @@ pub struct ManifestPage {
     pub name: String,
     pub sha256: String,
     pub pixels: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub native_pixels: Option<String>,
     pub appearance: String,
     pub width: u32,
     pub height: u32,
@@ -108,6 +113,8 @@ pub struct ExportReport {
     pub path: PathBuf,
     pub pages: usize,
     pub draft: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cleanup_edition: Option<CleanupEdition>,
     pub manifest: Vec<ManifestPage>,
     pub package_sha256: Option<String>,
     #[serde(default)]
@@ -246,13 +253,24 @@ pub fn export_document_with_preflight(
     let root = parent(doc_path);
     let _lock = workspace::workspace_lock(root, "export")?;
     recover_pending_claimed(doc_path)?;
-    if !options.draft {
+    let cleanup = options.cleanup_edition;
+    if cleanup.is_none() && !options.draft {
         preflight(doc_path)?;
     }
     let raw = read_file(doc_path, 64 << 20)?;
     let mut typed = ir::decode_doc(&raw)?;
     let doc: Value = serde_json::from_slice(&raw)?;
     let format = format.unwrap_or_else(|| ExportFormat::from_destination(out));
+    if cleanup.is_some()
+        && (format != ExportFormat::Pdf
+            || ExportFormat::from_destination(out) != ExportFormat::Pdf
+            || options.quality != 0
+            || options.draft)
+    {
+        return Err(invalid(
+            "Cleanup editions require a lossless PDF destination",
+        ));
+    }
     if out
         .symlink_metadata()
         .is_ok_and(|meta| meta.file_type().is_symlink())
@@ -268,7 +286,8 @@ pub fn export_document_with_preflight(
         .and_then(Value::as_str)
         .unwrap_or("keep");
     let mut resolved = options.clone();
-    if !resolved.draft
+    if cleanup.is_none()
+        && !resolved.draft
         && let Some(finding) = certify::certify_publication(root, &typed)?.first()
     {
         return Err(invalid(format!(
@@ -289,6 +308,8 @@ pub fn export_document_with_preflight(
     }
     let mut pages = Vec::new();
     let mut unrendered = Vec::new();
+    let mut cleanup_digests = Vec::new();
+    let mut cleanup_inputs = BTreeMap::new();
     let entries = doc["pages"]
         .as_array()
         .ok_or_else(|| invalid("Chapter is missing its page list"))?;
@@ -299,10 +320,18 @@ pub fn export_document_with_preflight(
         if !raw_page["regions"].is_array() {
             return Err(invalid("Page is missing its region list"));
         }
-        let (page, pending) = read_page(root, page, policy, resolved.draft)?;
-        if pending && let Some(id) = &page.id {
-            unrendered.push(id.clone());
-        }
+        let page = if let Some(edition) = cleanup {
+            let selected = cleanup_editions::selected_page(root, &typed, page, edition)?;
+            cleanup_digests.push(selected.image_sha256);
+            cleanup_inputs.extend(selected.assets);
+            selected.page
+        } else {
+            let (page, pending) = read_page(root, page, policy, resolved.draft)?;
+            if pending && let Some(id) = &page.id {
+                unrendered.push(id.clone());
+            }
+            page
+        };
         let target = canonical_destination(out)?;
         if page.source == target
             || (format == ExportFormat::Dir && page.source.starts_with(&target))
@@ -317,6 +346,23 @@ pub fn export_document_with_preflight(
         ExportFormat::Dir => export_directory,
     };
     let dest = canonical_destination(out)?;
+    let old = &doc["stages"]["export"];
+    let key = dest
+        .to_str()
+        .ok_or_else(|| invalid("Export path is not UTF-8"))?;
+    let prior = old["editions"].get(key).or_else(|| {
+        let previous_path = old["path"].as_str()?;
+        (canonical_destination(Path::new(previous_path))
+            .ok()
+            .as_ref()
+            == Some(&dest))
+        .then_some(old)
+    });
+    if let Some(prior) = prior
+        && prior["cleanup_edition"] != serde_json::to_value(cleanup)?
+    {
+        return Err(invalid("Export destination belongs to another edition"));
+    }
     let mut claim = workspace::destination_claim(&dest, doc_path)?;
     let name = dest
         .file_name()
@@ -331,6 +377,18 @@ pub fn export_document_with_preflight(
     let prepared = (|| -> Result<(ExportReport, journal::Journal), IoError> {
         claim.remember_staging(&stage)?;
         let mut report = writer(&pages, &stage, &resolved)?;
+        if cleanup.is_some() {
+            if report.manifest.len() != cleanup_digests.len()
+                || report
+                    .manifest
+                    .iter()
+                    .zip(&cleanup_digests)
+                    .any(|(row, expected)| &row.sha256 != expected)
+            {
+                return Err(invalid("A cleanup page changed during export"));
+            }
+            crate::package::verify_pdf(&stage, &report.manifest)?;
+        }
         report.path = out.to_path_buf();
         report.unrendered_pages = unrendered;
         let mut published = BTreeMap::new();
@@ -354,7 +412,6 @@ pub fn export_document_with_preflight(
             .as_object()
             .cloned()
             .ok_or_else(|| invalid("Invalid export result"))?;
-        let old = &doc["stages"]["export"];
         let mut editions = old["editions"].as_object().cloned().unwrap_or_default();
         if editions.is_empty()
             && old["manifest"].is_array()
@@ -365,21 +422,18 @@ pub fn export_document_with_preflight(
                 editions.insert(path.to_owned(), old.clone());
             }
         }
-        editions.insert(
-            dest.to_str()
-                .ok_or_else(|| invalid("Export path is not UTF-8"))?
-                .to_owned(),
-            result.clone(),
-        );
+        editions.insert(key.to_owned(), result.clone());
         stamp.insert("editions".into(), Value::Object(editions));
         let options =
             json!({"format": format, "quality": resolved.quality, "draft": resolved.draft});
         stages::stamp_stage(&mut typed, "export", stamp, Some(options.clone()), None)?;
-        let mut inputs = BTreeMap::new();
-        for (record, page) in typed.pages.iter().zip(&pages) {
-            let immutable = workspace_asset(root, Path::new(&record.image))?;
-            inputs.insert(immutable, record.sha256.clone());
-            inputs.insert(page.source.clone(), file_digest(&page.source)?);
+        let mut inputs = cleanup_inputs;
+        if cleanup.is_none() {
+            for (record, page) in typed.pages.iter().zip(&pages) {
+                let immutable = workspace_asset(root, Path::new(&record.image))?;
+                inputs.insert(immutable, record.sha256.clone());
+                inputs.insert(page.source.clone(), file_digest(&page.source)?);
+            }
         }
         if file_digest(doc_path)? != crate::fsutil::digest(&raw) {
             return Err(invalid("Chapter changed during export"));

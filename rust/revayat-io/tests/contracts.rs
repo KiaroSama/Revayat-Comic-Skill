@@ -366,6 +366,86 @@ fn lossless_pdf_preserves_png_idat_and_sixteen_bit_samples()
 }
 
 #[test]
+fn pdf_package_detects_native_changes_hidden_by_rgb8() -> Result<(), Box<dyn std::error::Error>> {
+    use image::{Luma, Rgba};
+    use revayat_io::package::check_package;
+
+    let temp = tempfile::tempdir()?;
+    let cover_path = temp.path().join("cover.png");
+    let story_path = temp.path().join("story.png");
+    let out = temp.path().join("comic.pdf");
+    let doc_path = temp.path().join("chapter.json");
+    let cover = DynamicImage::ImageRgba16(ImageBuffer::from_pixel(
+        3,
+        2,
+        Rgba([20_016, 39_001, 65_534, 513]),
+    ));
+    let story = DynamicImage::ImageLuma16(ImageBuffer::from_pixel(3, 2, Luma([20_016])));
+    cover.save(&cover_path)?;
+    story.save(&story_path)?;
+    let mut pages = [ExportPage::new(&cover_path), ExportPage::new(&story_path)];
+    pages[0].paper = Some([513.125, 731.75]);
+    pages[1].paper = Some([509.375, 700.625]);
+    let options = ExportOptions::default();
+    let published = export_pdf(&pages, &out, &options)?;
+    let mut chapter = json!({
+        "version": 1,
+        "pages": [
+            {"id": "p0001", "width": 3, "height": 2},
+            {"id": "p0002", "width": 3, "height": 2}
+        ],
+        "stages": {"export": published}
+    });
+    fs::write(&doc_path, serde_json::to_vec(&chapter)?)?;
+    assert!(check_package(&out, &doc_path)?.ok);
+
+    let mut changed_alpha = cover.to_rgba16();
+    changed_alpha.get_pixel_mut(0, 0).0[3] = 514;
+    let mut changed_low_bit = story.to_luma16();
+    changed_low_bit.get_pixel_mut(0, 0).0[0] = 20_017;
+    for (index, replacement) in [
+        (0, DynamicImage::ImageRgba16(changed_alpha)),
+        (0, DynamicImage::ImageRgba8(cover.to_rgba8())),
+        (1, DynamicImage::ImageLuma16(changed_low_bit)),
+        (1, DynamicImage::ImageRgb16(story.to_rgb16())),
+    ] {
+        let expected = [&cover, &story][index];
+        assert_eq!(replacement.to_rgb8(), expected.to_rgb8());
+        replacement.save(&pages[index].source)?;
+        let replaced = export_pdf(&pages, &out, &options)?;
+        // Isolate per-page proof from the separate whole-file hash check.
+        chapter["stages"]["export"]["package_sha256"] = json!(replaced.package_sha256);
+        fs::write(&doc_path, serde_json::to_vec(&chapter)?)?;
+        let checked = check_package(&out, &doc_path)?;
+        assert!(!checked.ok);
+        assert_eq!(checked.findings.len(), 1);
+        assert_eq!(checked.findings[0].code, "archive-page-appearance");
+        assert_eq!(checked.findings[0].location, format!("p{:04}", index + 1));
+        expected.save(&pages[index].source)?;
+    }
+
+    let mut legacy = chapter;
+    for row in legacy["stages"]["export"]["manifest"]
+        .as_array_mut()
+        .ok_or("missing manifest")?
+    {
+        row.as_object_mut()
+            .ok_or("missing page evidence")?
+            .remove("native_pixels");
+    }
+    fs::write(&doc_path, serde_json::to_vec(&legacy)?)?;
+    assert!(check_package(&out, &doc_path)?.ok);
+
+    legacy["stages"]["export"]["cleanup_edition"] = json!("balloons");
+    fs::write(&doc_path, serde_json::to_vec(&legacy)?)?;
+    let checked = check_package(&out, &doc_path)?;
+    assert!(!checked.ok);
+    assert_eq!(checked.findings.len(), 1);
+    assert_eq!(checked.findings[0].code, "archive-evidence");
+    Ok(())
+}
+
+#[test]
 fn review_docx_marks_persian_direction_and_font() -> Result<(), Box<dyn std::error::Error>> {
     let temp = tempfile::tempdir()?;
     let out = temp.path().join("review.docx");

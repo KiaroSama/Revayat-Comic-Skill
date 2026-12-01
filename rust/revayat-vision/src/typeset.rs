@@ -6,7 +6,7 @@ use crate::{
         partition_shared_interiors,
     },
     typefont::Shaper,
-    typestyle::{self, TextStyle},
+    typestyle::{self, FontProof, TextStyle},
 };
 use image::{GrayImage, Luma, RgbImage};
 use serde::{Deserialize, Serialize};
@@ -55,6 +55,8 @@ pub struct TypesetRegion {
     pub line_height: f32,
     pub ink_box: Rect,
     pub lines: Vec<PlacedLine>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font: Option<FontProof>,
     #[serde(default, skip_serializing_if = "is_zero_f32")]
     pub angle_deg: f32,
     #[serde(default, skip_serializing_if = "is_zero_u32")]
@@ -273,6 +275,7 @@ pub fn typeset_page_with_occupied(
             line_height,
             ink_box,
             lines,
+            font: region.style.font_proof()?,
             angle_deg: typestyle::effective_angle_deg(&region.style),
             outline_px: typestyle::effective_outline_radius(&region.style, font_size),
         });
@@ -647,4 +650,79 @@ mod tests {
         assert!(rendered.regions[2].lines.len() > 1);
         Ok(())
     }
+}
+#[test]
+fn bundled_families_fit_and_verify_persian_lettering_with_the_selected_face() -> Result<()> {
+    let paper = RgbImage::from_pixel(680, 164, image::Rgb([255; 3]));
+    let text = "می‌روم خانهٔ تو، «ژاپن» ۱۲۳؟ Hi 42!…";
+    let mut region = TextRegion::new("caption", Rect([12, 8, 656, 148]), text);
+    region.rtl_target = true;
+    region.min_size = 30;
+    region.max_size = 30;
+    let mut shaper = Shaper::new()?;
+    let mut masks = Vec::new();
+    for (style, medium, weight, italic) in [
+        ("", false, None, false),
+        ("font-estedad", false, Some(400), false),
+        ("font-estedad", true, Some(500), false),
+        ("font-estedad, bold", false, Some(700), false),
+        ("font-estedad, italic", false, Some(400), true),
+        ("font-estedad, bold-italic", false, Some(700), true),
+    ] {
+        region.style = typestyle::style_flags(style)?;
+        region.style.medium = medium;
+        let rendered = typeset_page(&paper, std::slice::from_ref(&region))?;
+        let placement = &rendered.regions[0];
+        assert_eq!(placement.logical_text, text);
+        assert_eq!(placement.font.as_ref().map(|font| font.weight), weight);
+        if let Some(font) = &placement.font {
+            assert_eq!(font.family, typestyle::FontFamily::Estedad);
+            assert_eq!(font.sha256.len(), 64);
+            assert_eq!(font.synthetic_italic, italic);
+        }
+        assert_eq!(
+            placement.ink_box.intersection(region.bounds),
+            Some(placement.ink_box)
+        );
+        assert_eq!(
+            crate::qa::missing_clusters_in_direction(
+                &mut shaper,
+                text,
+                &placement.lines,
+                placement.font_size,
+                &region.style,
+                &paper,
+                &rendered.image,
+                true,
+            )?,
+            0,
+            "{style}"
+        );
+        assert_eq!(
+            crate::qa::compare_outside_mask(&paper, &rendered.image, &rendered.mask)?.changed,
+            0
+        );
+        assert!(!masks.contains(&rendered.mask), "{style}");
+        masks.push(rendered.mask);
+    }
+
+    let repeat = typeset_page(&paper, std::slice::from_ref(&region))?;
+    assert_eq!(masks.last(), Some(&repeat.mask));
+    region.style.angle_deg = Some(5.);
+    let rotated = typeset_page(&paper, std::slice::from_ref(&region))?;
+    crate::qa::verify_rotated_ink(
+        &mut shaper,
+        text,
+        &rotated.regions[0],
+        &region.style,
+        &paper,
+        &rotated.image,
+        true,
+    )?;
+    region.bounds = Rect([12, 8, 28, 20]);
+    assert!(matches!(
+        typeset_page(&paper, &[region]),
+        Err(VisionError::Overflow { id }) if id == "caption"
+    ));
+    Ok(())
 }

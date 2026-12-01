@@ -2,20 +2,37 @@ use crate::{Rect, Result, VisionError, luminance};
 use cosmic_text::Weight;
 use image::{GrayImage, Luma, Rgb, RgbImage};
 use serde::{Deserialize, Serialize};
+use textcore_rs::lettering::{self, ESTEDAD_STYLE};
 
-pub const STYLE_TOKENS: [&str; 7] = [
-    "bold",
-    "italic",
-    "bold-italic",
-    "outline",
-    "shadow",
-    "shout",
-    "no-outline",
-];
+pub use textcore_rs::lettering::STYLE_TOKENS;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FontFamily {
+    #[default]
+    Vazir,
+    Estedad,
+}
+
+impl FontFamily {
+    fn is_vazir(&self) -> bool {
+        *self == Self::Vazir
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FontProof {
+    pub family: FontFamily,
+    pub weight: u16,
+    pub synthetic_italic: bool,
+    pub sha256: String,
+}
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TextStyle {
+    #[serde(skip_serializing_if = "FontFamily::is_vazir")]
+    pub family: FontFamily,
     pub bold: bool,
     pub medium: bool,
     pub italic: bool,
@@ -39,43 +56,37 @@ impl TextStyle {
             Weight::NORMAL
         }
     }
+
+    pub fn font_proof(&self) -> Result<Option<FontProof>> {
+        if self.family == FontFamily::Vazir {
+            return Ok(None);
+        }
+        let weight = self.weight().0;
+        let (_, sha256) = lettering::estedad_face(weight)
+            .ok_or_else(|| VisionError::invalid("the requested Estedad weight is unavailable"))?;
+        Ok(Some(FontProof {
+            family: self.family,
+            weight,
+            synthetic_italic: self.italic,
+            sha256: sha256.into(),
+        }))
+    }
 }
 
 pub fn normalize_style(value: &str) -> Result<String> {
-    let mut found = [false; STYLE_TOKENS.len()];
-    let mut unknown = std::collections::BTreeSet::new();
-    let value = value.to_ascii_lowercase();
-    for token in value
-        .split(|c: char| c == ',' || c.is_whitespace())
-        .filter(|x| !x.is_empty())
-    {
-        if let Some(i) = STYLE_TOKENS.iter().position(|t| *t == token) {
-            found[i] = true;
-        } else {
-            unknown.insert(token);
-        }
-    }
-    if !unknown.is_empty() {
-        return Err(VisionError::invalid(format!(
-            "Unknown lettering style: {}",
-            unknown.into_iter().collect::<Vec<_>>().join(", ")
-        )));
-    }
-    if found[2] || (found[0] && found[1]) {
-        found[..3].copy_from_slice(&[false, false, true]);
-    }
-    Ok(STYLE_TOKENS
-        .iter()
-        .zip(found)
-        .filter_map(|(t, yes)| yes.then_some(*t))
-        .collect::<Vec<_>>()
-        .join(", "))
+    lettering::normalize_style(value)
+        .map_err(|unknown| VisionError::invalid(format!("Unknown lettering style: {unknown}")))
 }
 
 pub fn style_flags(value: &str) -> Result<TextStyle> {
     let normalized = normalize_style(value)?;
     let has = |t| normalized.split(',').any(|s| s.trim() == t);
     Ok(TextStyle {
+        family: if has(ESTEDAD_STYLE) {
+            FontFamily::Estedad
+        } else {
+            FontFamily::Vazir
+        },
         bold: has("bold") || has("bold-italic"),
         italic: has("italic") || has("bold-italic"),
         outline: has("outline"),

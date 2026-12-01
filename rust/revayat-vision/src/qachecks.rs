@@ -6,7 +6,7 @@ use crate::{
     },
     same_geometry,
 };
-use image::{RgbImage, imageops};
+use image::{GrayImage, RgbImage, imageops};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -94,12 +94,50 @@ pub fn full_balloon_surviving_ink(
 ) -> Result<u64> {
     same_geometry(original.dimensions(), cleaned.dimensions())?;
     let safe = balloon_cleanup_interior(original, b)?;
+    let cleaned = balloon_gray(cleaned, safe.bounds, b.dark);
+    let paper = balloon_paper_luma(&cleaned, &safe.pixels)?;
+    balloon_surviving_ink(&cleaned, &safe.pixels, paper)
+}
+
+/// Verify that the reviewed balloon text had ink and that none remains.
+pub fn balloon_text_cleared(original: &RgbImage, cleaned: &RgbImage, b: Balloon) -> Result<bool> {
+    same_geometry(original.dimensions(), cleaned.dimensions())?;
+    let mut safe = balloon_cleanup_interior(original, b)?;
     let r = safe.bounds;
-    let crop = imageops::crop_imm(cleaned, r.x(), r.y(), r.width(), r.height()).to_image();
-    let gray = gray(&crop, b.dark);
+    let source = balloon_gray(original, r, b.dark);
+    let paper = balloon_paper_luma(&source, &safe.pixels)?;
+    for (x, y, p) in safe.pixels.enumerate_pixels_mut() {
+        if !b.text_bounds.contains(r.x() + x, r.y() + y) {
+            p[0] = 0;
+        }
+    }
+    if safe.pixels.iter().all(|&p| p == 0) {
+        return Err(VisionError::invalid(
+            "no safe balloon text paper available for residual ink QA",
+        ));
+    }
+    if balloon_surviving_ink(&source, &safe.pixels, paper)? == 0 {
+        return Ok(false);
+    }
+    let cleaned = balloon_gray(cleaned, r, b.dark);
+    Ok(balloon_surviving_ink(&cleaned, &safe.pixels, paper)? == 0)
+}
+
+fn balloon_gray(page: &RgbImage, bounds: Rect, dark: bool) -> GrayImage {
+    let crop = imageops::crop_imm(
+        page,
+        bounds.x(),
+        bounds.y(),
+        bounds.width(),
+        bounds.height(),
+    );
+    gray(&crop.to_image(), dark)
+}
+
+fn balloon_paper_luma(gray: &GrayImage, safe: &GrayImage) -> Result<u64> {
     let paper = gray
         .pixels()
-        .zip(safe.pixels.pixels())
+        .zip(safe.pixels())
         .filter_map(|(p, m)| (m[0] != 0 && p[0] > 185).then_some(u64::from(p[0])));
     let (sum, count) = paper.fold((0, 0), |(s, n), v| (s + v, n + 1));
     if count == 0 {
@@ -107,17 +145,31 @@ pub fn full_balloon_surviving_ink(
             "no safe balloon paper available for residual ink QA",
         ));
     }
+    Ok(sum / count)
+}
+
+fn balloon_surviving_ink(gray: &GrayImage, measured: &GrayImage, paper: u64) -> Result<u64> {
     let counts = qacore_rs::port::detect_residual_ink(
         Some(gray.as_raw()),
-        Some(safe.pixels.as_raw()),
-        i128::from(r.width()),
-        i128::from(r.height()),
-        i128::from(sum / count),
+        Some(measured.as_raw()),
+        i128::from(gray.width()),
+        i128::from(gray.height()),
+        i128::from(paper),
         38,
         1,
     )
     .map_err(VisionError::kernel)?;
     Ok(counts.first().copied().unwrap_or_default() as u64)
+}
+
+/// Detect surviving source strokes using the same artwork guard as the erase mask.
+pub fn free_lettering_cleared(
+    original: &RgbImage,
+    cleaned: &RgbImage,
+    text: Rect,
+    dark: bool,
+) -> Result<bool> {
+    crate::masks::free_lettering_cleared(original, cleaned, text, dark)
 }
 
 pub fn text_crosses_outline(
@@ -157,4 +209,37 @@ pub fn text_crosses_outline(
 
 pub fn pixel_changed(before: &image::Rgb<u8>, after: &image::Rgb<u8>) -> bool {
     before.0.iter().zip(after.0).any(|(a, b)| a.abs_diff(b) > 8)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use image::Rgb;
+
+    #[test]
+    fn balloon_text_check_requires_measurable_interior() -> Result<()> {
+        let paper = RgbImage::from_fn(32, 32, |x, y| {
+            Rgb([if (4..28).contains(&x) && (4..28).contains(&y) {
+                245
+            } else {
+                20
+            }; 3])
+        });
+        let balloon = Balloon {
+            bounds: Rect([0, 0, 32, 32]),
+            text_bounds: Rect([4, 11, 1, 6]),
+            dark: false,
+        };
+        assert_eq!(full_balloon_surviving_ink(&paper, &paper, balloon)?, 0);
+        let check = balloon_text_cleared(&paper, &paper, balloon);
+        assert!(
+            matches!(check, Err(VisionError::Invalid(detail)) if detail.contains("text paper"))
+        );
+        let measurable = Balloon {
+            text_bounds: Rect([8, 8, 16, 16]),
+            ..balloon
+        };
+        assert!(!balloon_text_cleared(&paper, &paper, measurable)?);
+        Ok(())
+    }
 }

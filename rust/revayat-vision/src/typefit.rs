@@ -100,11 +100,7 @@ fn wrap_pieces(
     let unit = |v: f32| ((v * 64.0).ceil() as u64).into();
     let advances = pieces
         .iter()
-        .map(|(w, _)| {
-            shaper
-                .width_in_direction(w, size, style.weight(), rtl)
-                .map(unit)
-        })
+        .map(|(w, _)| shaper.width_in_direction(w, size, style, rtl).map(unit))
         .collect::<Result<Vec<BigInt>>>()?;
     if advances
         .iter()
@@ -112,7 +108,7 @@ fn wrap_pieces(
     {
         return Ok(None);
     }
-    let space = unit(shaper.width_in_direction(" ", size, style.weight(), rtl)?);
+    let space = unit(shaper.width_in_direction(" ", size, style, rtl)?);
     let bands = vec![BigInt::from(u64::from(width) * 64); rows.min(pieces.len())];
     let wrapped = textcore_rs::port::balanced_wrap_lines(advances, space, bands)
         .map_err(VisionError::kernel)?;
@@ -318,8 +314,7 @@ pub(crate) fn fit_region(
                 }
                 balanced.extend(std::iter::repeat_n(bidi::PDI, isolates.len()));
                 let text = bidi::ensure_rli_pdi(&balanced)?;
-                let shaped =
-                    shaper.draw_in_direction(&text, size as f32, style.weight(), base_rtl)?;
+                let shaped = shaper.draw_in_direction(&text, size as f32, style, base_rtl)?;
                 if shaped.pixels.width() == 0 {
                     continue;
                 }

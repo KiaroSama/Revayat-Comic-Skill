@@ -1,0 +1,190 @@
+use super::*;
+use image::{Rgb, RgbImage};
+
+const DOC: &str = "work/comic.json";
+
+#[test]
+fn identical_cleanup_pages_keep_distinct_editions_after_moving() {
+    let fixture = Fixture::staged();
+    RgbImage::from_pixel(32, 24, Rgb([92, 130, 170]))
+        .save(fixture.cwd.join("source.png"))
+        .unwrap();
+    success(&fixture.run(&["import", "source.png", "--out", "work"], b""));
+    success(&fixture.run(&["mask", "--doc", DOC], b""));
+    success(&fixture.run(&["clean", "--doc", DOC, "--capture-editions"], b""));
+
+    let mut reports = Vec::new();
+    for (edition, out, moved) in [
+        ("balloons", "balloons.pdf", "moved-balloons.pdf"),
+        ("all-lettering", "all.pdf", "moved-all.pdf"),
+    ] {
+        let export = fixture.run(
+            &[
+                "export",
+                "--doc",
+                DOC,
+                "--out",
+                out,
+                "--cleanup-edition",
+                edition,
+            ],
+            b"",
+        );
+        success(&export);
+        reports.push(json_stdout(&export));
+        fs::rename(fixture.cwd.join(out), fixture.cwd.join(moved)).unwrap();
+    }
+    assert_eq!(reports[0]["manifest"], reports[1]["manifest"]);
+    assert_ne!(reports[0]["package_sha256"], reports[1]["package_sha256"]);
+    for moved in ["moved-balloons.pdf", "moved-all.pdf"] {
+        success(&fixture.run(&["qa", "package", "--doc", DOC, "--package", moved], b""));
+    }
+}
+
+#[test]
+fn exports_both_cleanup_editions_with_independent_evidence() {
+    let fixture = Fixture::staged();
+    fs::create_dir(fixture.cwd.join("source")).unwrap();
+    let source = RgbImage::from_fn(96, 80, |x, y| {
+        let on_art = (30..66).contains(&x) && (28..52).contains(&y);
+        Rgb([if on_art {
+            15
+        } else if (x + 2 * y) % 5 < 2 {
+            187
+        } else {
+            246
+        }; 3])
+    });
+    source.save(fixture.cwd.join("source/0.png")).unwrap();
+    let unchanged = RgbImage::from_pixel(41, 52, Rgb([92, 130, 170]));
+    unchanged.save(fixture.cwd.join("source/1.png")).unwrap();
+    success(&fixture.run(
+        &[
+            "import",
+            "source",
+            "--out",
+            "work",
+            "--source-language",
+            "en",
+        ],
+        b"",
+    ));
+    let document = fixture.cwd.join(DOC);
+    let read = || -> Value { serde_json::from_slice(&fs::read(&document).unwrap()).unwrap() };
+    let mut doc = read();
+    doc["meta"]["sfx_policy"] = json!("translate");
+    doc["pages"][0]["regions"] = json!([{
+        "id": "art-title", "kind": "sfx", "bbox": [0, 0, 96, 80],
+        "source_text": "TITLE", "target_text": "عنوان", "locked": true,
+    }]);
+    fs::write(&document, serde_json::to_vec(&doc).unwrap()).unwrap();
+    let immutable = fixture
+        .cwd
+        .join("work")
+        .join(doc["pages"][0]["image"].as_str().unwrap());
+    let original_bytes = fs::read(&immutable).unwrap();
+    success(&fixture.run(&["mask", "--doc", DOC, "--free-lettering", "glyph"], b""));
+    let fresh_mask = read();
+    let mut stale_mask = fresh_mask.clone();
+    stale_mask["pages"][0]["regions"][0]["bbox"] = json!([4, 4, 48, 48]);
+    fs::write(&document, serde_json::to_vec(&stale_mask).unwrap()).unwrap();
+    assert!(
+        !fixture
+            .run(&["clean", "--doc", DOC, "--capture-editions"], b"")
+            .status
+            .success()
+    );
+    fs::write(&document, serde_json::to_vec(&fresh_mask).unwrap()).unwrap();
+
+    let export = |edition, out| {
+        fixture.run(
+            &[
+                "export",
+                "--doc",
+                DOC,
+                "--out",
+                out,
+                "--cleanup-edition",
+                edition,
+            ],
+            b"",
+        )
+    };
+    success(&fixture.run(
+        &[
+            "clean",
+            "--doc",
+            DOC,
+            "--capture-editions",
+            "--bubbles-only",
+        ],
+        b"",
+    ));
+    assert!(!export("all-lettering", "all.pdf").status.success());
+    assert!(!fixture.cwd.join("all.pdf").exists());
+    success(&export("balloons", "balloons.pdf"));
+    let first = fixture.cwd.join("balloons.pdf");
+    let first_bytes = fs::read(&first).unwrap();
+
+    success(&fixture.run(&["clean", "--doc", DOC, "--capture-editions"], b""));
+    success(&export("all-lettering", "all.pdf"));
+    let complete = read();
+    let editions = &complete["pages"][0]["cleanup_editions"];
+    let snapshot = |key: &str| {
+        image::open(
+            fixture
+                .cwd
+                .join("work")
+                .join(editions[key]["image"].as_str().unwrap()),
+        )
+        .unwrap()
+        .into_rgb8()
+    };
+    assert_eq!(snapshot("balloons"), source);
+    let all = snapshot("all-lettering");
+    assert_eq!(all.dimensions(), source.dimensions());
+    assert_ne!(all.get_pixel(45, 37), source.get_pixel(45, 37));
+    assert_eq!(all.get_pixel(0, 0), source.get_pixel(0, 0));
+    for key in ["balloons", "all-lettering"] {
+        let untouched = &complete["pages"][1]["cleanup_editions"][key]["image"];
+        let untouched = image::open(fixture.cwd.join("work").join(untouched.as_str().unwrap()))
+            .unwrap()
+            .into_rgb8();
+        assert_eq!(untouched, unchanged);
+    }
+    assert_eq!(fs::read(&first).unwrap(), first_bytes);
+    for filename in ["balloons.pdf", "all.pdf"] {
+        success(&fixture.run(&["qa", "package", "--doc", DOC, "--package", filename], b""));
+    }
+    fs::copy(&first, fixture.cwd.join("copied.pdf")).unwrap();
+    success(&fixture.run(
+        &["qa", "package", "--doc", DOC, "--package", "copied.pdf"],
+        b"",
+    ));
+    assert_eq!(fs::read(immutable).unwrap(), original_bytes);
+
+    let mask = fixture
+        .cwd
+        .join("work")
+        .join(complete["pages"][0]["mask"].as_str().unwrap());
+    let good_mask = fs::read(&mask).unwrap();
+    fs::write(&mask, b"tampered").unwrap();
+    assert!(!export("balloons", "balloons.pdf").status.success());
+    fs::write(mask, good_mask).unwrap();
+
+    let mut swapped = complete.clone();
+    swapped["pages"][0]["cleanup_editions"]["balloons"] = editions["all-lettering"].clone();
+    fs::write(&document, serde_json::to_vec(&swapped).unwrap()).unwrap();
+    assert!(!export("balloons", "balloons.pdf").status.success());
+
+    let mut stale = complete.clone();
+    stale["pages"][0]["pdf_points"] = json!([150, 234]);
+    fs::write(&document, serde_json::to_vec(&stale).unwrap()).unwrap();
+    assert!(!export("balloons", "balloons.pdf").status.success());
+
+    let mut stale = complete;
+    stale["pages"][0]["regions"][0]["source_text"] = json!("CHANGED SOURCE");
+    fs::write(&document, serde_json::to_vec(&stale).unwrap()).unwrap();
+    assert!(!export("balloons", "balloons.pdf").status.success());
+    assert_eq!(fs::read(first).unwrap(), first_bytes);
+}

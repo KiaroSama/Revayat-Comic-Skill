@@ -409,6 +409,11 @@ pub fn verify_rotated_ink(
     use crate::{mask_bounds, typefit, typestyle};
 
     same_geometry(clean.dimensions(), rendered.dimensions())?;
+    if region.font != style.font_proof()? {
+        return Err(VisionError::invalid(
+            "rotated lettering font proof does not match the selected face",
+        ));
+    }
     let b = region.ink_box.checked(clean.dimensions())?;
     let angle = region.angle_deg;
     if !angle.is_finite() || !(typestyle::MIN_ROTATION_DEG..=45.0).contains(&angle.abs()) {
@@ -424,7 +429,7 @@ pub fn verify_rotated_ink(
     let mut clusters = Vec::new();
     for line in &region.lines {
         line.bbox.checked(clean.dimensions())?;
-        let shaped = shaper.draw_in_direction(&line.text, region.font_size, style.weight(), rtl)?;
+        let shaped = shaper.draw_in_direction(&line.text, region.font_size, style, rtl)?;
         let ink = if style.italic {
             typestyle::italicize(&shaped.pixels)
         } else {
@@ -604,7 +609,7 @@ pub fn missing_clusters_in_direction(
     let mut missing = 0;
     for line in lines {
         line.bbox.checked(clean.dimensions())?;
-        let shaped = shaper.draw_in_direction(&line.text, size, style.weight(), rtl)?;
+        let shaped = shaper.draw_in_direction(&line.text, size, style, rtl)?;
         let expected_width = shaped.pixels.width()
             + if style.italic {
                 (shaped.pixels.height() as f32 * 0.16).ceil() as u32

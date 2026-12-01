@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod archive;
+pub mod cleanup_editions;
 pub mod export;
 mod fsutil;
 pub mod geometry;

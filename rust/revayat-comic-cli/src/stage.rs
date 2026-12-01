@@ -154,6 +154,9 @@ enum Stage {
         /// Clean only balloon regions, including approved external repairs when needed.
         #[arg(long)]
         bubbles_only: bool,
+        /// Preserve separate cleanup snapshots for lossless PDF exports.
+        #[arg(long)]
+        capture_editions: bool,
         /// Approved page repairs for solid balloon masks and editable on-art regions.
         #[arg(long, alias = "external")]
         external_dir: Option<PathBuf>,
@@ -211,6 +214,9 @@ enum Stage {
         review_docx: Option<PathBuf>,
         #[arg(long)]
         draft: bool,
+        /// Export a captured cleanup edition to PDF instead of the rendered comic.
+        #[arg(long, value_parser = ["balloons", "all-lettering"], conflicts_with_all = ["draft", "review_docx"])]
+        cleanup_edition: Option<String>,
     },
     /// Export a bilingual review document.
     ReviewDocx {
@@ -503,7 +509,13 @@ fn stage_output(stage: Stage, output: &mut dyn Write) -> Result<i32, StageError>
             doc,
             bubbles_only,
             external_dir,
-        } => processing::clean(&doc.doc, bubbles_only, external_dir.as_deref())?,
+            capture_editions,
+        } => processing::clean(
+            &doc.doc,
+            bubbles_only,
+            external_dir.as_deref(),
+            capture_editions,
+        )?,
         Stage::Typeset { doc, external_dir } => {
             processing::typeset(&doc.doc, external_dir.as_deref())?
         }
@@ -553,9 +565,18 @@ fn stage_output(stage: Stage, output: &mut dyn Write) -> Result<i32, StageError>
             out,
             review_docx,
             draft,
+            cleanup_edition,
         } => {
+            use revayat_io::cleanup_editions::CleanupEdition;
+            let cleanup_edition = match cleanup_edition.as_deref() {
+                Some("balloons") => Some(CleanupEdition::Balloons),
+                Some("all-lettering") => Some(CleanupEdition::AllLettering),
+                Some(_) => return Err(usage("Unknown cleanup edition")),
+                None => None,
+            };
             let options = ExportOptions {
                 draft,
+                cleanup_edition,
                 ..ExportOptions::default()
             };
             let comic = export::export_document_with_preflight(&doc.doc, &out, None, &options, |path| {

@@ -1,9 +1,16 @@
-use crate::{Rect, Result, VisionError};
+use crate::{
+    Rect, Result, VisionError,
+    typestyle::{FontFamily, TextStyle},
+};
 use cosmic_text::{
     Align, Attrs, Buffer, Color, Family, FontSystem, Metrics, Shaping, SwashCache, Weight, Wrap,
 };
 use image::{GrayImage, Luma};
-use std::borrow::Cow;
+use std::{
+    borrow::Cow,
+    collections::{BTreeMap, btree_map::Entry},
+};
+use textcore_rs::lettering::{ESTEDAD_FAMILY, estedad_face};
 
 fn shaping_text(text: &str, rtl: bool) -> Cow<'_, str> {
     // cosmic-text 0.19 Wrap::None can drop an initial run at the opposite bidi level.
@@ -21,8 +28,15 @@ pub const VAZIR_MEDIUM: &[u8] =
 pub const VAZIR_BOLD: &[u8] =
     include_bytes!("../../../skills/revayat-comic/assets/fonts/Vazir-Bold.ttf");
 pub const VAZIR_LICENSE: &str = include_str!("../../../skills/revayat-comic/assets/fonts/OFL.txt");
+pub const ESTEDAD_LICENSE: &str =
+    include_str!("../../../skills/revayat-comic/assets/fonts/Estedad-OFL.txt");
 
 pub struct Shaper {
+    vazir: FaceShaper,
+    estedad: BTreeMap<u16, FaceShaper>,
+}
+
+struct FaceShaper {
     fonts: FontSystem,
     cache: SwashCache,
     family: String,
@@ -41,16 +55,76 @@ pub struct ShapedLine {
 
 impl Shaper {
     pub fn new() -> Result<Self> {
+        Ok(Self {
+            vazir: FaceShaper::new("Vazir", [VAZIR_REGULAR, VAZIR_MEDIUM, VAZIR_BOLD])?,
+            estedad: BTreeMap::new(),
+        })
+    }
+
+    fn for_style(&mut self, style: &TextStyle) -> Result<&mut FaceShaper> {
+        if style.family == FontFamily::Vazir {
+            return Ok(&mut self.vazir);
+        }
+        let weight = style.weight().0;
+        match self.estedad.entry(weight) {
+            Entry::Occupied(entry) => Ok(entry.into_mut()),
+            Entry::Vacant(entry) => {
+                let (data, _) = estedad_face(weight).ok_or_else(|| {
+                    VisionError::invalid("the requested Estedad weight is unavailable")
+                })?;
+                // This database contains exactly one face, so shaping cannot select another weight.
+                Ok(entry.insert(FaceShaper::new(ESTEDAD_FAMILY, [data])?))
+            }
+        }
+    }
+
+    pub fn width(&mut self, text: &str, size: f32, weight: Weight) -> Result<f32> {
+        self.vazir
+            .width(text, size, weight, crate::bidi::is_rtl_text(text))
+    }
+
+    pub(crate) fn width_in_direction(
+        &mut self,
+        text: &str,
+        size: f32,
+        style: &TextStyle,
+        rtl: bool,
+    ) -> Result<f32> {
+        self.for_style(style)?
+            .width(text, size, style.weight(), rtl)
+    }
+
+    pub fn draw(&mut self, text: &str, size: f32, weight: Weight) -> Result<ShapedLine> {
+        self.vazir
+            .draw(text, size, weight, crate::bidi::is_rtl_text(text))
+    }
+
+    pub(crate) fn draw_in_direction(
+        &mut self,
+        text: &str,
+        size: f32,
+        style: &TextStyle,
+        rtl: bool,
+    ) -> Result<ShapedLine> {
+        self.for_style(style)?.draw(text, size, style.weight(), rtl)
+    }
+}
+
+impl FaceShaper {
+    fn new(name: &str, faces: impl IntoIterator<Item = &'static [u8]>) -> Result<Self> {
         let mut db = cosmic_text::fontdb::Database::new();
-        for data in [VAZIR_REGULAR, VAZIR_MEDIUM, VAZIR_BOLD] {
+        for data in faces {
             db.load_font_data(data.to_vec());
         }
+        let name_lower = name.to_ascii_lowercase();
         let family = db
             .faces()
             .flat_map(|f| &f.families)
-            .find(|(n, _)| n.to_lowercase().starts_with("vazir"))
+            .find(|(n, _)| n.to_lowercase().starts_with(&name_lower))
             .map(|(n, _)| n.clone())
-            .ok_or_else(|| VisionError::invalid("bundled Vazir font could not be loaded"))?;
+            .ok_or_else(|| {
+                VisionError::invalid(format!("bundled {name} font could not be loaded"))
+            })?;
         db.set_sans_serif_family(family.clone());
         Ok(Self {
             fonts: FontSystem::new_with_locale_and_db("fa-IR".into(), db),
@@ -87,17 +161,7 @@ impl Shaper {
         Ok(buffer)
     }
 
-    pub fn width(&mut self, text: &str, size: f32, weight: Weight) -> Result<f32> {
-        self.width_in_direction(text, size, weight, crate::bidi::is_rtl_text(text))
-    }
-
-    pub(crate) fn width_in_direction(
-        &mut self,
-        text: &str,
-        size: f32,
-        weight: Weight,
-        rtl: bool,
-    ) -> Result<f32> {
+    fn width(&mut self, text: &str, size: f32, weight: Weight, rtl: bool) -> Result<f32> {
         let text = shaping_text(text, rtl);
         Ok(self
             .buffer(&text, size, weight)?
@@ -106,17 +170,7 @@ impl Shaper {
             .map_or(0.0, |run| run.line_w))
     }
 
-    pub fn draw(&mut self, text: &str, size: f32, weight: Weight) -> Result<ShapedLine> {
-        self.draw_in_direction(text, size, weight, crate::bidi::is_rtl_text(text))
-    }
-
-    pub(crate) fn draw_in_direction(
-        &mut self,
-        text: &str,
-        size: f32,
-        weight: Weight,
-        rtl: bool,
-    ) -> Result<ShapedLine> {
+    fn draw(&mut self, text: &str, size: f32, weight: Weight, rtl: bool) -> Result<ShapedLine> {
         let shaping = shaping_text(text, rtl);
         let prefix = shaping.len() - text.len();
         let buffer = self.buffer(&shaping, size, weight)?;
@@ -217,6 +271,14 @@ impl Shaper {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn selected_family_reports_uncovered_text() -> Result<()> {
+        let mut shaper = Shaper::new()?;
+        let style = crate::typestyle::style_flags("font-estedad")?;
+        assert!(shaper.draw_in_direction("漢", 30., &style, false).is_err());
+        Ok(())
+    }
 
     #[test]
     fn persian_leading_runs_and_punctuation_reach_the_raster() -> Result<()> {

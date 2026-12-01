@@ -109,7 +109,12 @@ katakana such as `ｺﾞｺﾞｺﾞ`, must keep their original pixels: use `kee
 an empty `fa:` field. The worksheet merge rejects a target or erase action even
 under `sfx_policy=keep` and when replaying a previously merged worksheet. Han-only
 regions still require individual review; mixed-language regions are not silently
-classified as Japanese. Preserve the source transcription without Unicode
+classified as Japanese. Punctuation or standalone voicing marks in a kana Unicode
+block do not establish Japanese: labels such as `香港・北京` still require review
+and the appropriate explicit translation or keep/drop decision. Alphabetic kana,
+including Japanese iteration/prolonged-sound marks and letters with attached
+voicing marks, retain their protection.
+Preserve the source transcription without Unicode
 normalization merely to trigger this protection. Target language locales such as
 `fa-IR` retain their primary language's RTL direction.
 

@@ -213,12 +213,8 @@ pub fn qa(path: &Path, strict: bool) -> Result<Value> {
                 }
                 continue;
             }
-            if rendered.is_none()
-                || !matches!(
-                    region.typeset.get("status").and_then(Value::as_str),
-                    Some("fit" | "external")
-                )
-            {
+            let status = region.typeset.get("status").and_then(Value::as_str);
+            if rendered.is_none() || !matches!(status, Some("fit" | "external")) {
                 findings
                     .push(json!({"code":MISSING_TYPESET_PROOF,"page":page.id,"region":region.id}));
                 if strict {
@@ -227,26 +223,49 @@ pub fn qa(path: &Path, strict: bool) -> Result<Value> {
                     warnings += 1;
                 }
             }
+            let native_fit = status == Some("fit");
+            let mut style = region
+                .extra
+                .get("style")
+                .and_then(Value::as_str)
+                .map_or_else(
+                    || Ok(Default::default()),
+                    revayat_vision::typestyle::style_flags,
+                )
+                .map_err(failed)?;
+            if region.typeset.get("weight").and_then(Value::as_str) == Some("medium") {
+                style.medium = true;
+            }
+            let recorded_font = region.typeset.get("font");
+            let matching_font = if native_fit {
+                let expected_font = style.font_proof().map_err(failed)?.map(|font| json!(font));
+                recorded_font == expected_font.as_ref()
+            } else {
+                recorded_font.is_none()
+            };
+            if !matching_font {
+                errors += 1;
+                let detail = if status == Some("external") {
+                    "External lettering carries a native font receipt. Rerun typeset."
+                } else {
+                    "Lettering font proof is missing or out of date. Rerun typeset."
+                };
+                findings.push(json!({
+                    "code": MISSING_TYPESET_PROOF,
+                    "page": page.id,
+                    "region": region.id,
+                    "detail": detail,
+                }));
+            }
             if let Some(final_page) = &rendered
-                && region.typeset.get("status").and_then(Value::as_str) == Some("fit")
+                && native_fit
+                && matching_font
             {
                 let angle_deg = region
                     .typeset
                     .get("angle_deg")
                     .and_then(Value::as_f64)
                     .unwrap_or(0.0) as f32;
-                let mut style = region
-                    .extra
-                    .get("style")
-                    .and_then(Value::as_str)
-                    .map_or_else(
-                        || Ok(Default::default()),
-                        revayat_vision::typestyle::style_flags,
-                    )
-                    .map_err(failed)?;
-                if region.typeset.get("weight").and_then(Value::as_str) == Some("medium") {
-                    style.medium = true;
-                }
                 let missing = if angle_deg.abs() >= revayat_vision::typestyle::MIN_ROTATION_DEG {
                     let placement =
                         serde_json::from_value(json!(region.typeset)).map_err(failed)?;

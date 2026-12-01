@@ -2,6 +2,7 @@ use crate::{ComicDocument, IrError, PageRecord, RegionRecord, ir, regions, works
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
+use textcore_rs::lettering::{estedad_hashes, uses_estedad};
 
 pub const SCHEME: &str = "3";
 
@@ -168,6 +169,22 @@ pub fn facet_revision(page: &PageRecord, facet: &str) -> Result<String, IrError>
                 })
                 .collect();
             data.push_str(&sorted_json(&json!(overrides))?);
+            let selected: Vec<_> = page
+                .regions
+                .iter()
+                .filter(|region| {
+                    !region.target_text.trim().is_empty()
+                        && uses_estedad(str_field(&region.extra, "style"))
+                })
+                .map(|region| (&region.id, &region.typeset))
+                .collect();
+            if !selected.is_empty() {
+                let _ = write!(
+                    data,
+                    "|estedad={}|",
+                    sorted_json(&json!([estedad_hashes(), selected]))?
+                );
+            }
         }
         "source" => data.push_str(&stable(Some(&json!(
             page.regions

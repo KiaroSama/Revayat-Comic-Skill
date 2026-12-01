@@ -16,13 +16,18 @@ again the moment a Latin word or a number appears in it.
 `rust/revayat-vision/tests/pipeline.rs`; regression cases for embedded isolates
 and Persian join controls are in `tests/audit_regressions.rs` in that crate.
 
-## The font is Vazir
+## Bundled fonts
 
 The skill bundles the SIL OFL-1.1 **Vazir** family in `assets/fonts/`:
 `Vazir-Regular.ttf`, `Vazir-Medium.ttf`, and `Vazir-Bold.ttf`, together with the
 font license. The renderer loads those embedded faces into its own font
-database. It does not depend on a font installed on the host, and the current
-`typeset` command has no custom-font flag.
+database and defaults to Vazir. Select the bundled Persian **Estedad** family
+with `style: font-estedad` when a reviewed thought, caption, or display region
+needs a distinct face. Both families have regular, medium, and bold weights.
+Combine `font-estedad` with `italic`, `bold`, or `bold-italic` as appropriate.
+The renderer uses bundled fonts and the region's recorded family in visual
+QA. Keep dialogue readable and use a distinct face consistently for the same
+role across pages.
 
 ## Shaping and bidi
 
@@ -67,7 +72,7 @@ the page font-size cap; it does not expose font-size or shaping-backend flags.
 
 | Rust field | Default | Effect |
 | --- | --- | --- |
-| `max_size` | 72 | upper bound, also constrained by the page cap |
+| `max_size` | 72 | configured upper bound. Ordinary balloons use the page cap, with the local exceptions described below. |
 | `min_size` | 8 | lower bound; the fitter does not cross it |
 | `line_spacing` | 1.38 | line height relative to font size, clamped to at least 1.38 |
 | `align` | center | horizontal line placement |
@@ -112,13 +117,17 @@ tokens, case-insensitive):
 | `bold` | Selects the bundled bold weight |
 | `italic` | Oblique shear on the already shaped raster so Persian letters stay connected |
 | `bold-italic` | Combines bold weight and oblique shear |
+| `font-estedad` | Selects Estedad for this region; omission keeps Vazir |
 | `outline` | Contrasting outer halo around glyphs (for titles, signs, and SFX over art) |
 | `shadow` | Subtle 2px offset drop shadow behind glyphs |
-| `shout` | Bold emphasis within the same page font-size cap |
+| `shout` | Bold emphasis within the applicable font-size cap |
 
-`typeset` harmonizes font sizes across ordinary speech balloons on the same page
-so a single short word beside a multi-line balloon does not jump to twice the
-size. Even when `balloon` is unset, both `typefit` and `qa` detect bounded
+`typeset` applies a shared page cap to ordinary speech balloons. Roomy balloons
+with one or two words may use a local cap up to 52px, so a short phrase can remain
+larger than dense neighboring dialogue. Narrow, tall balloons also receive a
+bounded local allowance to avoid unnecessarily small compound words. Requested
+minimum/maximum sizes and the actual safe interior still constrain every fit.
+Even when `balloon` is unset, both `typefit` and `qa` detect bounded
 white balloon enclosures around `bbox` and keep every rendered glyph pixel
 strictly inside the eroded interior.
 

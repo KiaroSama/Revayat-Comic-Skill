@@ -6,15 +6,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
 
 const ACTIONS: [&str; 3] = ["drop", "keep", "erase"];
-const STYLES: [&str; 7] = [
-    "bold",
-    "italic",
-    "bold-italic",
-    "outline",
-    "shadow",
-    "shout",
-    "no-outline",
-];
 static HEADER: LazyLock<Regex> =
     LazyLock::new(|| crate::matcher(r"^@@\s+(\+?[A-Za-z0-9_#-]+)(?:\s+(.*))?$"));
 static FIELD: LazyLock<Regex> = LazyLock::new(|| {
@@ -107,27 +98,12 @@ pub fn field_lines(name: &str, value: &str) -> String {
     text
 }
 fn normalize_style(style: &str) -> Result<String, IrError> {
-    let mut values: BTreeSet<_> = style
-        .split(|c: char| c == ',' || c.is_whitespace())
-        .filter(|s| !s.is_empty())
-        .map(str::to_ascii_lowercase)
-        .collect();
-    if values.iter().any(|s| !STYLES.contains(&s.as_str())) {
-        return Err(IrError::refused(
+    textcore_rs::lettering::normalize_style(style).map_err(|unknown| {
+        IrError::refused(
             "invalid_fields",
-            "unknown lettering style",
-        ));
-    }
-    if values.contains("bold-italic") || values.contains("bold") && values.contains("italic") {
-        values.remove("bold");
-        values.remove("italic");
-        values.insert("bold-italic".into());
-    }
-    Ok(STYLES
-        .into_iter()
-        .filter(|s| values.contains(*s))
-        .collect::<Vec<_>>()
-        .join(", "))
+            format!("unknown lettering style: {unknown}"),
+        )
+    })
 }
 pub fn parse_worksheet(text: &str) -> Result<Reply, IrError> {
     let mut reply = Reply::default();
@@ -352,9 +328,20 @@ pub fn apply(
     if block.value("fa_full").is_none() {
         region.extra.remove("target_full");
     }
+    if let Some(style) = block.value("style") {
+        let style = normalize_style(style)?;
+        let current = region.extra.get("style").and_then(Value::as_str);
+        if style != current.unwrap_or_default() {
+            region.typeset.clear();
+        }
+        if style.is_empty() {
+            region.extra.remove("style");
+        } else {
+            region.extra.insert("style".into(), json!(style));
+        }
+    }
     for (key, field) in [
         ("target_full", "fa_full"),
-        ("style", "style"),
         ("polarity", "polarity"),
         ("proposed", "propose"),
     ] {
@@ -434,6 +421,45 @@ pub fn reply_digest(reply: &Reply) -> Result<String, IrError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn worksheet_font_selection_combines_with_existing_styles_and_replaces_render_proof()
+    -> Result<(), IrError> {
+        let mut region = ir::new_region(
+            "p0001_r001",
+            [30., 30., 20., 20.],
+            "speech",
+            "horizontal",
+            "reader",
+            1.,
+        )?;
+        let reply = |style| parse_worksheet(&format!("@@ p0001_r001\nfa: سلام\nstyle: {style}\n"));
+
+        let legacy = reply("italic, bold no-outline")?;
+        apply(&mut region, &legacy.blocks[0], 150, 150)?;
+        assert_eq!(region.extra["style"], "bold-italic, no-outline");
+        region.typeset.insert("status".into(), json!("fit"));
+
+        let selected = reply("FONT-ESTEDAD italic, bold no-outline")?;
+        apply(&mut region, &selected.blocks[0], 150, 150)?;
+        assert_eq!(
+            region.extra["style"],
+            "bold-italic, no-outline, font-estedad"
+        );
+        assert!(region.typeset.is_empty());
+        assert_eq!(region.target_text, "سلام");
+
+        let unknown = reply("font-unavailable")?;
+        assert!(apply(&mut region, &unknown.blocks[0], 150, 150).is_err());
+        assert_eq!(
+            region.extra["style"],
+            "bold-italic, no-outline, font-estedad"
+        );
+
+        apply(&mut region, &reply("")?.blocks[0], 150, 150)?;
+        assert!(!region.extra.contains_key("style"));
+        Ok(())
+    }
 
     #[test]
     fn worksheet_box_preserves_overlapping_balloon_but_invalidates_a_move_off_it()

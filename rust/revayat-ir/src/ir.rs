@@ -438,8 +438,11 @@ fn script(ch: char) -> Option<&'static str> {
     Some(match u32::from(ch) {
         0x0600..=0x06ff | 0x0750..=0x077f | 0xfb50..=0xfdff | 0xfe70..=0xfeff => "arabic",
         0x0041..=0x005a | 0x0061..=0x007a | 0x00c0..=0x024f => "latin",
-        0x3040..=0x309f => "hiragana",
-        0x30a0..=0x30ff | 0x31f0..=0x31ff | 0xff66..=0xff9f => "katakana",
+        // Halfwidth voicing marks are Alphabetic but do not provide a kana base.
+        0xff9e | 0xff9f => return None,
+        // Block membership alone includes punctuation such as the common middle dot.
+        0x3040..=0x309f if ch.is_alphabetic() => "hiragana",
+        0x30a0..=0x30ff | 0x31f0..=0x31ff | 0xff66..=0xff9f if ch.is_alphabetic() => "katakana",
         0x3005
         | 0x3007
         | 0x303b

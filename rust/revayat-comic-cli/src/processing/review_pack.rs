@@ -128,11 +128,16 @@ fn build_manifest(
             (None, page.sha256.clone())
         };
         let final_img = rendered.as_ref().unwrap_or(&source);
-        pages.push(json!({
+        let mut page_receipt = json!({
             "page_id": page.id, "source_sha256": page.sha256,
             "rendered_sha256": rendered_sha256, "rendered_path": rendered_path,
             "size": [page.width, page.height],
-        }));
+        });
+        if page.regions.iter().any(|r| r.typeset.contains_key("font")) {
+            page_receipt["lettering_revision"] =
+                json!(stages::facet_revision(page, "lettering").map_err(failed)?);
+        }
+        pages.push(page_receipt);
         let mut ink_boxes: Vec<(&str, Rect)> = Vec::new();
         let mut region_ids = BTreeSet::new();
         for r in &page.regions {
@@ -169,6 +174,9 @@ fn build_manifest(
             }
             if status == "unreliable" {
                 reasons.push("unreliable");
+            }
+            if r.typeset.contains_key("font") {
+                reasons.push("selected_font");
             }
             if let Some(fs) = r.typeset.get("font_size").and_then(Value::as_f64) {
                 if fs < 15.0 {
@@ -312,7 +320,7 @@ fn emit_crop(
     let sbs = side_by_side(source, rendered, rect, scale)?;
     let (crop_path, crop_sha256) =
         record_crop(&sbs, &format!("{}-{}", page.id, region.id), output)?;
-    items.push(json!({
+    let mut item = json!({
         "page_id": page.id,
         "region_id": region.id,
         "crop_path": crop_path,
@@ -322,7 +330,22 @@ fn emit_crop(
         "font_size": region.typeset.get("font_size").and_then(Value::as_f64),
         "source_text": region.source_text,
         "target_text": region.target_text,
-    }));
+    });
+    if let Some(font) = region.typeset.get("font") {
+        item["font"] = font.clone();
+        item["style"] = region.extra.get("style").cloned().unwrap_or(Value::Null);
+        item["ink_box"] = region
+            .typeset
+            .get("ink_box")
+            .cloned()
+            .unwrap_or(Value::Null);
+        item["line_height"] = region
+            .typeset
+            .get("line_height")
+            .cloned()
+            .unwrap_or(Value::Null);
+    }
+    items.push(item);
     Ok(())
 }
 

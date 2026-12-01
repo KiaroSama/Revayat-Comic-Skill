@@ -7,6 +7,8 @@ use image::{
 use serde::Serialize;
 
 mod native;
+pub(crate) use native::native_pixel_digest;
+pub(crate) use native::same_sample_depth_and_alpha;
 pub use native::{compose_original, count_changed_outside_mask, validate_preservation_image};
 
 use crate::{
