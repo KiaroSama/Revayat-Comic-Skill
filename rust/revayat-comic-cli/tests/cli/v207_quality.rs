@@ -660,6 +660,9 @@ fn supplied_worksheet_font_is_reused_and_verified_by_qa() {
         .replace("fa: جرقه\n", "fa: جرقه\nstyle: font:Display, outline\n");
     fs::write(draft.with_file_name("p0001.done.txt"), filled).unwrap();
     run(&fixture, &["worksheet", "merge", "--doc", DOC]);
+    let mut merged = document(&fixture);
+    merged["pages"][0]["regions"][0]["angle"] = json!(-0.5);
+    write_doc(&fixture, &merged);
     let missing = fixture.run(&["typeset", "--doc", DOC], b"");
     assert!(!missing.status.success(), "{missing:?}");
 
@@ -676,6 +679,10 @@ fn supplied_worksheet_font_is_reused_and_verified_by_qa() {
     let rendered = document(&fixture);
     let proof = &rendered["pages"][0]["regions"][0]["typeset"]["font"];
     let sha256 = revayat_ir::ir::sha256_bytes(font_data);
+    assert_eq!(
+        rendered["pages"][0]["regions"][0]["typeset"]["angle_deg"],
+        -0.5
+    );
     assert_eq!(proof["alias"], "display");
     assert_eq!(proof["family"], "supplied");
     assert_eq!(proof["weight"], 700);
@@ -707,4 +714,25 @@ fn supplied_worksheet_font_is_reused_and_verified_by_qa() {
     let changed = fixture.run(&["qa", "check", "--strict", "--doc", DOC], b"");
     assert!(!changed.status.success(), "{changed:?}");
     assert!(String::from_utf8_lossy(&changed.stderr).contains("workspace font display changed"));
+
+    fs::remove_file(&font_file).unwrap();
+    let mut bundled = document(&fixture);
+    bundled["pages"][0]["regions"][0]["style"] = json!("outline");
+    write_doc(&fixture, &bundled);
+    stage(&fixture, "typeset", &[]);
+    let bundled = document(&fixture);
+    assert!(
+        bundled["pages"][0]["regions"][0]["typeset"]
+            .get("font")
+            .is_none()
+    );
+    assert_eq!(
+        bundled["meta"]["lettering_fonts"]["display"]["sha256"],
+        sha256
+    );
+    assert!(!has_finding(
+        &qa(&fixture),
+        "missing-glyph-coverage",
+        "spark"
+    ));
 }

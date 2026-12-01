@@ -32,7 +32,7 @@ fn falint_defaults_to_persian_digits_and_preserves_exact_tokens() -> Result<()> 
     let persian = "ساعت ۰۵:۳۰ رسیدم و ۱۵ کتاب دارم. https://example.test/15";
     assert_eq!(falint::fix_text(source, Default::default())?, persian);
     assert_eq!(falint::fix_text("97", Default::default())?, "۹۷");
-    let protected = "PM250 و v1.2.3 و p0001_r002 و user12@example.test";
+    let protected = "PM250 و v1.2.3 و p0001_r002 و _id15 و user12@example.test";
     assert!(falint::fix_text(protected, Default::default())?.contains(protected));
     let latin = falint::Options {
         digits: falint::Digits::Latin,
