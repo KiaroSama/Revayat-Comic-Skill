@@ -286,7 +286,6 @@ pub fn clean(
                             &image,
                             EraseArea::Art {
                                 text: bounds(region)?,
-                                mask: mask.bounds,
                                 dark: dark(region),
                             },
                         )?

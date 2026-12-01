@@ -72,21 +72,25 @@ fn locked_state_only_watermark_uses_the_approved_solid_external_repair() {
     fs::create_dir(fixture.cwd.join("external")).unwrap();
     let page_id = document["pages"][0]["id"].as_str().unwrap();
     let repair = fixture.cwd.join(format!("external/{page_id}.png"));
-    original.save(&repair).unwrap();
-    let unchanged = fixture.run(
-        &[
-            "clean",
-            "--doc",
-            DOC,
-            "--capture-editions",
-            "--external-dir",
-            "external",
-        ],
-        b"",
-    );
-    assert!(!unchanged.status.success(), "{unchanged:?}");
-    assert!(String::from_utf8_lossy(&unchanged.stderr).contains("No removable on-art ink"));
-    assert_eq!(fs::read(fixture.cwd.join(DOC)).unwrap(), before);
+    let mut paper_only = original.clone();
+    paper_only.put_pixel(45, 45, Rgb([235; 3]));
+    for candidate in [&original, &paper_only] {
+        candidate.save(&repair).unwrap();
+        let rejected = fixture.run(
+            &[
+                "clean",
+                "--doc",
+                DOC,
+                "--capture-editions",
+                "--external-dir",
+                "external",
+            ],
+            b"",
+        );
+        assert!(!rejected.status.success(), "{rejected:?}");
+        assert!(String::from_utf8_lossy(&rejected.stderr).contains("No removable on-art ink"));
+        assert_eq!(fs::read(fixture.cwd.join(DOC)).unwrap(), before);
+    }
     RgbImage::from_pixel(120, 100, Rgb([245; 3]))
         .save(repair)
         .unwrap();

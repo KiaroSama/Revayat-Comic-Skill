@@ -112,7 +112,7 @@ Full guide in `references/writing-style.md`. The core moves:
    The goal is prose that is genuinely better, not prose tuned to a detector:
    AI detectors are unreliable and falsely flag second-language writers at very
    high rates, and this skill never helps disguise authorship (§3.6).
-8. **Numbers, punctuation, spacing** must be Persian — next section.
+8. **Numbers, punctuation, spacing** follow the orthography and edition rules below.
 
 ## Orthography: non-negotiables
 
@@ -121,8 +121,7 @@ Full rules in `references/orthography.md`. These apply to every deliverable:
 1. **ZWNJ (نیم‌فاصله, U+200C)** — می‌شود نه می شود؛ کتاب‌ها نه کتاب ها؛
    بزرگ‌تر، خانه‌ام، به‌عنوان. In code: `‌` or HTML `&zwnj;`.
 2. **Persian characters only:** ی (U+06CC) not ي، ک (U+06A9) not ك.
-3. **Persian digits** ۰۱۲۳۴۵۶۷۸۹ inside Persian text. Latin digits stay in URLs,
-   emails, codes, version numbers. Never Arabic-Indic ٤٥٦ forms.
+3. **Persian digits** ۰۱۲۳۴۵۶۷۸۹ in standard Persian prose. Preserve digits in exact tokens such as URLs, emails, codes, hashtags, version numbers and Latin statistical notation. For comics, follow the ASCII digit rule in the [Revayat workflow](../../../SKILL.md).
 4. **Persian punctuation:** ، ؛ ؟ and «گیومه» for quotes. No space before, one after.
 4b. **هکسره** — never write the ezafe kasre as «ـه»: «کتابِ من»، not «کتابه من».
    The «ـه» ending is only the colloquial «است» («این کتابه» = این کتاب است).
@@ -138,13 +137,13 @@ Full rules in `references/orthography.md`. These apply to every deliverable:
    «کتابخانه‌ی React…»، «ابزار Docker…»، «دستور `npm install`…».
    For plain text, see [direction marks](references/orthography.md#9-mixed-persianenglish-text-direction-bidi).
 
-Before delivering Persian, check a UTF-8 prose draft with the native linter:
+For standard Persian prose, check a UTF-8 draft with the native linter. Leave exact tokens out of the checked copy:
 
 ```bash
-revayat-comic voice lint text.md --check --style --digits keep
+revayat-comic voice lint text.md --check --style --digits persian
 ```
 
-Review suggestions in context. Keep code, identifiers, URLs, locked glossary terms, and worksheet markers out of a general prose pass. For a merged comic, use `revayat-comic falint check --doc comic.json` and review the reported regions. The [cleanup reference](references/cleanup/usage-patterns.md) explains when upstream normalization can change the text.
+Apply accepted changes to the original prose in context. Use `--digits keep` when the draft already follows another numeral policy and check that policy by hand. A merged comic uses `revayat-comic falint check --doc comic.json --digits latin`. See the [cleanup reference](references/cleanup/usage-patterns.md) for exact-token and worksheet handling.
 
 ## Fonts
 
