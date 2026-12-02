@@ -71,16 +71,20 @@ Match pages by panel sequence and artwork before comparing the dialogue. A
 translation edition can split a spread or add intro cards. Keep the source
 edition's page order, geometry, credits, and numbered artwork.
 
-Compare wording and lettering in separate passes. In the first pass, track
-who speaks, which name or honorific the source actually supports, the strength
-of each claim, and the glossary for repeated terms. In the second pass, compare
-the role and placement of the ink. Use the same reviewed family and weight for
-similar speech, thought, narration, emphasis, or effects. Check the original
-ink against the intended cleanup stage before typesetting.
-
 When dialogue spans panels, record who offers, answers, or changes their mind.
-Keep hypothetical wording distinct from explanations of what happened. Check
-repeated chants, terms and names against the same source glossary throughout
-the chapter. Review speech, thoughts and shouts at reader size as well as native
-scale. Short text in a large enclosure still needs legible lettering, and a
-detector's empty result still needs a visual scan for text on artwork.
+Within each beat, keep who acts, who decides, and what the speaker knows at
+that moment. An open question about what someone will do must still ask for
+that person's action. Keep hypothetical wording distinct from explanations of
+what happened. Check recurring lines, names and honorifics against the source
+and the glossary.
+
+Review lettering separately from wording. Compare several matched panels for
+how phrases break across lines, where the text block sits in the enclosure or
+panel, and how its size, line spacing, stroke weight, fill and outline read
+against the artwork. Use the reviewed face and weight for each role. Fit the
+two beats of a connected balloon in their own lobes and leave a visible gap
+between their ink. Read the result in panel order at the size a reader will
+see, then reopen difficult words at native scale. If a short reply looks like
+a mark, adjust its placement, breaks or weight until the whole word reads.
+Scan for lettering on artwork even when the detector finds nothing, and check
+that each source mark belongs to the intended cleanup stage before typesetting.
