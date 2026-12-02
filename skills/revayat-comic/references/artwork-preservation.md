@@ -170,9 +170,17 @@ blanking the artwork as a fallback. The implementation is in
 `rust/revayat-comic-cli/src/processing/lettering.rs`.
 
 When a chapter number belongs to a translated heading, render it with the
-heading using Persian digits and right-to-left reading order. Match the
-source's color treatment and keep standalone numeric artwork outside the
-lettering masks.
+heading using Persian digits and right-to-left reading order. Treat the number
+as heading text when it reads with the chapter label as one phrase on a shared
+line or within one uninterrupted title block. Match the number's source color.
+Protection takes precedence for a separately framed badge, folio, or emblem
+with its own layout. Keep these outside the lettering masks even beside a title.
+Keep an ambiguous mark protected until a source or paired edition confirms which
+layout it belongs to.
+
+For a balloon-only edition, clear enclosed pauses along with the other balloon
+lettering. Record the source marks so the translated edition can restore their
+number, grouping and placement. Drawn motion marks keep their artwork role.
 
 ### Give it the whole patch, not the letter shapes
 
