@@ -169,6 +169,11 @@ blanking the artwork as a fallback. The implementation is in
 `rust/revayat-vision/src/clean.rs` and
 `rust/revayat-comic-cli/src/processing/lettering.rs`.
 
+When a chapter number belongs to a translated heading, render it with the
+heading using Persian digits and right-to-left reading order. Match the
+source's color treatment and keep standalone numeric artwork outside the
+lettering masks.
+
 ### Give it the whole patch, not the letter shapes
 
 For lettering **drawn onto the artwork** — a sound effect, a sign, a caption with
@@ -191,6 +196,14 @@ it, which is the defect the interior clip exists to prevent.
 **This mode requires `--external-dir` for a repair.** `clean` refuses a solid
 erase mask without an approved external image. Filling that patch with one
 color or diffusing its edges cannot reconstruct the drawing it covers.
+
+### Two marks for one effect
+
+When a drawn effect and a licensed gloss label the same sound, record both
+marks. If both are approved for removal and the visible artwork supports a
+repair within masks that exclude protected art, remove both during the
+all-lettering cleanup and set one Persian effect. Apply the existing
+sound-effect policy whenever a mark must stay.
 
 ## And the other direction: did the lettering actually go?
 
@@ -261,7 +274,9 @@ on a **separate reading copy**. Record the tool/model version, settings, input
 and output dimensions, and the observed benefit in the translation activity log.
 Compare both versions: reject broken strokes, invented marks, haloing, moire,
 lost tone dots and tile seams. Upsampling adds pixels, not proof of recovered
-letters. If a word remains uncertain, keep it under review.
+letters. Resampling a comparison can blur screentone or double an edge. Check
+the original and repaired crops at native scale before approving the mask. If
+a word remains uncertain, keep it under review.
 
 The reading copy can help transcription while all masks and the final primary
 edition remain on the immutable native raster. Whole-page enhancement changes
