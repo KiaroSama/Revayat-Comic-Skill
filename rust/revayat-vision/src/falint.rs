@@ -3,16 +3,22 @@ use fancy_regex::Regex as Fancy;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::{borrow::Cow, sync::LazyLock};
+use textcore_rs::port::{DIGIT_PREFIXED_IDENTIFIER, SEMVER_BUILD};
 
 const FA: &str = "ء-غف-يٮ-ۓۺ-ۿ";
 const LINKS: &str = r"(?:https?://|www\.)\S+|[\w.+-]+@[\w-]+\.[\w.-]+";
 const NUMBER: &str = r"(?<![\w.,٫٬])[+\-−]?(?:\d+(?:[.,٫٬:/-]\d+)+(?:[eE][+\-−]?\d+)?|\d+[eE][+\-−]?\d+|[.,٫]\d+(?:[eE][+\-−]?\d+)?)(?!\d)";
 const LATIN_TOKEN: &str = r"\b(?:[A-Za-z][\w.'’-]*|_[A-Za-z0-9_.'’-]*)\b";
-const DIGIT_PREFIXED_IDENTIFIER: &str =
-    r"\b(?!\d+e[+\-−]?\d+\b)[0-9][0-9_]*[A-Za-z][A-Za-z0-9_.'’-]*\b";
+const RANGE_ENDPOINT: &str = r"[+\-−]?(?:\d+(?:[.,٫]\d+)?|[.,٫]\d+)(?:[eE][+\-−]?\d+)?";
+static NUMBER_TOKEN: LazyLock<std::result::Result<Fancy, fancy_regex::Error>> =
+    LazyLock::new(|| {
+        Fancy::new(&format!(
+            r"(?i)\A(?:{NUMBER}|{RANGE_ENDPOINT}[\-−]{RANGE_ENDPOINT})\z"
+        ))
+    });
 static PROTECTED: LazyLock<std::result::Result<Fancy, fancy_regex::Error>> = LazyLock::new(|| {
     Fancy::new(&format!(
-        r"(?i){LINKS}|{NUMBER}|{LATIN_TOKEN}|{DIGIT_PREFIXED_IDENTIFIER}"
+        r"(?i){LINKS}|{SEMVER_BUILD}|{DIGIT_PREFIXED_IDENTIFIER}|{NUMBER}|{LATIN_TOKEN}"
     ))
 });
 static ADDRESSES: LazyLock<std::result::Result<Fancy, fancy_regex::Error>> =
@@ -20,7 +26,7 @@ static ADDRESSES: LazyLock<std::result::Result<Fancy, fancy_regex::Error>> =
 static PERSIAN_DIGIT_GUARDS: LazyLock<std::result::Result<Fancy, fancy_regex::Error>> =
     LazyLock::new(|| {
         Fancy::new(&format!(
-            r"(?i){LINKS}|{LATIN_TOKEN}|{DIGIT_PREFIXED_IDENTIFIER}"
+            r"(?i){LINKS}|{SEMVER_BUILD}|{LATIN_TOKEN}|{DIGIT_PREFIXED_IDENTIFIER}"
         ))
     });
 static LINK: LazyLock<std::result::Result<Fancy, fancy_regex::Error>> =
@@ -164,8 +170,22 @@ fn normalize_digits(text: &str, digits: Digits) -> Result<Cow<'_, str>> {
     } else {
         &*LINK
     };
+    let mut pieces = parts(text, regex(guards)?)?;
+    if digits == Digits::Persian {
+        for (guard, span) in &mut pieces {
+            // A scientific prefix does not classify a complete filename or version.
+            // Only a whole numeric candidate loses the identifier's digit protection.
+            if *guard
+                && regex(&*NUMBER_TOKEN)?
+                    .is_match(span)
+                    .map_err(|e| VisionError::kernel(e.to_string()))?
+            {
+                *guard = false;
+            }
+        }
+    }
     Ok(Cow::Owned(
-        parts(text, regex(guards)?)?
+        pieces
             .into_iter()
             .flat_map(|(guard, span)| {
                 span.chars()
