@@ -30,6 +30,12 @@ mod recheck28b_review;
 #[path = "cli/recheck28b_source.rs"]
 mod recheck28b_source;
 
+#[path = "cli/recheck03_outline.rs"]
+mod recheck03_outline;
+
+#[path = "cli/recheck03_falint.rs"]
+mod recheck03_falint;
+
 use std::{
     fs::{self, File},
     path::PathBuf,

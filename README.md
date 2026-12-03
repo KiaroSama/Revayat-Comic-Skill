@@ -57,23 +57,41 @@ Prebuilt release binaries and CI cover four 64-bit targets:
 
 ## Releases and Tags
 
-In v2.0.8, the workspace pins Rust `1.100.1`, strict QA checks dropped lettering across all Unicode scripts with NFC duplicate verification and `duplicate_of` links, review packs copy exact integer-scaled RGB8 pixels within upfront per-panel memory budgets, tiny rotations preserve sampling parity, and cleanup keeps flat white balloons and wide titles free of border bleed or halftone noise. Stage 5 requires independent re-review of every repaired page.
+Version `2.1.4` fixes strict QA for supported rotated outlines and fits outlined manual lines to the space available. Persian numeral cleanup preserves filenames and version strings, including build metadata, and formats scientific ranges as numbers. To repair a document affected by an older formatter, restore the exact text from the trusted worksheet before rerunning the pipeline. [Recovery details](docs/reviews/2026-12-03-recheck.md#exact-technical-literals-in-persian-text)
 
-[GitHub Releases](https://github.com/KiaroSama/Revayat-Comic-Skill/releases) has a ZIP for each supported 64-bit target. Extract the standalone `revayat-comic` (Linux) or `revayat-comic.exe` (Windows). For source snapshots, see the [Git tags](https://github.com/KiaroSama/Revayat-Comic-Skill/tags).
+Choose the ZIP for your 64-bit target. It contains `revayat-comic` on Linux or `revayat-comic.exe` on Windows. [GitHub Releases](https://github.com/KiaroSama/Revayat-Comic-Skill/releases) · [Source tags](https://github.com/KiaroSama/Revayat-Comic-Skill/tags)
 
 Dispatch the CI workflow for the candidate and for the resulting main commit.
 The release workflow receives the successful main run ID for the annotated
 tag's commit and checks the matching Gitleaks push results before signing.
-Verify the archive signatures with the pinned publisher public key. Windows
-Authenticode uses the same self-signed publisher certificate. Windows requires
-explicit trust in that certificate to validate it as a trusted publisher.
+
+### Verify a release
+
+Download the ZIP for your platform and its `.zip.sig` file, along with `publisher-key.pem`, `SHA256SUMS`, and `SHA256SUMS.sig`, from the same release. Run these OpenSSL commands in the download folder in PowerShell or Bash.
+
+```sh
+openssl pkey -pubin -in publisher-key.pem -outform DER -out publisher-key.der
+openssl dgst -sha256 publisher-key.der
+```
+
+The public key fingerprint must be `bf9c3a3c5117f4bf82749dd587657b51acb22534c2b61d11c774ba3a5a0d4415`. Compare it with `public_key_sha256` in the publisher record from a trusted repository checkout. [Publisher record](docs/signing/publisher.json)
+
+The example below verifies the v2.1.4 Linux x64 archive. Substitute the actual ZIP and signature filenames for your download.
+
+```sh
+openssl dgst -sha256 -verify publisher-key.pem -signature SHA256SUMS.sig SHA256SUMS
+openssl dgst -sha256 -verify publisher-key.pem -signature revayat-comic-v2.1.4-linux-x64.zip.sig revayat-comic-v2.1.4-linux-x64.zip
+openssl dgst -sha256 revayat-comic-v2.1.4-linux-x64.zip
+```
+
+Extract the archive after both signatures verify and the ZIP's SHA-256 digest matches its entry in `SHA256SUMS`. Windows Authenticode uses the same self-signed publisher certificate and requires explicit trust in that certificate.
 
 ## Install
 
 ### Prerequisites
 
 - Put the extracted binary on `PATH` when using an agent plugin, or place it in `bin/` at the repository root for the examples below.
-- To build from source: Rust `1.100.1` (pinned in `rust-toolchain.toml`), `git`, and PowerShell 7 (`pwsh`) on Windows or Bash on Linux.
+- Use PowerShell 7 (`pwsh`) on Windows or Bash on Linux for the command examples.
 
 ### Plugin install
 
@@ -90,23 +108,15 @@ In Claude Code:
 
 ### Build from source
 
-Windows (PowerShell 7):
+Maintainers build and verify the selected ref in GitHub Actions with Rust `1.100.1`. Download the matching `revayat-comic-bin-<platform>` artifact from the completed [CI run](https://github.com/KiaroSama/Revayat-Comic-Skill/actions/workflows/ci.yml). For regular installation, use the signed ZIP from [GitHub Releases](https://github.com/KiaroSama/Revayat-Comic-Skill/releases).
 
-```powershell
-cargo build --release --locked -p revayat-comic-cli
-New-Item -ItemType Directory -Force -Path bin | Out-Null
-Copy-Item target\release\revayat-comic.exe bin\revayat-comic.exe -Force
-.\bin\revayat-comic.exe doctor --json
+Contributors who want an independent build can install from a fresh checkout with Rust `1.100.1` and the native linker, including the MSVC build tools on Windows. Run this command from the repository root in PowerShell 7 or Bash. It installs the executable in `bin/`.
+
+```sh
+cargo install --path rust/revayat-comic-cli --locked --root . --no-track
 ```
 
-Linux:
-
-```bash
-cargo build --release --locked -p revayat-comic-cli
-mkdir -p bin
-cp target/release/revayat-comic bin/revayat-comic
-./bin/revayat-comic doctor --json
-```
+With the executable in `bin/`, run `.\bin\revayat-comic.exe doctor --json` on Windows or `./bin/revayat-comic doctor --json` on Linux. Public release signing runs in the protected GitHub Actions workflow.
 
 ### Bundled voice guides
 
@@ -200,15 +210,15 @@ Pipeline commands write UTF-8 logs under `logs/revayat-comic_YYYY-MM-DD_HH-mm-ss
 
 ## Development
 
-Run the full check suite locally with Rust `1.100.1`:
+Run `cargo fmt --all --check` and `git diff --check` for local checks. Dispatch the full build, Clippy and test suite on GitHub Actions. Use the candidate branch in place of `main` during review.
 
 ```powershell
-cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace --locked
+gh workflow run ci.yml --ref main
 ```
 
-No real copyrighted comic pages are stored in this repository. All test suites generate synthetic fixtures at runtime. GitHub Actions builds and verifies all four 64-bit Linux and Windows targets, checks plugin manifest versions, and runs CodeQL, Gitleaks, Semgrep, and dependency review. Upstream maintenance note: `cargo-audit` warns on `ttf-parser 0.25.1` (`RUSTSEC-2026-0192`, unmaintained) pulled transitively by `cosmic-text 0.19.0` via `fontdb 0.23.0`; `fontdb 0.24.0` dropped `ttf-parser` and this workspace will adopt it as soon as `cosmic-text` publishes a compatible release.
+Tests generate synthetic fixtures. CI verifies all four 64-bit Linux and Windows targets and checks plugin manifest versions. Separate workflows run CodeQL, Gitleaks, Semgrep and dependency review.
+
+The [dependency audit](.github/workflows/dependency-audit.yml) runs `cargo audit --deny yanked` against `Cargo.lock`. It reports `ttf-parser 0.25.1` as unmaintained. The locked `cosmic-text 0.19.0` requires `fontdb 0.23`, which still uses it. `fontdb 0.24.0` removed that dependency. [RustSec advisory RUSTSEC-2026-0192](https://rustsec.org/advisories/RUSTSEC-2026-0192.html)
 
 ## Author
 
