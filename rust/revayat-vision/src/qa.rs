@@ -421,6 +421,22 @@ pub fn verify_rotated_ink(
     rendered: &RgbImage,
     rtl_target: bool,
 ) -> Result<()> {
+    verified_rotated_core_contrast(shaper, target, region, style, clean, rendered, rtl_target)
+        .map(|_| ())
+}
+
+/// Verifies rotated coverage and reports whether its cores can discharge a generic
+/// contrast finding caused by cosmetic effects. The stronger contrast result does
+/// not change the existing rotated coverage API's acceptance requirements.
+pub fn verified_rotated_core_contrast(
+    shaper: &mut crate::typefont::Shaper,
+    target: &str,
+    region: &crate::typeset::TypesetRegion,
+    style: &crate::typestyle::TextStyle,
+    clean: &RgbImage,
+    rendered: &RgbImage,
+    rtl_target: bool,
+) -> Result<bool> {
     use crate::{mask_bounds, typefit, typestyle};
 
     same_geometry(clean.dimensions(), rendered.dimensions())?;
@@ -490,7 +506,7 @@ pub fn verify_rotated_ink(
     } else {
         [0, 0]
     };
-    if border > 6
+    if border > typestyle::MAX_OUTLINE_RADIUS
         || b.width() != tight.width() + 2 * border + dx.unsigned_abs() as u32
         || b.height() != tight.height() + 2 * border + dy.unsigned_abs() as u32
     {
@@ -548,7 +564,55 @@ pub fn verify_rotated_ink(
             ));
         }
     }
-    Ok(())
+    Ok(native_contrast_waiver(changed, contrasting))
+}
+
+fn native_contrast_waiver(changed: u64, contrasting: u64) -> bool {
+    // Match the sample index in core_stroke_contrast: the median of the most
+    // contrasting 30% must pass, not just the rotated verifier's 10% minimum.
+    changed > 0 && contrasting > (changed * 3 / 10).max(1) / 2
+}
+
+/// Measures the actual unrotated glyph cores, excluding outline and shadow area.
+/// Callers must also verify the font receipt and complete cluster coverage.
+pub fn native_core_contrast_in_direction(
+    shaper: &mut crate::typefont::Shaper,
+    target: &str,
+    lines: &[crate::typefit::PlacedLine],
+    size: f32,
+    style: &crate::typestyle::TextStyle,
+    (clean, rendered): (&RgbImage, &RgbImage),
+    rtl_target: bool,
+) -> Result<bool> {
+    same_geometry(clean.dimensions(), rendered.dimensions())?;
+    if missing_line_text(target, lines).is_some() {
+        return Ok(false);
+    }
+    let rtl = bidi::should_shape_rtl(target, rtl_target);
+    let (mut expected, mut changed, mut contrasting) = (0_u64, 0_u64, 0_u64);
+    for line in lines {
+        line.bbox.checked(clean.dimensions())?;
+        let shaped = shaper.draw_in_direction(&line.text, size, style, rtl)?;
+        let ink = if style.italic {
+            crate::typestyle::italicize(&shaped.pixels)
+        } else {
+            shaped.pixels
+        };
+        if ink.dimensions() != (line.bbox.width(), line.bbox.height()) {
+            return Ok(false);
+        }
+        for (x, y, _) in ink.enumerate_pixels().filter(|(_, _, p)| p[0] >= 64) {
+            let x = line.bbox.x() + x;
+            let y = line.bbox.y() + y;
+            let before = clean.get_pixel(x, y);
+            let after = rendered.get_pixel(x, y);
+            let present = qachecks::pixel_changed(before, after);
+            expected += 1;
+            changed += u64::from(present);
+            contrasting += u64::from(present && rgb_contrast(before.0, after.0) >= 3.0);
+        }
+    }
+    Ok(expected > 0 && changed * 5 >= expected * 3 && native_contrast_waiver(changed, contrasting))
 }
 
 /// Re-shape the recorded lines and compare each visible cluster with delivered pixels.

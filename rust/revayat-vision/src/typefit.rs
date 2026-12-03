@@ -244,12 +244,12 @@ pub(crate) fn fit_region(
         (weight > 0.0).then_some(weighted_y / weight)
     });
     for size in (min_size..=max_size).rev() {
-        let line_height = (size as f32 * spacing.max(MIN_LINE_HEIGHT)).ceil();
+        let minimum_line_height = (size as f32 * spacing.max(MIN_LINE_HEIGHT)).ceil();
         let border = typestyle::effective_outline_radius(style, size as f32);
         let effect = border + if style.shadow { 3 } else { 0 };
         let pad = effect + if compact { 1 } else { 2 };
         let max_rows =
-            (bounds.height().saturating_sub(pad * 2) as f32 / line_height).floor() as usize;
+            (bounds.height().saturating_sub(pad * 2) as f32 / minimum_line_height).floor() as usize;
         if max_rows == 0 {
             continue;
         }
@@ -291,9 +291,6 @@ pub(crate) fn fit_region(
                 hyphen_retry.cloned().unwrap_or_default()
             };
             let line_count = lines.len();
-            let centered = (paper_center.unwrap_or(bounds.height() as f32 / 2.0)
-                - line_height * line_count as f32 / 2.0)
-                .floor() as i32;
             let mut shaped_lines = Vec::new();
             let mut isolates = Vec::new();
             for (i, text) in lines.into_iter().enumerate() {
@@ -326,6 +323,23 @@ pub(crate) fn fit_region(
                 let brush = (angle == 0.0 && border > 0).then(|| typestyle::stroke(&ink, border));
                 shaped_lines.push((i, text, shaped.top, shaped.rtl, ink, brush));
             }
+            // Fixed-radius effects need real vertical clearance even at small font
+            // sizes. Keep authored blank-line indices when deriving the pitch.
+            let line_height = shaped_lines
+                .windows(2)
+                .fold(minimum_line_height, |pitch, pair| {
+                    let previous = &pair[0];
+                    let next = &pair[1];
+                    let clearance = i64::from(previous.2)
+                        + i64::from(previous.4.height())
+                        + i64::from(2 * effect)
+                        - i64::from(next.2);
+                    let intervals = (next.0 - previous.0) as f32;
+                    pitch.max((clearance.max(0) as f32 / intervals).ceil())
+                });
+            let centered = (paper_center.unwrap_or(bounds.height() as f32 / 2.0)
+                - line_height * line_count as f32 / 2.0)
+                .floor() as i32;
             let shift = (size as i32 / 4).max(1);
             let mut candidates = vec![
                 centered,

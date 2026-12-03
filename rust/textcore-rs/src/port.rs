@@ -25,6 +25,16 @@ const VERSION: &str = concat!(
     r"(?<![\p{L}\p{N}_])(?:[vV]?(?:[0-9٠-٩۰-۹]+[.:/\-])+[0-9٠-٩۰-۹]+",
     r"(?:[-+][A-Za-z0-9][A-Za-z0-9.-]*)?|[vV][0-9]+)(?![\p{L}\p{N}_])",
 );
+/// A version label with required build metadata and optional prerelease.
+pub const SEMVER_BUILD: &str = concat!(
+    r"\b[vV]?[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*)?",
+    r"\+[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*(?![\w-])",
+);
+/// A technical token candidate that a digit normalizer can check as a whole number.
+pub const DIGIT_PREFIXED_IDENTIFIER: &str = concat!(
+    r"\b[0-9][0-9_.'’-]*(?:[eE][+\-−]?\d+|[A-Za-z])",
+    r"(?:[eE]\+\d|[A-Za-z\d_.'’−-])*\b",
+);
 const TRAILING_ADDRESS: &str = ".!?؟…)]}»›\"'”’";
 const PERSIAN_LETTERS: &str = r"[ء-غف-يٮ-ۓۺ-ۿ]";
 const PERSIAN: &str =
@@ -34,7 +44,7 @@ static LINES: LazyLock<Result<Regex, regex::Error>> = LazyLock::new(|| Regex::ne
 static FENCES: LazyLock<Result<FancyRegex, fancy_regex::Error>> = LazyLock::new(|| fancy(FENCE));
 static PROTECTED: LazyLock<Result<FancyRegex, fancy_regex::Error>> = LazyLock::new(|| {
     fancy(&format!(
-        "{FENCE}|{CODE}|(?P<address>{})|{PY_BOUNDARY}(?:[A-Za-z]\\.){{2,}}|{PY_BOUNDARY}(?i:Mr|Mrs|Ms|Dr|Prof|St|vs)\\.(?={PY_SPACE})",
+        "{FENCE}|{CODE}|(?P<address>{})|{SEMVER_BUILD}|{DIGIT_PREFIXED_IDENTIFIER}|{PY_BOUNDARY}(?:[A-Za-z]\\.){{2,}}|{PY_BOUNDARY}(?i:Mr|Mrs|Ms|Dr|Prof|St|vs)\\.(?={PY_SPACE})",
         addresses(),
     ))
 });

@@ -126,6 +126,7 @@ pub fn qa(path: &Path, strict: bool) -> Result<Value> {
             .map_err(failed)?,
         );
         let mut regions = Vec::new();
+        let mut native_contrast = std::collections::BTreeSet::new();
         let panels = page_panels(page)?;
         let rtl_target =
             ir::is_rtl_language(document.meta.get("target_language").and_then(Value::as_str));
@@ -293,10 +294,20 @@ pub fn qa(path: &Path, strict: bool) -> Result<Value> {
                     .get("angle_deg")
                     .and_then(Value::as_f64)
                     .unwrap_or(0.0) as f32;
-                let missing = if angle_deg.abs() >= revayat_vision::typestyle::MIN_ROTATION_DEG {
+                let rotated = angle_deg.abs() >= revayat_vision::typestyle::MIN_ROTATION_DEG;
+                let cosmetic_effect = region
+                    .typeset
+                    .get("outline_px")
+                    .and_then(Value::as_u64)
+                    .is_some_and(|radius| {
+                        (1..=u64::from(revayat_vision::typestyle::MAX_OUTLINE_RADIUS))
+                            .contains(&radius)
+                    })
+                    || style.shadow;
+                let missing = if rotated {
                     let placement =
                         serde_json::from_value(json!(region.typeset)).map_err(failed)?;
-                    qa::verify_rotated_ink(
+                    qa::verified_rotated_core_contrast(
                         &mut shaper,
                         &region.target_text,
                         &placement,
@@ -305,7 +316,12 @@ pub fn qa(path: &Path, strict: bool) -> Result<Value> {
                         final_page,
                         rtl_target,
                     )
-                    .map(|()| 0)
+                    .map(|contrast| {
+                        if cosmetic_effect && contrast {
+                            native_contrast.insert(region.id.clone());
+                        }
+                        0
+                    })
                 } else {
                     let lines = region
                         .typeset
@@ -318,7 +334,7 @@ pub fn qa(path: &Path, strict: bool) -> Result<Value> {
                         .get("font_size")
                         .and_then(Value::as_f64)
                         .unwrap_or_default() as f32;
-                    qa::missing_clusters_in_direction(
+                    let missing = qa::missing_clusters_in_direction(
                         &mut shaper,
                         &region.target_text,
                         &lines,
@@ -327,7 +343,23 @@ pub fn qa(path: &Path, strict: bool) -> Result<Value> {
                         &clean,
                         final_page,
                         rtl_target,
-                    )
+                    );
+                    if cosmetic_effect
+                        && matches!(missing, Ok(0))
+                        && qa::native_core_contrast_in_direction(
+                            &mut shaper,
+                            &region.target_text,
+                            &lines,
+                            size,
+                            &style,
+                            (&clean, final_page),
+                            rtl_target,
+                        )
+                        .is_ok_and(|contrast| contrast)
+                    {
+                        native_contrast.insert(region.id.clone());
+                    }
+                    missing
                 };
                 if !matches!(missing, Ok(0)) {
                     errors += 1;
@@ -390,6 +422,18 @@ pub fn qa(path: &Path, strict: bool) -> Result<Value> {
         .map_err(failed)?;
         let excluded = excluded_balloon_regions(page, document.policy(), source_lang)?;
         for finding in &mut result.findings {
+            // A verified native core is independent of the cosmetic outline/shadow
+            // area that can dominate the generic changed-pixel contrast estimate.
+            if finding.code == "low-contrast"
+                && finding
+                    .region
+                    .as_ref()
+                    .is_some_and(|id| native_contrast.contains(id))
+            {
+                finding.code.clear();
+                result.errors -= 1;
+                continue;
+            }
             if finding.code != "balloon-ink-survives" {
                 continue;
             }

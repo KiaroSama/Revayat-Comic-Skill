@@ -57,7 +57,7 @@ Prebuilt release binaries and CI cover four 64-bit targets:
 
 ## Releases and Tags
 
-In v2.0.8, the workspace pins Rust `1.100.1`, strict QA checks dropped lettering across all Unicode scripts with NFC duplicate verification and `duplicate_of` links, review packs copy exact integer-scaled RGB8 pixels within upfront per-panel memory budgets, tiny rotations preserve sampling parity, and cleanup keeps flat white balloons and wide titles free of border bleed or halftone noise. Stage 5 requires independent re-review of every repaired page.
+Version `2.1.4` fixes strict QA for supported rotated outlines and fits outlined manual lines to the space available. Persian numeral cleanup preserves filenames and version strings, including build metadata, and formats scientific ranges as numbers. To repair a document affected by an older formatter, restore the exact text from the trusted worksheet before rerunning the pipeline. [Recovery details](docs/reviews/2026-12-03-recheck.md#exact-technical-literals-in-persian-text)
 
 [GitHub Releases](https://github.com/KiaroSama/Revayat-Comic-Skill/releases) has a ZIP for each supported 64-bit target. Extract the standalone `revayat-comic` (Linux) or `revayat-comic.exe` (Windows). For source snapshots, see the [Git tags](https://github.com/KiaroSama/Revayat-Comic-Skill/tags).
 
@@ -73,7 +73,7 @@ explicit trust in that certificate to validate it as a trusted publisher.
 ### Prerequisites
 
 - Put the extracted binary on `PATH` when using an agent plugin, or place it in `bin/` at the repository root for the examples below.
-- To build from source: Rust `1.100.1` (pinned in `rust-toolchain.toml`), `git`, and PowerShell 7 (`pwsh`) on Windows or Bash on Linux.
+- Use PowerShell 7 (`pwsh`) on Windows or Bash on Linux for the command examples.
 
 ### Plugin install
 
@@ -90,23 +90,9 @@ In Claude Code:
 
 ### Build from source
 
-Windows (PowerShell 7):
+GitHub Actions builds the selected ref with Rust `1.100.1`. Dispatch [CI](https://github.com/KiaroSama/Revayat-Comic-Skill/actions/workflows/ci.yml) and download the matching `revayat-comic-bin-<platform>` artifact from the completed run. For regular installation, use the signed ZIP from [GitHub Releases](https://github.com/KiaroSama/Revayat-Comic-Skill/releases).
 
-```powershell
-cargo build --release --locked -p revayat-comic-cli
-New-Item -ItemType Directory -Force -Path bin | Out-Null
-Copy-Item target\release\revayat-comic.exe bin\revayat-comic.exe -Force
-.\bin\revayat-comic.exe doctor --json
-```
-
-Linux:
-
-```bash
-cargo build --release --locked -p revayat-comic-cli
-mkdir -p bin
-cp target/release/revayat-comic bin/revayat-comic
-./bin/revayat-comic doctor --json
-```
+After extraction, place the executable in `bin/` and run `.\bin\revayat-comic.exe doctor --json` on Windows or `./bin/revayat-comic doctor --json` on Linux.
 
 ### Bundled voice guides
 
@@ -200,15 +186,15 @@ Pipeline commands write UTF-8 logs under `logs/revayat-comic_YYYY-MM-DD_HH-mm-ss
 
 ## Development
 
-Run the full check suite locally with Rust `1.100.1`:
+Run `cargo fmt --all --check` and `git diff --check` for local checks. Dispatch the full build, Clippy and test suite on GitHub Actions. Use the candidate branch in place of `main` during review.
 
 ```powershell
-cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace --locked
+gh workflow run ci.yml --ref main
 ```
 
-No real copyrighted comic pages are stored in this repository. All test suites generate synthetic fixtures at runtime. GitHub Actions builds and verifies all four 64-bit Linux and Windows targets, checks plugin manifest versions, and runs CodeQL, Gitleaks, Semgrep, and dependency review. Upstream maintenance note: `cargo-audit` warns on `ttf-parser 0.25.1` (`RUSTSEC-2026-0192`, unmaintained) pulled transitively by `cosmic-text 0.19.0` via `fontdb 0.23.0`; `fontdb 0.24.0` dropped `ttf-parser` and this workspace will adopt it as soon as `cosmic-text` publishes a compatible release.
+Tests generate synthetic fixtures. CI verifies all four 64-bit Linux and Windows targets and checks plugin manifest versions. Separate workflows run CodeQL, Gitleaks, Semgrep and dependency review.
+
+The [dependency audit](.github/workflows/dependency-audit.yml) runs `cargo audit --deny yanked` against `Cargo.lock`. It reports `ttf-parser 0.25.1` as unmaintained. The locked `cosmic-text 0.19.0` requires `fontdb 0.23`, which still uses it. `fontdb 0.24.0` removed that dependency. [RustSec advisory RUSTSEC-2026-0192](https://rustsec.org/advisories/RUSTSEC-2026-0192.html)
 
 ## Author
 

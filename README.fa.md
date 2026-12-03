@@ -65,16 +65,18 @@
 
 ## انتشارها و برچسب‌ها
 
-‏⁧در نسخهٔ `2.0.8`، کل پروژه روی Rust نسخهٔ `1.100.1` بسته شده است، QA سخت‌گیرانه نوشته‌های حذف‌شده را در همهٔ خط‌های یونیکد با نرمال‌سازی NFC و پیوند `duplicate_of` بررسی می‌کند، بستهٔ بازبینی تصویرهای RGB8 را با مقیاس عدد صحیح دقیق و بودجهٔ حافظهٔ پیش‌از‌تخصیص می‌سازد، چرخش‌های کوچک هم‌ترازی پیکسلی را حفظ می‌کنند و پاک‌سازی حباب‌های سفید و عنوان‌های عریض بدون لکهٔ حاشیه یا نویز هافتون انجام می‌شود. همچنین مرحلهٔ ۵ بازبینی مستقل روی هر صفحهٔ اصلاح‌شده را الزامی می‌کند.⁩
+‏⁧نسخهٔ `2.1.4` خطای بررسی سخت‌گیرانهٔ دورخط‌های چرخیده را رفع می‌کند و فاصلهٔ سطرهای دستیِ دورخط‌دار را با فضای موجود تنظیم می‌کند. هنگام فارسی‌کردن رقم‌ها، نام فایل و شناسهٔ نسخه مثل `1.2.3+build.17` دست‌نخورده می‌ماند و رقم‌های بازه‌هایی که با نماد علمی نوشته شده‌اند، یکدست می‌شوند. اگر نسخه‌ای قدیمی متن سند را تغییر داده، عبارت اصلی را از برگهٔ ترجمهٔ معتبر برگردانید و مراحل پردازش را دوباره اجرا کنید. [راهنمای بازیابی](docs/reviews/2026-12-03-recheck.md#exact-technical-literals-in-persian-text)⁩
 
 در [انتشارهای گیت‌هاب](https://github.com/KiaroSama/Revayat-Comic-Skill/releases) برای هر سیستم ۶۴ بیتی پشتیبانی‌شده یک فایل ZIP هست. برنامهٔ مستقل `revayat-comic` (لینوکس) یا `revayat-comic.exe` (ویندوز) را از آن بیرون بکشید. برای دیدن کد هر نسخه، به [برچسب‌های گیت‌هاب](https://github.com/KiaroSama/Revayat-Comic-Skill/tags) سر بزنید.
+
+‏⁧پیش از اجرا، امضای فایل ZIP را با کلید عمومی ثبت‌شدهٔ ناشر بررسی کنید. در ویندوز، اعتبارسنجی ناشر در Authenticode به اعتماد صریح به همان گواهی نیاز دارد. [جزئیات امضای انتشار](README.md#releases-and-tags)⁩
 
 ## نصب
 
 ### پیش‌نیازها
 
 - اگر از افزونه استفاده می‌کنید، برنامه را در `PATH` بگذارید. برای اجرای مثال‌های پایین، آن را در پوشهٔ `bin/` در ریشهٔ مخزن بگذارید.
-- برای ساخت از سورس: Rust نسخهٔ `1.100.1` (ثبت‌شده در `rust-toolchain.toml`)، `git` و PowerShell ۷ (`pwsh`) روی ویندوز یا Bash روی لینوکس.
+- ‏⁧برای اجرای دستورهای نمونه در ویندوز از PowerShell ۷ (`pwsh`) و در لینوکس از Bash استفاده کنید.⁩
 
 ### نصب افزونه
 
@@ -95,31 +97,9 @@
 
 ### ساخت از سورس
 
-ویندوز (PowerShell ۷):
+‏⁧گردش‌کار [CI](https://github.com/KiaroSama/Revayat-Comic-Skill/actions/workflows/ci.yml) شاخهٔ انتخاب‌شده را با Rust نسخهٔ `1.100.1` می‌سازد. پس از پایان موفق آن، خروجی `revayat-comic-bin-<platform>` را برای سیستم خود بگیرید. برای نصب معمول، فایل ZIP امضاشده را از [انتشارهای گیت‌هاب](https://github.com/KiaroSama/Revayat-Comic-Skill/releases) دانلود کنید.⁩
 
-</div>
-
-```powershell
-cargo build --release --locked -p revayat-comic-cli
-New-Item -ItemType Directory -Force -Path bin | Out-Null
-Copy-Item target\release\revayat-comic.exe bin\revayat-comic.exe -Force
-.\bin\revayat-comic.exe doctor --json
-```
-
-<div dir="rtl">
-
-لینوکس:
-
-</div>
-
-```bash
-cargo build --release --locked -p revayat-comic-cli
-mkdir -p bin
-cp target/release/revayat-comic bin/revayat-comic
-./bin/revayat-comic doctor --json
-```
-
-<div dir="rtl">
+‏⁧پس از باز کردن فایل ZIP، برنامه را در `bin/` بگذارید و در ویندوز `.\bin\revayat-comic.exe doctor --json` یا در لینوکس `./bin/revayat-comic doctor --json` را اجرا کنید.⁩
 
 ### راهنماهای لحن همراه بسته
 
@@ -216,19 +196,19 @@ cp target/release/revayat-comic bin/revayat-comic
 
 ## توسعه
 
-اجرای مجموعهٔ کامل بررسی‌ها با Rust نسخهٔ `1.100.1`:
+‏⁧برای بررسی محلی، `cargo fmt --all --check` و `git diff --check` را اجرا کنید. ساخت، بررسی با Clippy و آزمون‌ها در GitHub Actions اجرا می‌شوند. هنگام بازبینی، نام شاخهٔ موردنظر را به‌جای `main` بگذارید.⁩
 
 </div>
 
 ```powershell
-cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace --locked
+gh workflow run ci.yml --ref main
 ```
 
 <div dir="rtl">
 
-در مخزن صفحه‌ای از کمیک‌های تحت حق نشر نگه نمی‌داریم. آزمون‌ها از نمونه‌های ساختگی استفاده می‌کنند. گردش‌کارهای GitHub Actions هر چهار هدف ۶۴ بیتی لینوکس و ویندوز را می‌سازند، نسخهٔ مانیفست‌های افزونه را می‌سنجند و اسکن‌های CodeQL، Gitleaks، Semgrep و بررسی وابستگی‌ها را اجرا می‌کنند. یادداشت نگهداری بالادست: هشدار `RUSTSEC-2026-0192` دربارهٔ `ttf-parser 0.25.1` از طریق `cosmic-text 0.19.0` و `fontdb 0.23.0` وارد می‌شود؛ نسخهٔ `fontdb 0.24.0` این وابستگی را حذف کرده و به‌محض انتشار نسخهٔ سازگار `cosmic-text` به‌روز خواهد شد.
+‏⁧آزمون‌ها از نمونه‌های ساختگی استفاده می‌کنند. گردش‌کار CI هر چهار هدف ۶۴ بیتی لینوکس و ویندوز را می‌سنجد و نسخهٔ مانیفست‌های افزونه را بررسی می‌کند. گردش‌کارهای جداگانه CodeQL، Gitleaks، Semgrep و بررسی وابستگی‌ها را اجرا می‌کنند.⁩
+
+‏⁧گردش‌کار [ممیزی وابستگی‌ها](.github/workflows/dependency-audit.yml) فرمان `cargo audit --deny yanked` را روی `Cargo.lock` اجرا می‌کند و در صورت وجود نسخهٔ پس‌گرفته‌شده خطا می‌دهد. هشدار نگهداری `ttf-parser 0.25.1` همچنان گزارش می‌شود. این وابستگی از `fontdb 0.23` می‌آید که `cosmic-text 0.19.0` به آن نیاز دارد. نسخهٔ `fontdb 0.24.0` این وابستگی را حذف کرده است. [هشدار RustSec](https://rustsec.org/advisories/RUSTSEC-2026-0192.html)⁩
 
 ## نویسنده
 
