@@ -1,28 +1,30 @@
-# Revayat Comic CLI 2.1.3
+# Revayat Comic CLI 2.1.4
 
 `revayat-comic` imports comic pages, prepares translation worksheets, sets Persian lettering in the cleaned artwork, and exports CBZ, PDF, or page images. The executable uses Rust for the local pipeline and includes the Vazir fonts and Persian terminology data. Hosted OCR and translation are optional.
 
-## Build and stage
+## Install
 
-Use Rust 1.100.1 and the host linker. The workspace targets 64-bit Windows and Linux on x64 and arm64. Build from the repository root.
+Download the signed archive for Windows or Linux on x64 or arm64 from [GitHub Releases](https://github.com/KiaroSama/Revayat-Comic-Skill/releases). Verify the publisher key, signatures and SHA-256 digest before extracting it. Place the executable in the repository's `bin/` directory. [Release verification instructions](../../README.md#verify-a-release)
 
-Windows, in PowerShell 7 with the MSVC build tools:
+Windows, in PowerShell 7:
 
 ```powershell
-cargo build --release --locked -p revayat-comic-cli
-New-Item -ItemType Directory -Force bin | Out-Null
-Copy-Item target/release/revayat-comic.exe bin/revayat-comic.exe
-./bin/revayat-comic.exe doctor --json
+.\bin\revayat-comic.exe doctor --json
 ```
 
 Linux:
 
 ```sh
-cargo build --release --locked -p revayat-comic-cli
-mkdir -p bin
-cp target/release/revayat-comic bin/revayat-comic
 ./bin/revayat-comic doctor --json
 ```
+
+For an optional independent source build, use Rust `1.100.1` and the native linker. Run the following from the root of a fresh checkout. It installs the executable in `bin/`.
+
+```sh
+cargo install --path rust/revayat-comic-cli --locked --root . --no-track
+```
+
+Maintainer builds, verification and release signing run in GitHub Actions.
 
 ## Translate a chapter
 
@@ -95,8 +97,4 @@ The executable creates UTF-8 `logs/revayat-comic_YYYY-MM-DD_HH-mm-ss_UTC.log` fi
 
 ## Test
 
-```sh
-cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace --locked
-```
+Dispatch [CI](https://github.com/KiaroSama/Revayat-Comic-Skill/actions/workflows/ci.yml) on the exact ref. It builds, lints and tests the locked workspace with Rust `1.100.1` and verifies the native CLI artifact on all four targets.

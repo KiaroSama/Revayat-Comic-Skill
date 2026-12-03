@@ -57,8 +57,11 @@ fn srgb_luminance(rgb: [u8; 3]) -> f64 {
 
 /// WCAG 2.1 contrast ratio between two sRGB triples.
 pub fn rgb_contrast(a: [u8; 3], b: [u8; 3]) -> f64 {
-    let (la, lb) = (srgb_luminance(a), srgb_luminance(b));
-    let (hi, lo) = if la >= lb { (la, lb) } else { (lb, la) };
+    luminance_contrast(srgb_luminance(a), srgb_luminance(b))
+}
+
+fn luminance_contrast(a: f64, b: f64) -> f64 {
+    let (hi, lo) = if a >= b { (a, b) } else { (b, a) };
     (hi + 0.05) / (lo + 0.05)
 }
 
@@ -421,6 +424,50 @@ pub fn verify_rotated_ink(
     rendered: &RgbImage,
     rtl_target: bool,
 ) -> Result<()> {
+    check_rotated_ink(
+        shaper,
+        target,
+        region,
+        style,
+        (clean, rendered),
+        rtl_target,
+        false,
+    )
+    .map(|_| ())
+}
+
+/// Verifies rotated coverage and reports whether its cores can discharge a generic
+/// contrast finding caused by cosmetic effects. The stronger contrast result does
+/// not change the existing rotated coverage API's acceptance requirements.
+pub fn verified_rotated_core_contrast(
+    shaper: &mut crate::typefont::Shaper,
+    target: &str,
+    region: &crate::typeset::TypesetRegion,
+    style: &crate::typestyle::TextStyle,
+    clean: &RgbImage,
+    rendered: &RgbImage,
+    rtl_target: bool,
+) -> Result<bool> {
+    check_rotated_ink(
+        shaper,
+        target,
+        region,
+        style,
+        (clean, rendered),
+        rtl_target,
+        true,
+    )
+}
+
+fn check_rotated_ink(
+    shaper: &mut crate::typefont::Shaper,
+    target: &str,
+    region: &crate::typeset::TypesetRegion,
+    style: &crate::typestyle::TextStyle,
+    (clean, rendered): (&RgbImage, &RgbImage),
+    rtl_target: bool,
+    check_final_surround: bool,
+) -> Result<bool> {
     use crate::{mask_bounds, typefit, typestyle};
 
     same_geometry(clean.dimensions(), rendered.dimensions())?;
@@ -490,7 +537,7 @@ pub fn verify_rotated_ink(
     } else {
         [0, 0]
     };
-    if border > 6
+    if border > typestyle::MAX_OUTLINE_RADIUS
         || b.width() != tight.width() + 2 * border + dx.unsigned_abs() as u32
         || b.height() != tight.height() + 2 * border + dy.unsigned_abs() as u32
     {
@@ -548,7 +595,112 @@ pub fn verify_rotated_ink(
             ));
         }
     }
-    Ok(())
+    if !check_final_surround || !native_contrast_waiver(changed, contrasting) {
+        return Ok(false);
+    }
+
+    let glyphs = Rect([glyph_x, glyph_y, tight.width(), tight.height()]);
+    let surround = final_surround_luminance(&rotated, [tight.x(), tight.y()], glyphs, rendered)?;
+    let contrasting = rotated
+        .enumerate_pixels()
+        .filter(|&(x, y, alpha)| alpha[0] >= 64 && coverage.get_pixel(x, y)[0] != 0)
+        .filter(|&(x, y, _)| {
+            let x = glyph_x + (x - tight.x());
+            let y = glyph_y + (y - tight.y());
+            core_contrasts(
+                clean.get_pixel(x, y).0,
+                rendered.get_pixel(x, y).0,
+                surround,
+            )
+        })
+        .count() as u64;
+    Ok(native_contrast_waiver(changed, contrasting))
+}
+
+fn native_contrast_waiver(changed: u64, contrasting: u64) -> bool {
+    // Match the sample index in core_stroke_contrast: the median of the most
+    // contrasting 30% must pass, not just the rotated verifier's 10% minimum.
+    changed > 0 && contrasting > (changed * 3 / 10).max(1) / 2
+}
+
+fn final_surround_luminance(
+    ink: &GrayImage,
+    [ink_x, ink_y]: [u32; 2],
+    glyphs: Rect,
+    rendered: &RgbImage,
+) -> Result<Option<f64>> {
+    let sample = glyphs.expand(1, rendered.width(), rendered.height());
+    let shape = GrayImage::from_fn(sample.width(), sample.height(), |x, y| {
+        let x = sample.x() + x;
+        let y = sample.y() + y;
+        let is_ink = glyphs.contains(x, y)
+            && ink.get_pixel(ink_x + (x - glyphs.x()), ink_y + (y - glyphs.y()))[0] != 0;
+        image::Luma([if is_ink { 255 } else { 0 }])
+    });
+    let expanded = crate::masks::morphology(&shape, 1, false)?;
+    // The ring touches the whole shaped glyph, including its antialiasing.
+    let mut surroundings: Vec<_> = shape
+        .enumerate_pixels()
+        .filter(|&(x, y, p)| p[0] == 0 && expanded.get_pixel(x, y)[0] != 0)
+        .map(|(x, y, _)| srgb_luminance(rendered.get_pixel(sample.x() + x, sample.y() + y).0))
+        .collect();
+    let midpoint = surroundings.len() / 2;
+    Ok((!surroundings.is_empty()).then(|| {
+        *surroundings
+            .select_nth_unstable_by(midpoint, f64::total_cmp)
+            .1
+    }))
+}
+
+fn core_contrasts(before: [u8; 3], after: [u8; 3], surround: Option<f64>) -> bool {
+    let foreground = srgb_luminance(after);
+    surround.is_some_and(|background| {
+        luminance_contrast(foreground, background) >= 3.0
+            && luminance_contrast(foreground, srgb_luminance(before)) >= 3.0
+    })
+}
+
+/// Checks the actual unrotated glyph cores against the clean and final surroundings.
+/// Callers must also verify the font receipt and complete cluster coverage.
+pub fn native_core_contrast_in_direction(
+    shaper: &mut crate::typefont::Shaper,
+    target: &str,
+    lines: &[crate::typefit::PlacedLine],
+    size: f32,
+    style: &crate::typestyle::TextStyle,
+    (clean, rendered): (&RgbImage, &RgbImage),
+    rtl_target: bool,
+) -> Result<bool> {
+    same_geometry(clean.dimensions(), rendered.dimensions())?;
+    if missing_line_text(target, lines).is_some() {
+        return Ok(false);
+    }
+    let rtl = bidi::should_shape_rtl(target, rtl_target);
+    let (mut expected, mut changed, mut contrasting) = (0_u64, 0_u64, 0_u64);
+    for line in lines {
+        line.bbox.checked(clean.dimensions())?;
+        let shaped = shaper.draw_in_direction(&line.text, size, style, rtl)?;
+        let ink = if style.italic {
+            crate::typestyle::italicize(&shaped.pixels)
+        } else {
+            shaped.pixels
+        };
+        if ink.dimensions() != (line.bbox.width(), line.bbox.height()) {
+            return Ok(false);
+        }
+        let surround = final_surround_luminance(&ink, [0, 0], line.bbox, rendered)?;
+        for (x, y, _) in ink.enumerate_pixels().filter(|(_, _, p)| p[0] >= 64) {
+            let x = line.bbox.x() + x;
+            let y = line.bbox.y() + y;
+            let before = clean.get_pixel(x, y);
+            let after = rendered.get_pixel(x, y);
+            let present = qachecks::pixel_changed(before, after);
+            expected += 1;
+            changed += u64::from(present);
+            contrasting += u64::from(present && core_contrasts(before.0, after.0, surround));
+        }
+    }
+    Ok(expected > 0 && changed * 5 >= expected * 3 && native_contrast_waiver(changed, contrasting))
 }
 
 /// Re-shape the recorded lines and compare each visible cluster with delivered pixels.
