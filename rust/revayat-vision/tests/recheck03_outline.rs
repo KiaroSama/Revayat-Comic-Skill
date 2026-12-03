@@ -134,6 +134,48 @@ fn wide_manual_line_effects_refuse_insufficient_vertical_space() {
 }
 
 #[test]
+fn native_contrast_requires_legibility_against_the_drawn_outline() {
+    let source = RgbImage::from_pixel(500, 400, Rgb([18; 3]));
+    let target = "آن شب";
+    let mut shaper = Shaper::new().unwrap();
+    for angle in [0.0_f32, 20.0] {
+        for (ink, outline, legible) in [([0, 255, 0], [255; 3], false), ([255; 3], [0; 3], true)] {
+            assert!(qa::rgb_contrast(ink, [18; 3]) >= 3.0);
+            assert_eq!(qa::rgb_contrast(ink, outline) >= 3.0, legible);
+            let mut region = lettering(target, false, typestyle::MAX_OUTLINE_RADIUS, angle);
+            region.style.color = Some(ink);
+            let output = typeset::typeset_page(&source, std::slice::from_ref(&region)).unwrap();
+            assert!(output.image.pixels().any(|pixel| pixel.0 == ink));
+            assert!(output.image.pixels().any(|pixel| pixel.0 == outline));
+            assert_coverage(&source, &output, target, &region.style);
+            let placed = &output.regions[0];
+            let verdict = if angle == 0.0 {
+                qa::native_core_contrast_in_direction(
+                    &mut shaper,
+                    target,
+                    &placed.lines,
+                    placed.font_size,
+                    &region.style,
+                    (&source, &output.image),
+                    true,
+                )
+            } else {
+                qa::verified_rotated_core_contrast(
+                    &mut shaper,
+                    target,
+                    placed,
+                    &region.style,
+                    &source,
+                    &output.image,
+                    true,
+                )
+            };
+            assert_eq!(verdict.unwrap(), legible, "ink={ink:?}, angle={angle}");
+        }
+    }
+}
+
+#[test]
 fn rotated_outline_verifier_accepts_supported_radii_and_rejects_forged_oversize() {
     let source = RgbImage::from_pixel(500, 400, Rgb([245; 3]));
     let target = "آن شب";

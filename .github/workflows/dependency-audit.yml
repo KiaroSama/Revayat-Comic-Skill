@@ -30,4 +30,21 @@ jobs:
           rustup default 1.100.1
           cargo install --locked --version 0.23.0 cargo-audit
       - name: Audit Cargo.lock for known advisories and yanked releases
-        run: cargo audit --deny yanked
+        shell: bash
+        run: |
+          set -euo pipefail
+          status=0
+          report=$(cargo audit --deny yanked 2>&1) || status=$?
+          printf '%s\n' "$report"
+          if ((status != 0)); then
+            exit "$status"
+          fi
+          # cargo-audit 0.23.0 can continue when some registry lookups fail.
+          case "$report" in
+            *"couldn't update crates.io index:"* | \
+            *"couldn't open crates.io index:"* | \
+            *"couldn't check if the package is yanked:"*)
+              echo '::error::Could not verify all locked releases against the crates.io index.'
+              exit 1
+              ;;
+          esac
