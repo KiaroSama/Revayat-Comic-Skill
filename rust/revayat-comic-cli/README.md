@@ -4,7 +4,7 @@
 
 ## Install
 
-Download the signed archive for Windows or Linux on x64 or arm64 from [GitHub Releases](https://github.com/KiaroSama/Revayat-Comic-Skill/releases). Follow the [release verification instructions](../../README.md#releases-and-tags) and place the extracted executable in the repository's `bin/` directory.
+Download the signed archive for Windows or Linux on x64 or arm64 from [GitHub Releases](https://github.com/KiaroSama/Revayat-Comic-Skill/releases). Verify the publisher key, signatures and SHA-256 digest before extracting it. Place the executable in the repository's `bin/` directory. [Release verification instructions](../../README.md#verify-a-release)
 
 Windows, in PowerShell 7:
 
@@ -17,6 +17,14 @@ Linux:
 ```sh
 ./bin/revayat-comic doctor --json
 ```
+
+For an optional independent source build, use Rust `1.100.1` and the native linker. Run the following from the root of a fresh checkout. It installs the executable in `bin/`.
+
+```sh
+cargo install --path rust/revayat-comic-cli --locked --root . --no-track
+```
+
+Maintainer builds, verification and release signing run in GitHub Actions.
 
 ## Translate a chapter
 

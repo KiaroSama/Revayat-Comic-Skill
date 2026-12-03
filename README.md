@@ -59,14 +59,32 @@ Prebuilt release binaries and CI cover four 64-bit targets:
 
 Version `2.1.4` fixes strict QA for supported rotated outlines and fits outlined manual lines to the space available. Persian numeral cleanup preserves filenames and version strings, including build metadata, and formats scientific ranges as numbers. To repair a document affected by an older formatter, restore the exact text from the trusted worksheet before rerunning the pipeline. [Recovery details](docs/reviews/2026-12-03-recheck.md#exact-technical-literals-in-persian-text)
 
-[GitHub Releases](https://github.com/KiaroSama/Revayat-Comic-Skill/releases) has a ZIP for each supported 64-bit target. Extract the standalone `revayat-comic` (Linux) or `revayat-comic.exe` (Windows). For source snapshots, see the [Git tags](https://github.com/KiaroSama/Revayat-Comic-Skill/tags).
+Choose the ZIP for your 64-bit target. It contains `revayat-comic` on Linux or `revayat-comic.exe` on Windows. [GitHub Releases](https://github.com/KiaroSama/Revayat-Comic-Skill/releases) · [Source tags](https://github.com/KiaroSama/Revayat-Comic-Skill/tags)
 
 Dispatch the CI workflow for the candidate and for the resulting main commit.
 The release workflow receives the successful main run ID for the annotated
 tag's commit and checks the matching Gitleaks push results before signing.
-Verify the archive signatures with the pinned publisher public key. Windows
-Authenticode uses the same self-signed publisher certificate. Windows requires
-explicit trust in that certificate to validate it as a trusted publisher.
+
+### Verify a release
+
+Download the ZIP for your platform and its `.zip.sig` file, along with `publisher-key.pem`, `SHA256SUMS`, and `SHA256SUMS.sig`, from the same release. Run these OpenSSL commands in the download folder in PowerShell or Bash.
+
+```sh
+openssl pkey -pubin -in publisher-key.pem -outform DER -out publisher-key.der
+openssl dgst -sha256 publisher-key.der
+```
+
+The public key fingerprint must be `bf9c3a3c5117f4bf82749dd587657b51acb22534c2b61d11c774ba3a5a0d4415`. Compare it with `public_key_sha256` in the publisher record from a trusted repository checkout. [Publisher record](docs/signing/publisher.json)
+
+The example below verifies the v2.1.4 Linux x64 archive. Substitute the actual ZIP and signature filenames for your download.
+
+```sh
+openssl dgst -sha256 -verify publisher-key.pem -signature SHA256SUMS.sig SHA256SUMS
+openssl dgst -sha256 -verify publisher-key.pem -signature revayat-comic-v2.1.4-linux-x64.zip.sig revayat-comic-v2.1.4-linux-x64.zip
+openssl dgst -sha256 revayat-comic-v2.1.4-linux-x64.zip
+```
+
+Extract the archive after both signatures verify and the ZIP's SHA-256 digest matches its entry in `SHA256SUMS`. Windows Authenticode uses the same self-signed publisher certificate and requires explicit trust in that certificate.
 
 ## Install
 
@@ -90,9 +108,15 @@ In Claude Code:
 
 ### Build from source
 
-GitHub Actions builds the selected ref with Rust `1.100.1`. Dispatch [CI](https://github.com/KiaroSama/Revayat-Comic-Skill/actions/workflows/ci.yml) and download the matching `revayat-comic-bin-<platform>` artifact from the completed run. For regular installation, use the signed ZIP from [GitHub Releases](https://github.com/KiaroSama/Revayat-Comic-Skill/releases).
+Maintainers build and verify the selected ref in GitHub Actions with Rust `1.100.1`. Download the matching `revayat-comic-bin-<platform>` artifact from the completed [CI run](https://github.com/KiaroSama/Revayat-Comic-Skill/actions/workflows/ci.yml). For regular installation, use the signed ZIP from [GitHub Releases](https://github.com/KiaroSama/Revayat-Comic-Skill/releases).
 
-After extraction, place the executable in `bin/` and run `.\bin\revayat-comic.exe doctor --json` on Windows or `./bin/revayat-comic doctor --json` on Linux.
+Contributors who want an independent build can install from a fresh checkout with Rust `1.100.1` and the native linker, including the MSVC build tools on Windows. Run this command from the repository root in PowerShell 7 or Bash. It installs the executable in `bin/`.
+
+```sh
+cargo install --path rust/revayat-comic-cli --locked --root . --no-track
+```
+
+With the executable in `bin/`, run `.\bin\revayat-comic.exe doctor --json` on Windows or `./bin/revayat-comic doctor --json` on Linux. Public release signing runs in the protected GitHub Actions workflow.
 
 ### Bundled voice guides
 

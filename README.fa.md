@@ -67,9 +67,36 @@
 
 ‏⁧نسخهٔ `2.1.4` خطای بررسی سخت‌گیرانهٔ دورخط‌های چرخیده را رفع می‌کند و فاصلهٔ سطرهای دستیِ دورخط‌دار را با فضای موجود تنظیم می‌کند. هنگام فارسی‌کردن رقم‌ها، نام فایل و شناسهٔ نسخه مثل `1.2.3+build.17` دست‌نخورده می‌ماند و رقم‌های بازه‌هایی که با نماد علمی نوشته شده‌اند، یکدست می‌شوند. اگر نسخه‌ای قدیمی متن سند را تغییر داده، عبارت اصلی را از برگهٔ ترجمهٔ معتبر برگردانید و مراحل پردازش را دوباره اجرا کنید. [راهنمای بازیابی](docs/reviews/2026-12-03-recheck.md#exact-technical-literals-in-persian-text)⁩
 
-در [انتشارهای گیت‌هاب](https://github.com/KiaroSama/Revayat-Comic-Skill/releases) برای هر سیستم ۶۴ بیتی پشتیبانی‌شده یک فایل ZIP هست. برنامهٔ مستقل `revayat-comic` (لینوکس) یا `revayat-comic.exe` (ویندوز) را از آن بیرون بکشید. برای دیدن کد هر نسخه، به [برچسب‌های گیت‌هاب](https://github.com/KiaroSama/Revayat-Comic-Skill/tags) سر بزنید.
+‏⁧فایل ZIP را برای سیستم ۶۴ بیتی خود انتخاب کنید. این بسته در لینوکس برنامهٔ `revayat-comic` و در ویندوز برنامهٔ `revayat-comic.exe` را دارد. [انتشارهای گیت‌هاب](https://github.com/KiaroSama/Revayat-Comic-Skill/releases) · [برچسب‌های کد منبع](https://github.com/KiaroSama/Revayat-Comic-Skill/tags)⁩
 
-‏⁧پیش از اجرا، امضای فایل ZIP را با کلید عمومی ثبت‌شدهٔ ناشر بررسی کنید. در ویندوز، اعتبارسنجی ناشر در Authenticode به اعتماد صریح به همان گواهی نیاز دارد. [جزئیات امضای انتشار](README.md#releases-and-tags)⁩
+### ‏⁧بررسی امضای انتشار⁩
+
+‏⁧فایل ZIP مناسب سیستم خود، امضای `.zip.sig` آن و فایل‌های `publisher-key.pem`، `SHA256SUMS` و `SHA256SUMS.sig` را از همان انتشار بگیرید. دستورهای OpenSSL را در پوشهٔ دانلود، در PowerShell یا Bash اجرا کنید.⁩
+
+</div>
+
+```sh
+openssl pkey -pubin -in publisher-key.pem -outform DER -out publisher-key.der
+openssl dgst -sha256 publisher-key.der
+```
+
+<div dir="rtl">
+
+‏⁧اثر انگشت کلید عمومی باید `bf9c3a3c5117f4bf82749dd587657b51acb22534c2b61d11c774ba3a5a0d4415` باشد. آن را با مقدار `public_key_sha256` در پروندهٔ ناشر از نسخه‌ای مطمئن از مخزن مقایسه کنید. [پروندهٔ ناشر](docs/signing/publisher.json)⁩
+
+‏⁧دستورهای زیر فایل نسخهٔ `2.1.4` را برای لینوکس x64 بررسی می‌کنند. نام فایل‌ها را با نام ZIP و امضایی که دانلود کرده‌اید عوض کنید.⁩
+
+</div>
+
+```sh
+openssl dgst -sha256 -verify publisher-key.pem -signature SHA256SUMS.sig SHA256SUMS
+openssl dgst -sha256 -verify publisher-key.pem -signature revayat-comic-v2.1.4-linux-x64.zip.sig revayat-comic-v2.1.4-linux-x64.zip
+openssl dgst -sha256 revayat-comic-v2.1.4-linux-x64.zip
+```
+
+<div dir="rtl">
+
+‏⁧وقتی هر دو امضا تأیید شد و مقدار SHA-256 فایل ZIP با سطر همان فایل در `SHA256SUMS` مطابقت داشت، ZIP را باز کنید. در ویندوز، اعتبارسنجی ناشر در Authenticode به اعتماد صریح به همان گواهی خودامضا نیاز دارد.⁩
 
 ## نصب
 
@@ -97,9 +124,19 @@
 
 ### ساخت از سورس
 
-‏⁧گردش‌کار [CI](https://github.com/KiaroSama/Revayat-Comic-Skill/actions/workflows/ci.yml) شاخهٔ انتخاب‌شده را با Rust نسخهٔ `1.100.1` می‌سازد. پس از پایان موفق آن، خروجی `revayat-comic-bin-<platform>` را برای سیستم خود بگیرید. برای نصب معمول، فایل ZIP امضاشده را از [انتشارهای گیت‌هاب](https://github.com/KiaroSama/Revayat-Comic-Skill/releases) دانلود کنید.⁩
+‏⁧نگه‌دارندگان پروژه ساخت و بررسی را با Rust نسخهٔ `1.100.1` در [گردش‌کار CI](https://github.com/KiaroSama/Revayat-Comic-Skill/actions/workflows/ci.yml) انجام می‌دهند. پس از پایان موفق آن، خروجی `revayat-comic-bin-<platform>` را برای سیستم خود بگیرید. برای نصب معمول، فایل ZIP امضاشده را از [انتشارهای گیت‌هاب](https://github.com/KiaroSama/Revayat-Comic-Skill/releases) دانلود کنید.⁩
 
-‏⁧پس از باز کردن فایل ZIP، برنامه را در `bin/` بگذارید و در ویندوز `.\bin\revayat-comic.exe doctor --json` یا در لینوکس `./bin/revayat-comic doctor --json` را اجرا کنید.⁩
+‏⁧اگر می‌خواهید برنامه را مستقل بسازید، از یک نسخهٔ تازه از مخزن، Rust نسخهٔ `1.100.1` و پیونددهندهٔ سیستم استفاده کنید. در ویندوز، ابزارهای ساخت MSVC را نصب کنید. دستور زیر را در ریشهٔ مخزن با PowerShell ۷ یا Bash اجرا کنید تا برنامه در `bin/` نصب شود.⁩
+
+</div>
+
+```sh
+cargo install --path rust/revayat-comic-cli --locked --root . --no-track
+```
+
+<div dir="rtl">
+
+‏⁧پس از قرار گرفتن برنامه در `bin/`، در ویندوز `.\bin\revayat-comic.exe doctor --json` یا در لینوکس `./bin/revayat-comic doctor --json` را اجرا کنید. امضای انتشار عمومی در گردش‌کار محافظت‌شدهٔ GitHub Actions انجام می‌شود.⁩
 
 ### راهنماهای لحن همراه بسته
 
