@@ -163,6 +163,13 @@ fn lossless_pdf_rejects_float_samples_and_keeps_integer_output() -> Result {
         };
         assert!(export_pdf(&[page], &out, &options).is_err());
         assert_eq!(fs::read(&out)?, b"old pdf");
+        let converted = dir.path().join("selected-compression.pdf");
+        let compressed = ExportOptions {
+            quality: 80,
+            ..options
+        };
+        let report = export_pdf(&[ExportPage::new(&path)], &converted, &compressed)?;
+        assert!(report.manifest[0].lossy);
     }
     let doc = source(dir.path())?;
     export_document(

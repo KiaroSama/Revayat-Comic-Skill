@@ -127,6 +127,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install Rust 1.100.1
+        id: toolchain
         shell: bash
         run: |
           set -euo pipefail
@@ -137,8 +138,9 @@ jobs:
         shell: bash
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Test workspace
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
         shell: bash
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --no-fail-fast --locked
       - name: Build and stage the release binary
         shell: bash
         run: |
@@ -258,6 +260,7 @@ jobs:
               assert report["version"] == version, report
               assert report["ok"] is True and report["kernels"].keys() == expected, report
               assert all(result is True for result in report["kernels"].values()), report
+              import shutil
               import tempfile
               import zlib
               import zipfile
@@ -286,6 +289,26 @@ jobs:
                   with zipfile.ZipFile(review) as companion, zipfile.ZipFile(output) as comic:
                       assert "word/document.xml" in companion.namelist() and "0001.png" in comic.namelist()
                   run("qa", "package", "--doc", doc, "--package", output).check_returncode()
+                  bundle = root / "installer source"
+                  shutil.copytree("install", bundle / "install")
+                  shutil.copytree("skills/revayat-comic", bundle / "skills/revayat-comic")
+                  stale = bundle / "target/release" / binary.name
+                  stale.parent.mkdir(parents=True)
+                  stale.write_text("stale executable", encoding="utf-8")
+                  stale.chmod(0o755)
+                  project = root / "target project"
+                  project.mkdir()
+                  env = dict(os.environ)
+                  env.pop("REVAYAT_BIN", None)
+                  env["PATH"] = str(binary.parent) + os.pathsep + env["PATH"]
+                  if os.name == "nt":
+                      launcher = ["pwsh", "-NoProfile", "-File", str(bundle / "install/install.ps1"),
+                                  "-Agent", "codex", "-Scope", "project", "-Path", str(project)]
+                  else:
+                      launcher = ["bash", str(bundle / "install/install.sh"), "--agent", "codex",
+                                  "--scope", "project", "--base", str(project)]
+                  subprocess.run(launcher, env=env, check=True, capture_output=True, timeout=30)
+                  assert (project / ".codex/skills/revayat-comic/SKILL.md").is_file()
               print(json.dumps(report, sort_keys=True))
           finally:
               for log in set(logs.glob("revayat-comic_*.log")) - existing:
