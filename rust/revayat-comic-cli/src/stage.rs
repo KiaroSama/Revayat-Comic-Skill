@@ -584,7 +584,7 @@ fn stage_output(stage: Stage, output: &mut dyn Write) -> Result<i32, StageError>
                 cleanup_edition,
                 ..ExportOptions::default()
             };
-            let comic = export::export_document_with_preflight(&doc.doc, &out, None, &options, |path| {
+            let (comic, review) = export::export_document_with_review(&doc.doc, &out, None, &options, review_docx.as_deref(), |path| {
                 let qa = processing::qa(path, true).map_err(|error| revayat_io::IoError::Invalid(error.to_string()))?;
                 if qa["ok"] != true {
                     let codes = qa["findings"].as_array().into_iter().flatten().filter_map(|finding| {
@@ -596,8 +596,7 @@ fn stage_output(stage: Stage, output: &mut dyn Write) -> Result<i32, StageError>
                 }
                 Ok(())
             }).map_err(failed)?;
-            if let Some(path) = review_docx {
-                let review = reviewdocx::export_review_document(&doc.doc, &path).map_err(failed)?;
+            if let Some(review) = review {
                 json!({"comic":comic,"review":review})
             } else {
                 json!(comic)

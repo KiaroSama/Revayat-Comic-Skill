@@ -8,6 +8,8 @@ use std::{
 };
 
 pub const PENDING_SUFFIX: &str = ".export-pending.json";
+/// Internal entry key. A colon cannot occur in a published page name.
+pub const REVIEW_ENTRY: &str = "review:docx";
 const CONFLICT_SUFFIX: &str = ".export-conflict";
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Progress {
@@ -67,7 +69,25 @@ fn unlink(path: &Path) -> Result<(), IrError> {
 fn out_is_dir(record: &Journal) -> bool {
     record.result["format"] == "dir"
 }
+impl Journal {
+    pub fn review_destination(&self) -> Option<&Path> {
+        self.result
+            .get("review_destination")
+            .and_then(Value::as_str)
+            .map(Path::new)
+    }
+}
+
 fn locations(record: &Journal, name: &str) -> Result<(PathBuf, PathBuf, PathBuf), IrError> {
+    if name == REVIEW_ENTRY
+        && let Some(out) = record.review_destination()
+    {
+        return Ok((
+            out.to_path_buf(),
+            workspace::suffix(out, ".revayat-part")?,
+            workspace::suffix(out, ".revayat-kept")?,
+        ));
+    }
     if !safe_name(name) {
         return Err(bad("invalid published name"));
     }
@@ -129,6 +149,13 @@ pub fn write(
         intent: String::new(),
         progress_hash: String::new(),
     };
+    if entry.review_destination().is_some() {
+        entry.schema = 3;
+        let backup = locations(&entry, REVIEW_ENTRY)?.2;
+        if exists(&backup)? {
+            return Err(bad("review recovery data already exists; recover it first"));
+        }
+    }
     for name in entry.published.keys() {
         let (target, _, _) = locations(&entry, name)?;
         entry.previous.insert(name.clone(), batch::digest(&target)?);
@@ -156,7 +183,18 @@ pub fn read(doc_path: &Path) -> Result<Option<Journal>, IrError> {
     Ok(Some(record))
 }
 pub fn validate(record: &Journal) -> Result<(), IrError> {
-    if record.schema != 2
+    let review = record.review_destination();
+    let expected_schema = if review.is_some() { 3 } else { 2 };
+    if record.schema != expected_schema
+        || review.is_some() != record.published.contains_key(REVIEW_ENTRY)
+        || review.is_some_and(|path| {
+            !path.is_absolute()
+                || path == record.destination
+                || path.components().any(|p| matches!(p, Component::ParentDir))
+                || !path
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("docx"))
+        })
         || !digest(&record.document)
         || !digest(&record.document_after)
         || record.published.is_empty()
@@ -176,7 +214,7 @@ pub fn validate(record: &Journal) -> Result<(), IrError> {
     if !record
         .published
         .iter()
-        .all(|(name, sha)| safe_name(name) && digest(sha))
+        .all(|(name, sha)| (safe_name(name) || name == REVIEW_ENTRY) && digest(sha))
         || record.previous.keys().ne(record.published.keys())
         || record.previous.values().flatten().any(|v| !digest(v))
         || record
@@ -187,7 +225,7 @@ pub fn validate(record: &Journal) -> Result<(), IrError> {
         return Err(bad("invalid published name or digest"));
     }
     if !out_is_dir(record)
-        && (record.published.len() != 1
+        && (record.published.len() != 1 + usize::from(review.is_some())
             || !record
                 .destination
                 .file_name()

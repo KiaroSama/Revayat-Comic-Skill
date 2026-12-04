@@ -91,13 +91,15 @@ fn prepare(
         extension = "jpg".into();
         format = ImageFormat::Jpeg;
     }
-    if pdf {
-        // The PDF writer stores floating-point input at 8 bits per channel.
-        image = match image {
-            image @ DynamicImage::ImageRgb32F(_) => DynamicImage::ImageRgb8(image.into_rgb8()),
-            image @ DynamicImage::ImageRgba32F(_) => DynamicImage::ImageRgba8(image.into_rgba8()),
-            image => image,
-        };
+    if pdf
+        && matches!(
+            image,
+            DynamicImage::ImageRgb32F(_) | DynamicImage::ImageRgba32F(_)
+        )
+    {
+        return Err(invalid(
+            "Lossless PDF cannot preserve floating-point samples; use CBZ or a page folder to retain the original bytes",
+        ));
     }
     let paper = pdf
         .then_some(page.paper.unwrap_or([f64::from(width), f64::from(height)]))
@@ -196,6 +198,9 @@ fn report(
         manifest,
         package_sha256: (format != ExportFormat::Dir)
             .then(|| file_digest(out))
+            .transpose()?,
+        comic_info_sha256: (format == ExportFormat::Dir)
+            .then(|| file_digest(&out.join("ComicInfo.xml")))
             .transpose()?,
         unrendered_pages: Vec::new(),
     })

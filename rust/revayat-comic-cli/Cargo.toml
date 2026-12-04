@@ -1,6 +1,6 @@
 [package]
 name = "revayat-comic-cli"
-version = "2.1.4"
+version = "2.1.5"
 edition = "2024"
 rust-version = "1.100.1"
 publish = false
@@ -55,7 +55,7 @@ version = "1.54"
 features = ["rt-multi-thread"]
 
 [dev-dependencies.zip]
-version = "9.8"
+version = "9.9"
 default-features = false
 features = ["deflate"]
 

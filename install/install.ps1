@@ -22,13 +22,12 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 $candidates = @()
 if ($env:REVAYAT_BIN) { $candidates += $env:REVAYAT_BIN }
 $candidates += (Join-Path $repoRoot 'bin\revayat-comic.exe')
-$candidates += (Join-Path $repoRoot 'target\release\revayat-comic.exe')
 $onPath = Get-Command revayat-comic -CommandType Application -ErrorAction SilentlyContinue
 if ($onPath) { $candidates += $onPath.Path }
 
 $binary = $candidates | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -First 1
 if (-not $binary) {
-    [Console]::Error.WriteLine('{0} [ERROR] [installer] revayat-comic.exe not found; build with "cargo build --release --locked -p revayat-comic-cli" or set REVAYAT_BIN.' -f [DateTime]::UtcNow.ToString('o'))
+    [Console]::Error.WriteLine('{0} [ERROR] [installer] revayat-comic.exe not found; place the signed release in bin/, add it to PATH, or set REVAYAT_BIN.' -f [DateTime]::UtcNow.ToString('o'))
     exit 1
 }
 
