@@ -428,7 +428,7 @@ fn styles() -> Result<Vec<u8>, IoError> {
     Ok(xml.into_inner())
 }
 
-fn export_snapshot(doc: &Value, out: &Path, snapshot: String) -> Result<ReviewReport, IoError> {
+fn validate_output(out: &Path) -> Result<(), IoError> {
     if !out
         .extension()
         .and_then(OsStr::to_str)
@@ -442,6 +442,14 @@ fn export_snapshot(doc: &Value, out: &Path, snapshot: String) -> Result<ReviewRe
     {
         return Err(invalid("Refusing to replace a review symlink"));
     }
+    if out.is_dir() {
+        return Err(invalid("Review output is a directory"));
+    }
+    Ok(())
+}
+
+fn export_snapshot(doc: &Value, out: &Path, snapshot: String) -> Result<ReviewReport, IoError> {
+    validate_output(out)?;
     let meta = &doc["meta"];
     let pages = doc["pages"]
         .as_array()
@@ -550,7 +558,12 @@ pub fn export_review_docx(doc: &Value, out: &Path) -> Result<ReviewReport, IoErr
     export_snapshot(doc, out, digest(&serde_json::to_vec(doc)?))
 }
 
-pub fn export_review_document(doc_path: &Path, out: &Path) -> Result<ReviewReport, IoError> {
+pub(crate) fn validate_destination(
+    doc_path: &Path,
+    doc: &Value,
+    out: &Path,
+) -> Result<std::path::PathBuf, IoError> {
+    validate_output(out)?;
     let root = fs::canonicalize(parent(doc_path))?;
     let target = canonical_destination(out)?;
     if target == fs::canonicalize(doc_path)?
@@ -560,6 +573,8 @@ pub fn export_review_document(doc_path: &Path, out: &Path) -> Result<ReviewRepor
             "sheets",
             "masks",
             "clean",
+            "cleaned",
+            "rendered",
             "final",
             "worksheets",
         ]
@@ -568,8 +583,6 @@ pub fn export_review_document(doc_path: &Path, out: &Path) -> Result<ReviewRepor
     {
         return Err(invalid("Review export overlaps workspace assets"));
     }
-    let payload = read_file(doc_path, 64 << 20)?;
-    let doc: Value = serde_json::from_slice(&payload)?;
     if doc["version"].as_u64() != Some(1) {
         return Err(invalid("Unsupported chapter schema"));
     }
@@ -579,5 +592,29 @@ pub fn export_review_document(doc_path: &Path, out: &Path) -> Result<ReviewRepor
     {
         return Err(invalid("Review export overlaps the source"));
     }
+    Ok(target)
+}
+
+pub fn export_review_document(doc_path: &Path, out: &Path) -> Result<ReviewReport, IoError> {
+    let payload = read_file(doc_path, 64 << 20)?;
+    let doc: Value = serde_json::from_slice(&payload)?;
+    let target = validate_destination(doc_path, &doc, out)?;
+    let _claim = revayat_ir::workspace::destination_claim(&target, doc_path)?;
     export_snapshot(&doc, out, digest(&payload))
+}
+
+pub(crate) fn stage_review(
+    snapshot: &[u8],
+    target: &Path,
+    staged: &Path,
+) -> Result<ReviewReport, IoError> {
+    let temp = tempfile::Builder::new()
+        .suffix(".docx")
+        .tempfile_in(parent(target))?
+        .into_temp_path();
+    let mut report = export_snapshot(&serde_json::from_slice(snapshot)?, &temp, digest(snapshot))?;
+    temp.persist_noclobber(staged)
+        .map_err(|error| error.error)?;
+    report.path = target.to_path_buf();
+    Ok(report)
 }

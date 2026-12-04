@@ -232,13 +232,6 @@ fn check_dir(
         }
     }
     report.pages_found = names.len();
-    if !path.join("ComicInfo.xml").is_file() {
-        report.add(
-            "archive-metadata",
-            path.display().to_string(),
-            "ComicInfo.xml is missing",
-        );
-    }
     for (index, i) in natural_sort_order(&names).into_iter().enumerate() {
         let name = &names[i];
         let payload = read_file(&path.join(name), MAX_MEMBER_BYTES)?;
@@ -325,6 +318,18 @@ pub fn check_package(package: &Path, doc_path: &Path) -> Result<PackageReport, I
     };
     let rows = match evidence(&doc, package, format) {
         Ok(evidence) => {
+            if format == ExportFormat::Dir {
+                let metadata = package.join("ComicInfo.xml");
+                match evidence["comic_info_sha256"].as_str() {
+                    None => report.add("archive-evidence", &location, "This folder has no recorded ComicInfo.xml digest; re-export it before verification"),
+                    Some(expected) if metadata.symlink_metadata().is_ok_and(|file| file.is_file()) => {
+                        if file_digest(&metadata)? != expected {
+                            report.add("archive-metadata", &location, "ComicInfo.xml differs from the exported edition");
+                        }
+                    }
+                    Some(_) => report.add("archive-metadata", &location, "ComicInfo.xml is missing or is not a regular file"),
+                }
+            }
             if let Some(hash) = evidence["package_sha256"].as_str()
                 && file_digest(package)? != hash
             {

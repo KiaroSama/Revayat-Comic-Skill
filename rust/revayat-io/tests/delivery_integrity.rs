@@ -1,0 +1,257 @@
+use std::{fs, path::Path};
+
+use image::{DynamicImage, ImageBuffer, Rgb, RgbImage, Rgba};
+use revayat_io::{
+    ExportFormat, ExportOptions, ExportPage, ImportOptions, export::export_document_with_review,
+    export_document, import_input, package::check_package, writers::export_pdf,
+};
+use serde_json::Value;
+
+type Result = std::result::Result<(), Box<dyn std::error::Error>>;
+
+fn source(root: &Path) -> std::result::Result<std::path::PathBuf, Box<dyn std::error::Error>> {
+    let page = root.join("page.png");
+    RgbImage::from_pixel(24, 30, Rgb([210, 220, 230])).save(&page)?;
+    Ok(import_input(&page, &root.join("work"), &ImportOptions::default())?.document)
+}
+
+#[test]
+fn rejected_review_preserves_the_previous_delivery_and_chapter() -> Result {
+    let dir = tempfile::tempdir()?;
+    let doc = source(dir.path())?;
+    let old = fs::read(&doc)?;
+    let output = dir.path().join("already approved.cbz");
+    fs::write(&output, b"old comic")?;
+    let occupied = dir.path().join("occupied.docx");
+    fs::create_dir(&occupied)?;
+    for review in [
+        dir.path().join("wrong.pdf"),
+        occupied,
+        output.join("review.docx"),
+    ] {
+        assert!(
+            export_document_with_review(
+                &doc,
+                &output,
+                None,
+                &ExportOptions::default(),
+                Some(&review),
+                |_| Ok(())
+            )
+            .is_err()
+        );
+        assert_eq!(fs::read(&output)?, b"old comic");
+        assert_eq!(fs::read(&doc)?, old);
+        assert!(!revayat_ir::journal::path_for(&doc)?.exists());
+        assert!(
+            !dir.path()
+                .join("already approved.cbz.revayat-part")
+                .exists()
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn paired_review_matches_the_committed_snapshot_for_every_format() -> Result {
+    let dir = tempfile::tempdir()?;
+    let doc = source(dir.path())?;
+    for name in ["issue.cbz", "issue.pdf", "pages out"] {
+        let out = dir.path().join(name);
+        let review = if name == "pages out" {
+            out.join("notes.docx")
+        } else {
+            dir.path().join("notes.docx")
+        };
+        for _ in 0..2 {
+            let (_, companion) = export_document_with_review(
+                &doc,
+                &out,
+                None,
+                &ExportOptions::default(),
+                Some(&review),
+                |_| Ok(()),
+            )?;
+            let companion = companion.ok_or("missing review")?;
+            assert_eq!(companion.path, review);
+            assert_eq!(
+                companion.snapshot_sha256,
+                revayat_ir::ir::sha256_file(&doc)?
+            );
+            assert!(
+                zip::ZipArchive::new(fs::File::open(&review)?)?
+                    .by_name("word/document.xml")
+                    .is_ok()
+            );
+            assert!(check_package(&out, &doc)?.ok);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn directory_verification_checks_metadata_and_keeps_sidecars() -> Result {
+    let dir = tempfile::tempdir()?;
+    let doc = source(dir.path())?;
+    let out = dir.path().join("book");
+    export_document(&doc, &out, None, &ExportOptions::default())?;
+    fs::write(out.join("translation-log.md"), "reviewed")?;
+    assert!(check_package(&out, &doc)?.ok);
+    let metadata = out.join("ComicInfo.xml");
+    let original = fs::read(&metadata)?;
+    for changed in [
+        b"".as_slice(),
+        b"<ComicInfo",
+        b"<ComicInfo><PageCount>9</PageCount></ComicInfo>",
+    ] {
+        fs::write(&metadata, changed)?;
+        assert!(
+            check_package(&out, &doc)?
+                .findings
+                .iter()
+                .any(|finding| finding.code == "archive-metadata")
+        );
+    }
+    fs::write(metadata, original)?;
+    assert!(check_package(&out, &doc)?.ok);
+    let mut legacy: Value = serde_json::from_slice(&fs::read(&doc)?)?;
+    let stamp = &mut legacy["stages"]["export"];
+    stamp
+        .as_object_mut()
+        .ok_or("stamp")?
+        .remove("comic_info_sha256");
+    for entry in stamp["editions"]
+        .as_object_mut()
+        .ok_or("editions")?
+        .values_mut()
+    {
+        entry
+            .as_object_mut()
+            .ok_or("edition")?
+            .remove("comic_info_sha256");
+    }
+    fs::write(&doc, serde_json::to_vec(&legacy)?)?;
+    assert!(!check_package(&out, &doc)?.ok);
+    export_document(&doc, &out, None, &ExportOptions::default())?;
+    assert!(check_package(&out, &doc)?.ok);
+    assert_eq!(
+        fs::read_to_string(out.join("translation-log.md"))?,
+        "reviewed"
+    );
+    Ok(())
+}
+
+#[test]
+fn lossless_pdf_rejects_float_samples_and_keeps_integer_output() -> Result {
+    let dir = tempfile::tempdir()?;
+    let out = dir.path().join("prior.pdf");
+    fs::write(&out, b"old pdf")?;
+    for image in [
+        DynamicImage::ImageRgb32F(ImageBuffer::from_pixel(8, 8, Rgb([0.5001, 0.5002, 0.5003]))),
+        DynamicImage::ImageRgba32F(ImageBuffer::from_pixel(
+            8,
+            8,
+            Rgba([0.5001, 0.5002, 0.5003, 0.8001]),
+        )),
+    ] {
+        let path = dir.path().join("linear.tiff");
+        image.save(&path)?;
+        let page = ExportPage::new(&path);
+        let options = ExportOptions {
+            draft: true,
+            ..Default::default()
+        };
+        assert!(export_pdf(&[page], &out, &options).is_err());
+        assert_eq!(fs::read(&out)?, b"old pdf");
+    }
+    let doc = source(dir.path())?;
+    export_document(
+        &doc,
+        &out,
+        Some(ExportFormat::Pdf),
+        &ExportOptions::default(),
+    )?;
+    assert!(check_package(&out, &doc)?.ok);
+    Ok(())
+}
+
+#[test]
+fn import_medians_use_both_middle_observations() -> Result {
+    let dir = tempfile::tempdir()?;
+    let pages = dir.path().join("pages");
+    fs::create_dir(&pages)?;
+    for (i, (w, h)) in [(81, 180), (120, 101), (94, 160)].into_iter().enumerate() {
+        RgbImage::new(w, h).save(pages.join(format!("{i}.png")))?;
+        let report = import_input(
+            &pages,
+            &dir.path().join(format!("work-{i}")),
+            &ImportOptions::default(),
+        )?;
+        assert_eq!(
+            report.median_size,
+            [[81.0, 180.0], [100.5, 140.5], [94.0, 160.0]][i]
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn interrupted_pair_recovers_both_outputs_or_rolls_back_both() -> Result {
+    use revayat_ir::{ir, journal};
+    use serde_json::json;
+    use std::collections::BTreeMap;
+
+    for missing_companion_stage in [false, true] {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path();
+        let doc = source(root)?;
+        let original_doc = fs::read(&doc)?;
+        let primary = root.join("book.cbz");
+        let companion = root.join("notes.docx");
+        fs::write(&primary, b"previous comic")?;
+        fs::write(&companion, b"previous review")?;
+        let primary_stage = root.join("book.cbz.revayat-part");
+        let companion_stage = root.join("notes.docx.revayat-part");
+        fs::write(&primary_stage, b"new comic")?;
+        fs::write(&companion_stage, b"new review")?;
+        let mut after = ir::load_doc(&doc)?;
+        after.stages.insert("export".into(), json!({"tested":true}));
+        journal::write(
+            &doc,
+            &primary,
+            BTreeMap::from([
+                ("book.cbz".into(), ir::sha256_file(&primary_stage)?),
+                (
+                    journal::REVIEW_ENTRY.into(),
+                    ir::sha256_file(&companion_stage)?,
+                ),
+            ]),
+            json!({"format":"cbz","review_destination":companion}),
+            json!({}),
+            &after,
+            BTreeMap::new(),
+        )?;
+        let backups = root.join("book.cbz.revayat-kept");
+        fs::create_dir(&backups)?;
+        fs::rename(&primary, backups.join("book.cbz"))?;
+        fs::rename(&primary_stage, &primary)?;
+        if missing_companion_stage {
+            fs::remove_file(&companion_stage)?;
+        }
+        assert!(revayat_io::export::reconcile_pending(&doc)?);
+        if missing_companion_stage {
+            assert_eq!(fs::read(&primary)?, b"previous comic");
+            assert_eq!(fs::read(&companion)?, b"previous review");
+            assert_eq!(fs::read(&doc)?, original_doc);
+        } else {
+            assert_eq!(fs::read(&primary)?, b"new comic");
+            assert_eq!(fs::read(&companion)?, b"new review");
+            assert_eq!(fs::read(&doc)?, ir::json_bytes(&after)?);
+        }
+        assert!(!journal::path_for(&doc)?.exists());
+        assert!(!companion_stage.exists());
+        assert!(!backups.exists());
+        assert!(!root.join("notes.docx.revayat-kept").exists());
+    }
+    Ok(())
+}
