@@ -72,7 +72,7 @@ strict QA and ordinary export.
 
 `revayat-comic serve --stdio` uses newline-delimited MCP JSON-RPC. Each tool's `arguments.args` array contains the same flags and values as the CLI subcommand. `revayat-comic serve --http 127.0.0.1:8080` runs loopback REST. Set `REVAYAT_HTTP_TOKEN` before starting it and send that value in `X-Revayat-Token`. Use `GET /tools` or `POST /tools/<stage>` with `{"args":[...]}`.
 
-Paired comic and Word exports stage both files before replacing a previous delivery. If either destination is invalid, correct it and rerun the same command. A page folder records the SHA-256 of `ComicInfo.xml`. Re-export folders created before 2.1.5 once to establish that evidence. Lossless PDF requires 8-bit or 16-bit integer samples. Choose CBZ or a page folder to preserve floating-point TIFF data.
+Paired comic and Word exports stage both files before replacing a previous delivery. If either destination is invalid, correct it and rerun the same command. A page folder records the SHA-256 of `ComicInfo.xml`. Re-export folders created before 2.1.5 once to establish that evidence. Lossless PDF requires 8-bit or 16-bit integer samples. For an unchanged floating-point TIFF, use `export --draft` to a CBZ or page folder at the default quality of zero. A rendered or cleaned artifact takes precedence. Nonzero library export quality converts non-JPEG pages to JPEG. Cleaning, lettering and certified delivery require integer samples. Keep the source TIFF and import a separate 8-bit or 16-bit working copy for those stages.
 
 ## Kernel commands
 

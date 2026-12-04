@@ -98,7 +98,7 @@ fn prepare(
         )
     {
         return Err(invalid(
-            "Lossless PDF cannot preserve floating-point samples; use CBZ or a page folder to retain the original bytes",
+            "Lossless PDF requires integer samples. Use a draft CBZ or page folder at quality zero to archive an unchanged floating-point page.",
         ));
     }
     let paper = pdf
