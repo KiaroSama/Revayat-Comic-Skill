@@ -175,7 +175,7 @@ fn restored_canonical_literal_reaches_strict_qa_and_lossless_export() {
 
 #[test]
 fn document_and_voice_keep_the_same_literal_bytes_while_normalizing_surrounding_prose() {
-    const LABELS: &str = "001.jpg و 1.0beta و 1.2.3+123 و v1.2.3+build.17 و 1e+3.txt و scan۱۲.png و scan١٢.png و scanكي۱۲.png و scanكي.png و ۱۲.txt و ١٢.txt و N۱۲ و user۱2@example.test و «https://example.test/search?q=O'Reilly&n=12»";
+    const LABELS: &str = "001.jpg و 1.0beta و 1.2.3+123 و v1.2.3+build.17 و 1e+3.txt و 1+2.txt و scan۱۲.png و scan١٢.png و scanكي۱۲.png و _scanكي۱۲.png و scanكي.png و ۱۲.txt و ١٢.txt و N۱۲ و user۱2@example.test و «https://example.test/search?q=O'Reilly&n=12»";
     const URL: &str = "https://example.test/O'Reilly?q=12";
     const CODE: &str = "`print(\"كي\",  12)` و ``echo `n`  12``";
     const FENCE: &str = "  ```py\r\nprint(\"كي\",  12)\r\n  ```  ";

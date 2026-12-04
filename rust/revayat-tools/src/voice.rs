@@ -15,7 +15,7 @@ const PLD: &str = "ء-يٮ-ەۺ-ۼۿ\u{064b}-\u{0652}\u{0670}";
 const AR: &str = "ء-يٮ-ەۺ-ۼۿ۰-۹٠-٩\u{200c}";
 static PROTECT: LazyLock<Result<Regex, fancy_regex::Error>> = LazyLock::new(|| {
     Regex::new(&format!(
-        r"{FENCE}|{CODE}|(?m:^(?: {{4,}}|\t)\S[^\r\n]*$)|{URL}|{EMAIL}|{SEMVER_BUILD}|\bv\d+(?:\.\d+)+\b|\b\d+\.\d+\.\d+\b|(?P<filename>{LATIN_FILENAME})|\x00"
+        r"{FENCE}|{CODE}|(?m:^(?: {{4,}}|\t)\S[^\r\n]*$)|{URL}|{EMAIL}|{SEMVER_BUILD}|(?P<filename>{LATIN_FILENAME})|\bv\d+(?:\.\d+)+\b|\b\d+\.\d+\.\d+\b|\x00"
     ))
 });
 const IDIOMS: &str =

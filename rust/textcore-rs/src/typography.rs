@@ -1,6 +1,6 @@
 //! Shared numeral policy for Persian document and prose editing.
 
-use crate::port::{CODE, DIGIT_PREFIXED_IDENTIFIER, FENCE, SEMVER_BUILD, URL};
+use crate::port::{CODE, DIGIT_PREFIXED_IDENTIFIER, FENCE, LATIN_FILENAME, SEMVER_BUILD, URL};
 use fancy_regex::Regex;
 use std::{borrow::Cow, sync::LazyLock};
 
@@ -16,7 +16,7 @@ static NUMBER_TOKEN: LazyLock<Result<Regex, fancy_regex::Error>> = LazyLock::new
 });
 static GUARDS: LazyLock<Result<Regex, fancy_regex::Error>> = LazyLock::new(|| {
     Regex::new(&format!(
-        r"(?i){FENCE}|{CODE}|{URL}|{EMAIL}|{SEMVER_BUILD}|{LATIN_TOKEN}|{DIGIT_PREFIXED_IDENTIFIER}"
+        r"(?i){FENCE}|{CODE}|{URL}|{EMAIL}|{SEMVER_BUILD}|{LATIN_FILENAME}|{LATIN_TOKEN}|{DIGIT_PREFIXED_IDENTIFIER}"
     ))
 });
 
