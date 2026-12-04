@@ -14,7 +14,7 @@ static FENCES: LazyLock<std::result::Result<Fancy, fancy_regex::Error>> =
     LazyLock::new(|| Fancy::new(FENCE));
 static PROTECTED: LazyLock<std::result::Result<Fancy, fancy_regex::Error>> = LazyLock::new(|| {
     Fancy::new(&format!(
-        r"(?i){FENCE}|{CODE}|{URL}|{EMAIL}|{SEMVER_BUILD}|{DIGIT_PREFIXED_IDENTIFIER}|{NUMBER}|{LATIN_TOKEN}"
+        r"(?i){FENCE}|{CODE}|{URL}|{EMAIL}|{SEMVER_BUILD}|{LATIN_FILENAME}|{DIGIT_PREFIXED_IDENTIFIER}|{NUMBER}|{LATIN_TOKEN}"
     ))
 });
 static ADDRESSES: LazyLock<std::result::Result<Fancy, fancy_regex::Error>> = LazyLock::new(|| {

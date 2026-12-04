@@ -39,7 +39,8 @@ pub const DIGIT_PREFIXED_IDENTIFIER: &str = concat!(
 );
 /// Latin- or underscore-leading labels with at least one digit, such as scan۱۲.png.
 pub const LATIN_DIGIT_IDENTIFIER: &str = r"\b[A-Za-z_][A-Za-z_.'’-]*\d[A-Za-z\d_.'’-]*\b";
-pub const LATIN_FILENAME: &str = r"\b[A-Za-z][\w.'’-]*\.[A-Za-z][A-Za-z\d_]*\b";
+/// A complete filename with a Latin extension, including numeric and underscore stems.
+pub const LATIN_FILENAME: &str = r"\b[A-Za-z_\d][\w.'’+-]*\.[A-Za-z][A-Za-z\d_]*\b";
 const TRAILING_ADDRESS: &str = ".!?؟…)]}»›\"'”’";
 const PERSIAN_LETTERS: &str = r"[ء-غف-يٮ-ۓۺ-ۿ]";
 const PERSIAN: &str =
@@ -49,7 +50,7 @@ static LINES: LazyLock<Result<Regex, regex::Error>> = LazyLock::new(|| Regex::ne
 static FENCES: LazyLock<Result<FancyRegex, fancy_regex::Error>> = LazyLock::new(|| fancy(FENCE));
 static PROTECTED: LazyLock<Result<FancyRegex, fancy_regex::Error>> = LazyLock::new(|| {
     fancy(&format!(
-        "{FENCE}|{CODE}|(?P<address>{})|{SEMVER_BUILD}|{DIGIT_PREFIXED_IDENTIFIER}|{LATIN_FILENAME}|{LATIN_DIGIT_IDENTIFIER}|{PY_BOUNDARY}(?:[A-Za-z]\\.){{2,}}|{PY_BOUNDARY}(?i:Mr|Mrs|Ms|Dr|Prof|St|vs)\\.(?={PY_SPACE})",
+        "{FENCE}|{CODE}|(?P<address>{})|{SEMVER_BUILD}|{LATIN_FILENAME}|{DIGIT_PREFIXED_IDENTIFIER}|{LATIN_DIGIT_IDENTIFIER}|{PY_BOUNDARY}(?:[A-Za-z]\\.){{2,}}|{PY_BOUNDARY}(?i:Mr|Mrs|Ms|Dr|Prof|St|vs)\\.(?={PY_SPACE})",
         addresses(),
     ))
 });
