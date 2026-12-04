@@ -12,12 +12,14 @@ const RLI: char = '\u{2067}';
 const PDI: char = '\u{2069}';
 const LOCK: &str = "\u{200f}\u{2067}";
 const LINE_PATTERN: &str = r"\r\n|[\r\n\x0b\x0c\x85\u{2028}\u{2029}]";
-const FENCE: &str = concat!(
-    r"(?ms:^ {0,3}(?P<fence>(?P<marker>[`~])(?P=marker){2,})(?!(?P=marker))[^\n]*\n.*?",
+pub const FENCE: &str = concat!(
+    // A backtick in a backtick fence's info string makes this an inline-code candidate.
+    r"(?ms:^ {0,3}(?!`{3,}(?!`)[^`\r\n\x85\u{2028}\u{2029}]*`)",
+    r"(?P<fence>(?P<marker>[`~])(?P=marker){2,})(?!(?P=marker))[^\n]*\n.*?",
     r"(?:^ {0,3}(?P=fence)(?P=marker)*[ \t]*(?=\r?$)|\z))",
 );
-const CODE: &str = r"(?P<code>`+)[^\r\n]*?(?P=code)";
-const URL: &str = r#"(?i:https?://|www\.)[^\s\x1c-\x1f<>"'«»\u{2066}-\u{2069}`]+"#;
+pub const CODE: &str = r"(?<!`)(?P<code>`+)(?!`)[^\r\n]*?(?<!`)(?P=code)(?!`)";
+pub const URL: &str = r#"(?i:https?://|www\.)[^\s\x1c-\x1f<>"«»\u{2066}-\u{2069}`]+"#;
 const PY_BOUNDARY: &str =
     r"(?:(?<![\p{L}\p{N}_])(?=[\p{L}\p{N}_])|(?<=[\p{L}\p{N}_])(?![\p{L}\p{N}_]))";
 const PY_SPACE: &str = r"[\s\x1c-\x1f]";
@@ -32,9 +34,12 @@ pub const SEMVER_BUILD: &str = concat!(
 );
 /// A technical token candidate that a digit normalizer can check as a whole number.
 pub const DIGIT_PREFIXED_IDENTIFIER: &str = concat!(
-    r"\b[0-9][0-9_.'’-]*(?:[eE][+\-−]?\d+|[A-Za-z])",
+    r"\b\d[\d_.'’-]*(?:[eE][+\-−]?\d+|[A-Za-z])",
     r"(?:[eE]\+\d|[A-Za-z\d_.'’−-])*\b",
 );
+/// Latin- or underscore-leading labels with at least one digit, such as scan۱۲.png.
+pub const LATIN_DIGIT_IDENTIFIER: &str = r"\b[A-Za-z_][A-Za-z_.'’-]*\d[A-Za-z\d_.'’-]*\b";
+pub const LATIN_FILENAME: &str = r"\b[A-Za-z][\w.'’-]*\.[A-Za-z][A-Za-z\d_]*\b";
 const TRAILING_ADDRESS: &str = ".!?؟…)]}»›\"'”’";
 const PERSIAN_LETTERS: &str = r"[ء-غف-يٮ-ۓۺ-ۿ]";
 const PERSIAN: &str =
@@ -44,7 +49,7 @@ static LINES: LazyLock<Result<Regex, regex::Error>> = LazyLock::new(|| Regex::ne
 static FENCES: LazyLock<Result<FancyRegex, fancy_regex::Error>> = LazyLock::new(|| fancy(FENCE));
 static PROTECTED: LazyLock<Result<FancyRegex, fancy_regex::Error>> = LazyLock::new(|| {
     fancy(&format!(
-        "{FENCE}|{CODE}|(?P<address>{})|{SEMVER_BUILD}|{DIGIT_PREFIXED_IDENTIFIER}|{PY_BOUNDARY}(?:[A-Za-z]\\.){{2,}}|{PY_BOUNDARY}(?i:Mr|Mrs|Ms|Dr|Prof|St|vs)\\.(?={PY_SPACE})",
+        "{FENCE}|{CODE}|(?P<address>{})|{SEMVER_BUILD}|{DIGIT_PREFIXED_IDENTIFIER}|{LATIN_FILENAME}|{LATIN_DIGIT_IDENTIFIER}|{PY_BOUNDARY}(?:[A-Za-z]\\.){{2,}}|{PY_BOUNDARY}(?i:Mr|Mrs|Ms|Dr|Prof|St|vs)\\.(?={PY_SPACE})",
         addresses(),
     ))
 });

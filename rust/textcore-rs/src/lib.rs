@@ -4,3 +4,4 @@
 
 pub mod lettering;
 pub mod port;
+pub mod typography;

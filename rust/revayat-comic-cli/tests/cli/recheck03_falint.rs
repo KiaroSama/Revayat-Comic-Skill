@@ -172,3 +172,122 @@ fn restored_canonical_literal_reaches_strict_qa_and_lossless_export() {
         source
     );
 }
+
+#[test]
+fn document_and_voice_keep_the_same_literal_bytes_while_normalizing_surrounding_prose() {
+    const LABELS: &str = "001.jpg و 1.0beta و 1.2.3+123 و v1.2.3+build.17 و 1e+3.txt و scan۱۲.png و scan١٢.png و scanكي۱۲.png و scanكي.png و ۱۲.txt و ١٢.txt و N۱۲ و user۱2@example.test و «https://example.test/search?q=O'Reilly&n=12»";
+    const URL: &str = "https://example.test/O'Reilly?q=12";
+    const CODE: &str = "`print(\"كي\",  12)` و ``echo `n`  12``";
+    const FENCE: &str = "  ```py\r\nprint(\"كي\",  12)\r\n  ```  ";
+    for (mode, normalized) in [
+        ("persian", "۲e+۳-۴e+۳ و ۲e-۳ و ۱۲ و ۰۷:۳۰"),
+        ("latin", "2e+3-4e+3 و 2e-3 و 12 و 07:30"),
+        ("keep", "2e+3-4e+3 و 2e-٣ و 12 و 07:30"),
+    ] {
+        let fixture = imported();
+        let source = fs::read(fixture.cwd.join("source.png")).unwrap();
+        let prose_label = if mode == "persian" {
+            "_۴۲کتاب"
+        } else {
+            "_42کتاب"
+        };
+        let examples = [
+            (
+                format!("این نام‌ها را کپی کن: {LABELS}."),
+                format!("این نام‌ها را کپی کن: {LABELS}."),
+            ),
+            (
+                format!("روی {URL} بزن و بعد _42كتاب را باز کن."),
+                format!("روی {URL} بزن و بعد {prose_label} را باز کن."),
+            ),
+            (
+                format!(
+                    "این دستورها را عیناً بنویس: {CODE}، سپس 2e+3-4e+3 و 2e-٣ و 12 و 07:30 را بنویس."
+                ),
+                format!("این دستورها را عیناً بنویس: {CODE}، سپس {normalized} را بنویس."),
+            ),
+            (
+                format!("{FENCE}\r\nدر ادامه برای نمونه 2e+3-4e+3 و 2e-٣ و 12 و 07:30 مورد داریم."),
+                format!("{FENCE}\r\nدر ادامه برای نمونه {normalized} مورد داریم."),
+            ),
+            (
+                "```x``` متن 2e+3-4e+3 و 2e-٣ و 12 و 07:30\nدر ادامه 2e+3-4e+3 و 2e-٣ و 12 و 07:30"
+                    .into(),
+                format!("```x``` متن {normalized}\nدر ادامه {normalized}"),
+            ),
+            (
+                "  ~~~\nprintln!(\"كي  12\");  ".into(),
+                "  ~~~\nprintln!(\"كي  12\");  ".into(),
+            ),
+        ];
+        let mut doc = document(&fixture);
+        doc["pages"][0]["regions"] = examples.iter().enumerate().map(|(i, (before, _))| {
+            json!({"id": format!("lit{i}"), "kind":"caption", "bbox":[30,30,220,120], "source_text":"Reference.", "target_text":before, "locked":true})
+        }).collect();
+        write_document(&fixture, &doc);
+        let original = fs::read(fixture.cwd.join(DOC)).unwrap();
+        let check = fixture.run(&["falint", "check", "--doc", DOC, "--digits", mode], b"");
+        assert!(matches!(check.status.code(), Some(0 | 1)), "{check:?}");
+        assert_eq!(fs::read(fixture.cwd.join(DOC)).unwrap(), original);
+        success(&fixture.run(&["falint", "fix", "--doc", DOC, "--digits", mode], b""));
+        let after = document(&fixture);
+        for (i, (before, expected)) in examples.iter().enumerate() {
+            assert_eq!(
+                after["pages"][0]["regions"][i]["target_text"],
+                expected.replace("\r\n", "\n"),
+                "falint {mode} input {before:?}"
+            );
+            let path = fixture.cwd.join("voice.txt");
+            fs::write(&path, before).unwrap();
+            let check = fixture.run(
+                &["voice", "lint", "--check", "--digits", mode, "voice.txt"],
+                b"",
+            );
+            assert!(matches!(check.status.code(), Some(0 | 1)), "{check:?}");
+            assert_eq!(fs::read_to_string(&path).unwrap(), *before);
+            success(&fixture.run(
+                &["voice", "lint", "--fix", "--digits", mode, "voice.txt"],
+                b"",
+            ));
+            assert_eq!(
+                fs::read_to_string(&path).unwrap(),
+                *expected,
+                "voice {mode} input {before:?}"
+            );
+            let repeated = fixture.run(
+                &["voice", "lint", "--fix", "--digits", mode, "voice.txt"],
+                b"",
+            );
+            success(&repeated);
+            assert_eq!(json_stdout(&repeated)["changes"], json!([]));
+            let fixed = fs::read(&path).unwrap();
+            success(&fixture.run(
+                &["voice", "lint", "--check", "--digits", mode, "voice.txt"],
+                b"",
+            ));
+            assert_eq!(fs::read(&path).unwrap(), fixed);
+        }
+        let mostly_latin = fixture.cwd.join("mostly-latin.txt");
+        fs::write(&mostly_latin, "Use scanكي.png و ساعت 12.\r\n").unwrap();
+        success(&fixture.run(
+            &[
+                "voice",
+                "lint",
+                "--fix",
+                "--digits",
+                mode,
+                "mostly-latin.txt",
+            ],
+            b"",
+        ));
+        assert_eq!(
+            fs::read_to_string(&mostly_latin).unwrap(),
+            "\u{2067}Use scanكي.png و ساعت 12.\u{2069}\r\n"
+        );
+        let repeated = fixture.run(&["falint", "fix", "--doc", DOC, "--digits", mode], b"");
+        success(&repeated);
+        assert_eq!(json_stdout(&repeated)["changed"], 0);
+        success(&fixture.run(&["falint", "check", "--doc", DOC, "--digits", mode], b""));
+        assert_eq!(fs::read(fixture.cwd.join("source.png")).unwrap(), source);
+    }
+}
