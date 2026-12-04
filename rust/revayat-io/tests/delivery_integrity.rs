@@ -204,6 +204,65 @@ fn import_medians_use_both_middle_observations() -> Result {
 }
 
 #[test]
+fn paired_journal_refuses_a_document_edited_during_staging() -> Result {
+    use revayat_ir::{ir, journal};
+    use serde_json::json;
+    use std::collections::BTreeMap;
+
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    let doc = source(root)?;
+    let original = ir::sha256_file(&doc)?;
+    let mut after = ir::load_doc(&doc)?;
+    after.stages.insert("export".into(), json!({"tested":true}));
+    let primary = root.join("book.cbz");
+    let review = root.join("review notes.docx");
+    fs::write(&primary, b"previous comic")?;
+    fs::write(&review, b"previous review")?;
+    fs::write(root.join("book.cbz.revayat-part"), b"new comic")?;
+    fs::write(root.join("review notes.docx.revayat-part"), b"new review")?;
+
+    let prepare = |before: &str, document: &revayat_ir::ComicDocument| {
+        journal::write_for_generation(
+            &doc,
+            &primary,
+            BTreeMap::from([
+                ("book.cbz".into(), ir::sha256_bytes(b"new comic")),
+                (
+                    journal::REVIEW_ENTRY.into(),
+                    ir::sha256_bytes(b"new review"),
+                ),
+            ]),
+            json!({"format":"cbz","review_destination":review}),
+            json!({}),
+            (before, document),
+            BTreeMap::new(),
+        )
+    };
+
+    let mut edited = ir::load_doc(&doc)?;
+    edited.meta.insert("title".into(), json!("External edit"));
+    ir::save_doc(&edited, &doc)?;
+    let edited_sha = ir::sha256_file(&doc)?;
+    assert_eq!(
+        prepare(&original, &after).err().map(|error| error.code()),
+        Some("transaction_conflict")
+    );
+    assert_eq!(ir::sha256_file(&doc)?, edited_sha);
+    assert_eq!(fs::read(&primary)?, b"previous comic");
+    assert_eq!(fs::read(&review)?, b"previous review");
+    assert!(!journal::path_for(&doc)?.exists());
+
+    edited
+        .stages
+        .insert("export".into(), json!({"tested":true}));
+    let record = prepare(&edited_sha, &edited)?;
+    assert_eq!(record.document, edited_sha);
+    assert_eq!(record.schema, 3);
+    Ok(())
+}
+
+#[test]
 fn interrupted_pair_recovers_both_outputs_or_rolls_back_both() -> Result {
     use revayat_ir::{ir, journal};
     use serde_json::json;

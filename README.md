@@ -59,6 +59,8 @@ Prebuilt release binaries and CI cover four 64-bit targets:
 
 Version `2.1.5` stages the comic and its Word companion together, checks folder metadata during package QA, and refuses to reduce floating-point TIFF samples in lossless PDFs. To archive an unchanged floating-point TIFF, export a draft CBZ or page folder at the default quality of zero. Export uses any rendered or cleaned page in preference to the source. Cleaning, lettering and certified delivery require 8-bit or 16-bit integer samples.
 
+Strict QA checks legibility against the delivered outline around each native glyph. Both Persian editing commands preserve filenames, URLs, email addresses, version labels and code while formatting numbers in prose. [Delivery and recovery guide](skills/revayat-comic/references/recovery.md)
+
 Version `2.1.4` fixes strict QA for supported rotated outlines and fits outlined manual lines to the space available. Persian numeral cleanup preserves filenames and version strings, including build metadata, and formats scientific ranges as numbers. To repair a document affected by an older formatter, restore the exact text from the trusted worksheet before rerunning the pipeline. [Recovery details](docs/reviews/2026-12-03-recheck.md#exact-technical-literals-in-persian-text)
 
 Choose the ZIP for your 64-bit target. It contains `revayat-comic` on Linux or `revayat-comic.exe` on Windows. [GitHub Releases](https://github.com/KiaroSama/Revayat-Comic-Skill/releases) · [Source tags](https://github.com/KiaroSama/Revayat-Comic-Skill/tags)

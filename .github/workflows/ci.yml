@@ -292,6 +292,7 @@ jobs:
                   bundle = root / "installer source"
                   shutil.copytree("install", bundle / "install")
                   shutil.copytree("skills/revayat-comic", bundle / "skills/revayat-comic")
+                  (bundle / "bin" / binary.name).mkdir(parents=True)
                   stale = bundle / "target/release" / binary.name
                   stale.parent.mkdir(parents=True)
                   stale.write_text("stale executable", encoding="utf-8")
