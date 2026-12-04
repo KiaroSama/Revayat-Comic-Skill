@@ -161,7 +161,8 @@ fn lossless_pdf_rejects_float_samples_and_keeps_integer_output() -> Result {
             draft: true,
             ..Default::default()
         };
-        assert!(export_pdf(&[page], &out, &options).is_err());
+        let refusal = export_pdf(&[page], &out, &options).expect_err("float lossless PDF");
+        assert!(refusal.to_string().contains("draft CBZ"));
         assert_eq!(fs::read(&out)?, b"old pdf");
         let converted = dir.path().join("selected-compression.pdf");
         let compressed = ExportOptions {

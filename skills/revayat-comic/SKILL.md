@@ -638,11 +638,13 @@ revayat-comic qa package --doc "$WORK/comic.json" \
 `--out` decides the format: `.cbz`, `.pdf`, or a folder.
 
 When an editable Word translation/review companion is requested, read
-`references/native-documents.md` and run the shipped `review-docx` stage. Use `export --review-docx` when both deliverables must come from the same snapshot. For floating-point TIFF originals, choose CBZ or a page folder to preserve native samples.
+`references/native-documents.md` and run the shipped `review-docx` stage. Use `export --review-docx` when both deliverables must come from the same snapshot.
 It keeps source/region identity and review notes; it is separate from the
 primary book and does not bypass its QA. The same guide owns PDF intake,
 optional OCR evidence and delivered-PDF validation. No separate Docx or PDF
 Processing Pro installation is needed by agents using this skill.
+
+To archive a floating-point TIFF without changing its samples, use `export --draft` to a CBZ or page folder at quality zero on a page with no rendered or cleaned artifact. Cleaning, lettering and certified delivery require 8-bit or 16-bit integer samples. Keep the original and import a separate integer working copy for edits.
 
 Interrupted publication, an orphaned claim, changed input files or an old PDF
 reference: read `references/recovery.md` before retrying or removing anything.

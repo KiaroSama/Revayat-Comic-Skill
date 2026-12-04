@@ -57,7 +57,7 @@ Prebuilt release binaries and CI cover four 64-bit targets:
 
 ## Releases and Tags
 
-Version `2.1.5` stages the comic and its Word companion together, checks folder metadata during package QA, and refuses to reduce floating-point TIFF samples in lossless PDFs. CBZ and page folders retain the original TIFF data.
+Version `2.1.5` stages the comic and its Word companion together, checks folder metadata during package QA, and refuses to reduce floating-point TIFF samples in lossless PDFs. To archive an unchanged floating-point TIFF, export a draft CBZ or page folder at the default quality of zero. Export uses any rendered or cleaned page in preference to the source. Cleaning, lettering and certified delivery require 8-bit or 16-bit integer samples.
 
 Version `2.1.4` fixes strict QA for supported rotated outlines and fits outlined manual lines to the space available. Persian numeral cleanup preserves filenames and version strings, including build metadata, and formats scientific ranges as numbers. To repair a document affected by an older formatter, restore the exact text from the trusted worksheet before rerunning the pipeline. [Recovery details](docs/reviews/2026-12-03-recheck.md#exact-technical-literals-in-persian-text)
 
