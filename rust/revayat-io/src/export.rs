@@ -5,7 +5,7 @@ use std::{
 };
 
 use revayat_ir::{
-    PageRecord, certify, ir, journal,
+    IrError, PageRecord, certify, ir, journal,
     regions::{self, Artifact, RegionState},
     stages, workspace,
 };
@@ -293,6 +293,7 @@ pub fn export_document_with_review(
         preflight(doc_path)?;
     }
     let raw = read_file(doc_path, 64 << 20)?;
+    let generation = crate::fsutil::digest(&raw);
     let mut typed = ir::decode_doc(&raw)?;
     let doc: Value = serde_json::from_slice(&raw)?;
     let format = format.unwrap_or_else(|| ExportFormat::from_destination(out));
@@ -488,7 +489,7 @@ pub fn export_document_with_review(
                 inputs.insert(page.source.clone(), file_digest(&page.source)?);
             }
         }
-        if file_digest(doc_path)? != crate::fsutil::digest(&raw) {
+        if file_digest(doc_path)? != generation {
             return Err(invalid("Chapter changed during export"));
         }
         let mut result = result;
@@ -506,7 +507,15 @@ pub fn export_document_with_review(
             published.insert(journal::REVIEW_ENTRY.into(), file_digest(staged)?);
             result["review_destination"] = serde_json::to_value(target)?;
         }
-        let record = journal::write(doc_path, &dest, published, result, options, &typed, inputs)?;
+        let record = journal::write_for_generation(
+            doc_path,
+            &dest,
+            published,
+            result,
+            options,
+            (&generation, &typed),
+            inputs,
+        )?;
         Ok((report, record))
     })();
     let (report, mut record) = match prepared {
@@ -529,14 +538,34 @@ pub fn export_document_with_review(
         }
     };
     let committed = journal::promote(doc_path, &mut record)
-        .and_then(|()| ir::write_bytes(doc_path, &ir::json_bytes(&typed)?));
+        .and_then(|()| commit_document(doc_path, &record, &ir::json_bytes(&typed)?));
     if let Err(error) = committed {
-        journal::rollback(&record)?;
-        journal::finish(doc_path, &record, false)?;
+        if ir::sha256_file(doc_path).is_ok_and(|hash| hash == record.document) {
+            journal::rollback(&record)?;
+            journal::finish(doc_path, &record, false)?;
+        }
         return Err(error.into());
     }
     journal::finish(doc_path, &record, true)?;
     Ok((report, review_report))
+}
+
+fn commit_document(
+    doc_path: &Path,
+    record: &journal::Journal,
+    bytes: &[u8],
+) -> Result<(), IrError> {
+    let current = ir::sha256_file(doc_path)?;
+    if current == record.document_after {
+        return Ok(());
+    }
+    if current != record.document {
+        return Err(IrError::refused(
+            "transaction_conflict",
+            "chapter changed before committing export metadata; the journal and backups were preserved",
+        ));
+    }
+    ir::write_bytes(doc_path, bytes)
 }
 
 pub fn reconcile_pending(doc_path: &Path) -> Result<bool, IoError> {
@@ -570,7 +599,7 @@ fn recover_pending_claimed(doc_path: &Path) -> Result<bool, IoError> {
                     "Recovered export metadata differs from the pending journal",
                 ));
             }
-            ir::write_bytes(doc_path, &bytes)?;
+            commit_document(doc_path, &record, &bytes)?;
         }
         journal::finish(doc_path, &record, true)?;
     }

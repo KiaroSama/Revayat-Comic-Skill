@@ -122,13 +122,39 @@ pub fn write(
     document: &ComicDocument,
     inputs: BTreeMap<PathBuf, String>,
 ) -> Result<Journal, IrError> {
+    let before = ir::sha256_file(doc_path)?;
+    write_for_generation(
+        doc_path,
+        destination,
+        published,
+        result,
+        options,
+        (&before, document),
+        inputs,
+    )
+}
+
+/// Prepare publication only for the document generation used to stage its outputs.
+pub fn write_for_generation(
+    doc_path: &Path,
+    destination: &Path,
+    published: BTreeMap<String, String>,
+    result: Value,
+    options: Value,
+    generation: (&str, &ComicDocument),
+    inputs: BTreeMap<PathBuf, String>,
+) -> Result<Journal, IrError> {
     let destination = std::path::absolute(destination)?;
     if exists(&path_for(doc_path)?)? || exists(&workspace::suffix(&destination, ".revayat-kept")?)?
     {
         return Err(bad("recovery data already exists; recover it first"));
     }
+    let (before, document) = generation;
+    if ir::sha256_file(doc_path)? != before {
+        return Err(bad("chapter changed while staging the export"));
+    }
     let mut entry = Journal {
-        document: ir::sha256_file(doc_path)?,
+        document: before.to_owned(),
         destination,
         published,
         result,
