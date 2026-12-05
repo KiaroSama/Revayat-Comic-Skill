@@ -645,9 +645,9 @@ pub fn merge_shards(batch: &Path, root: &Path) -> Result<MergeReport, IrError> {
             }
             let original_path = page_asset(&root, &original.image, "pages", &original.id, false)?;
             let revised_path = page_asset(&shard, &revised.image, "pages", &revised.id, false)?;
-            let size = dimensions(&original_path)?;
+            let size = dimensions(&original_path, Some(original))?;
             let (width, height) = size;
-            if dimensions(&revised_path)? != size
+            if dimensions(&revised_path, Some(&revised))? != size
                 || (original.width != 0 && original.width != width)
                 || (original.height != 0 && original.height != height)
                 || (revised.width != 0 && revised.width != width)
@@ -681,7 +681,7 @@ pub fn merge_shards(batch: &Path, root: &Path) -> Result<MergeReport, IrError> {
                     .into_iter()
                     .flatten()
                     .any(|name| shard.join(name) == file)
-                    && dimensions(&file)? != size
+                    && dimensions(&file, None)? != size
                 {
                     return Err(bad("asset_dimensions", file.display().to_string()));
                 }
@@ -720,11 +720,8 @@ pub fn merge_shards(batch: &Path, root: &Path) -> Result<MergeReport, IrError> {
         shards: manifest.items.len(),
     })
 }
-fn dimensions(path: &Path) -> Result<(u32, u32), IrError> {
-    let kind = image::ImageReader::open(path)?.with_guessed_format()?;
-    let (w, h) = kind
-        .into_dimensions()
-        .map_err(|e| bad("image_dimensions", e.to_string()))?;
+fn dimensions(path: &Path, source: Option<&PageRecord>) -> Result<(u32, u32), IrError> {
+    let (w, h) = ir::display_dimensions(path, source)?;
     if packcore_rs::port::validate_page_dimensions(
         i128::from(w),
         i128::from(h),

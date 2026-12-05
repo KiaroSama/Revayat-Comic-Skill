@@ -125,6 +125,50 @@ pub struct PageRecord {
     pub extra: Fields,
 }
 
+impl PageRecord {
+    pub fn verify_source_orientation(
+        &self,
+        actual: image::metadata::Orientation,
+    ) -> Result<(), IrError> {
+        let recorded = self
+            .extra
+            .get("source_orientation")
+            .map_or(Some(1), Value::as_u64);
+        if recorded != Some(u64::from(actual.to_exif())) {
+            return Err(IrError::refused(
+                "source_orientation",
+                format!(
+                    "{}: source orientation differs from the chapter coordinates. Keep this chapter and re-import into a new workspace before transferring reviewed edits",
+                    self.id
+                ),
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Read displayed dimensions without allocating a raster. Validate source coordinates when supplied.
+pub fn display_dimensions(path: &Path, source: Option<&PageRecord>) -> Result<(u32, u32), IrError> {
+    use image::{ImageDecoder, metadata::Orientation};
+    let read_error = |e: image::ImageError| IrError::refused("image_dimensions", e.to_string());
+    let mut decoder = image::ImageReader::open(path)?
+        .with_guessed_format()?
+        .into_decoder()
+        .map_err(read_error)?;
+    let (w, h) = decoder.dimensions();
+    let orientation = decoder.orientation().map_err(read_error)?;
+    if let Some(page) = source {
+        page.verify_source_orientation(orientation)?;
+    }
+    Ok(match orientation {
+        Orientation::Rotate90
+        | Orientation::Rotate270
+        | Orientation::Rotate90FlipH
+        | Orientation::Rotate270FlipH => (h, w),
+        _ => (w, h),
+    })
+}
+
 pub fn new_page(
     id: impl Into<String>,
     index: usize,
@@ -336,9 +380,17 @@ pub fn resolve(doc_path: impl AsRef<Path>, asset: impl AsRef<Path>) -> PathBuf {
     doc_dir(doc_path).join(asset)
 }
 
-pub fn decode_doc(raw: &[u8]) -> Result<ComicDocument, IrError> {
-    let value: Value = serde_json::from_slice(raw)?;
-    let version = value.get("version").or_else(|| value.get("schema_version"));
+/// Typed chapters and readers of the original receipt bytes accept the same schema.
+pub fn validate_doc_schema(value: &Value) -> Result<(), IrError> {
+    let version = match (value.get("version"), value.get("schema_version")) {
+        (Some(_), Some(_)) => {
+            return Err(IrError::refused(
+                "schema",
+                "chapter defines both version and schema_version",
+            ));
+        }
+        (version, legacy) => version.or(legacy),
+    };
     if version.and_then(Value::as_u64) != Some(u64::from(SCHEMA_VERSION)) {
         return Err(IrError::refused(
             "schema",
@@ -347,6 +399,12 @@ pub fn decode_doc(raw: &[u8]) -> Result<ComicDocument, IrError> {
             ),
         ));
     }
+    Ok(())
+}
+
+pub fn decode_doc(raw: &[u8]) -> Result<ComicDocument, IrError> {
+    let value: Value = serde_json::from_slice(raw)?;
+    validate_doc_schema(&value)?;
     Ok(serde_json::from_value(value)?)
 }
 pub fn load_doc(path: impl AsRef<Path>) -> Result<ComicDocument, IrError> {

@@ -14,7 +14,7 @@ use crate::{
         bounded_read, canonical_destination, digest, file_digest, move_into_place, read_file,
         write_file,
     },
-    images::{decode_image, image_extension},
+    images::{decode_scan, image_extension, page_extension},
     inputs::{
         ImportOptions, ImportReport, ImportedPage, InputKind, MAX_MEMBER_BYTES, MAX_PAGE_PIXELS,
         MAX_TOTAL_BYTES,
@@ -68,17 +68,20 @@ impl ImportStage<'_> {
     ) -> Result<(), IoError> {
         let index = self.pages.len();
         let page = id(index);
-        let name = format!("{page}.{extension}");
+        let actual = page_extension(extension, image::guess_format(payload)?)?;
+        let name = format!("{page}.{actual}");
         let target = self.directory.join(&name);
         self.bytes = self.bytes.saturating_add(payload.len() as u64);
         if self.bytes > MAX_TOTAL_BYTES {
             return Err(invalid("Chapter expands beyond the 2 GiB input budget"));
         }
-        let image = decode_image(payload, self.options.max_pixels)?;
+        let (image, orientation) = decode_scan(payload, self.options.max_pixels)?;
         let (width, height) = (image.width(), image.height());
         let hash = digest(payload);
         if !staged {
             fs::write(&target, payload)?;
+        } else if actual != extension {
+            fs::rename(self.directory.join(format!("{page}.{extension}")), &target)?;
         }
         if file_digest(&target)? != hash {
             return Err(invalid("Staged page SHA-256 does not match the input"));
@@ -88,6 +91,7 @@ impl ImportStage<'_> {
             index,
             image: PathBuf::from(format!("pages/{name}")),
             sha256: hash,
+            source_orientation: Some(orientation.to_exif()),
             width,
             height,
             pdf_points: paper,

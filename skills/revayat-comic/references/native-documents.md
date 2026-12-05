@@ -150,3 +150,11 @@ Keep that preview separately named; it is a rendering of the review companion,
 not the primary comic PDF. A renderer is not bundled or automatically installed.
 If none is available, report structural checks and the missing visual check
 separately. XML/ZIP validity alone does not prove readable Persian.
+
+## Camera scans
+
+New imports use the display orientation written by the camera. Bounding boxes, masks, sheet images and PDF pages use those coordinates. A quality-zero archive or page folder keeps the original bytes of an untouched scan, including its orientation tag. When a supported raster has the wrong extension, Revayat names the imported and delivered page for its actual encoding.
+
+If a chapter created before 2.1.6 contains a rotated or mirrored scan, keep the chapter and its deliveries. Import the original into a separate workspace, reopen the source and displayed page side by side, and transfer text by region after checking each box. Recreate masks and renders in the new coordinates. Old chapters containing only ordinary upright images can continue in place. Package QA reports a warning when a legacy PDF receipt can verify the delivery bytes but its matching original scan is unavailable. Restore the original to check its display orientation. An invalid orientation marker or a known mismatch produces an error.
+
+Receipts using the earlier `schema_version` and `source_path` field names can be checked in place. A review DOCX records the digest of the original chapter bytes, including those field names.

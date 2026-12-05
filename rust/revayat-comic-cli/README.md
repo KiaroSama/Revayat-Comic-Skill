@@ -1,4 +1,4 @@
-# Revayat Comic CLI 2.1.5
+# Revayat Comic CLI 2.1.6
 
 `revayat-comic` imports comic pages, prepares translation worksheets, sets Persian lettering in the cleaned artwork, and exports CBZ, PDF, or page images. The executable uses Rust for the local pipeline and includes the Vazir fonts and Persian terminology data. Hosted OCR and translation are optional.
 
@@ -100,3 +100,5 @@ The executable creates UTF-8 `logs/revayat-comic_YYYY-MM-DD_HH-mm-ss_UTC.log` fi
 ## Test
 
 Dispatch [CI](https://github.com/KiaroSama/Revayat-Comic-Skill/actions/workflows/ci.yml) on the exact ref. It builds, lints and tests the locked workspace with Rust `1.100.1` and verifies the native CLI artifact on all four targets.
+
+Camera scans use their displayed orientation. For older chapters with oriented scans, see the [scan recovery guide](../../skills/revayat-comic/references/native-documents.md#camera-scans).

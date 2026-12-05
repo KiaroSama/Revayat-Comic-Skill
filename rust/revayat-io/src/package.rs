@@ -4,7 +4,7 @@ use std::{
     path::Path,
 };
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use zip::ZipArchive;
 
@@ -49,6 +49,8 @@ pub struct PackageReport {
     pub pages_expected: usize,
     pub pages_found: usize,
     pub findings: Vec<Finding>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<Finding>,
 }
 
 impl PackageReport {
@@ -59,6 +61,7 @@ impl PackageReport {
             pages_expected,
             pages_found: 0,
             findings: Vec::new(),
+            warnings: Vec::new(),
         }
     }
 
@@ -299,11 +302,70 @@ pub(crate) fn verify_pdf(path: &Path, rows: &[ManifestPage]) -> Result<(), IoErr
     Ok(())
 }
 
+#[derive(Deserialize)]
+struct LegacyScan<'a> {
+    #[serde(borrow, alias = "source_path")]
+    image: Option<&'a str>,
+    #[serde(borrow)]
+    sha256: Option<&'a str>,
+}
+
+/// Compare a legacy page's orientation only when the original still matches its receipt.
+fn legacy_scan_is_upright(root: &Path, scan: &LegacyScan<'_>) -> Option<bool> {
+    let relative = Path::new(scan.image?);
+    let expected_hash = scan.sha256?;
+    let path = crate::fsutil::workspace_asset(root, relative).ok()?;
+    if path.metadata().ok()?.len() > crate::inputs::MAX_MEMBER_BYTES
+        || file_digest(&path).ok()? != expected_hash
+    {
+        return None;
+    }
+    let legacy = revayat_ir::PageRecord::default();
+    match revayat_ir::ir::display_dimensions(&path, Some(&legacy)) {
+        Ok(_) => Some(true),
+        Err(error) if error.code() == "source_orientation" => Some(false),
+        Err(_) => None,
+    }
+}
+
+fn check_pdf_orientation(report: &mut PackageReport, root: &Path, page: &Value) {
+    let id = page["id"].as_str().unwrap_or("page");
+    if let Some(marker) = page.get("source_orientation") {
+        if !matches!(marker.as_u64(), Some(1..=8)) {
+            report.add(
+                "archive-evidence",
+                id,
+                "The chapter has an invalid source orientation",
+            );
+        }
+        return;
+    }
+    let scan = match LegacyScan::deserialize(page) {
+        Ok(scan) => scan,
+        Err(error) => {
+            report.add(
+                "archive-evidence",
+                id,
+                format!("Invalid legacy scan receipt: {error}"),
+            );
+            return;
+        }
+    };
+    match legacy_scan_is_upright(root, &scan) {
+        Some(true) => {}
+        Some(false) => report.add("archive-evidence", id, "This PDF receipt predates display orientation for its original scan. Keep the chapter and re-import the source into a new workspace."),
+        None => report.warnings.push(Finding {
+            code: "archive-evidence",
+            severity: "warning",
+            location: id.into(),
+            message: "The legacy PDF receipt can verify the delivered bytes. Restore the matching original scan to verify its display orientation.".into(),
+        }),
+    }
+}
+
 pub fn check_package(package: &Path, doc_path: &Path) -> Result<PackageReport, IoError> {
     let doc: Value = serde_json::from_slice(&read_file(doc_path, 64 << 20)?)?;
-    if doc["version"].as_u64() != Some(1) {
-        return Err(invalid("Unsupported chapter schema"));
-    }
+    revayat_ir::ir::validate_doc_schema(&doc).map_err(|_| invalid("Unsupported chapter schema"))?;
     let pages = doc["pages"]
         .as_array()
         .ok_or_else(|| invalid("Chapter is missing its page list"))?;
@@ -316,6 +378,11 @@ pub fn check_package(package: &Path, doc_path: &Path) -> Result<PackageReport, I
             return Ok(report);
         }
     };
+    if format == ExportFormat::Pdf {
+        for page in pages {
+            check_pdf_orientation(&mut report, crate::fsutil::parent(doc_path), page);
+        }
+    }
     let rows = match evidence(&doc, package, format) {
         Ok(evidence) => {
             if format == ExportFormat::Dir {
