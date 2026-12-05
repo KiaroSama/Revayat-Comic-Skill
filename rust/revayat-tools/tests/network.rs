@@ -150,3 +150,30 @@ async fn provider_sends_utf8_to_localhost_and_does_not_follow_redirects() -> Tes
     let _ = listener.await;
     result?.map_err(|error| -> Box<dyn std::error::Error> { error })
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn https_provider_starts_tls_and_reports_a_rejected_handshake() -> TestResult {
+    use std::io::Read;
+
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let endpoint = format!("https://{}/v1", listener.local_addr()?);
+    let request = tokio::task::spawn_blocking(move || {
+        ProviderClient::new(&endpoint, None, WAIT)?.chat("local", &json!([]))
+    });
+    let (socket, _) = tokio::time::timeout(WAIT, listener.accept()).await??;
+    let mut socket = socket.into_std()?;
+    socket.set_nonblocking(false)?;
+    socket.set_read_timeout(Some(WAIT))?;
+    socket.set_write_timeout(Some(WAIT))?;
+    let mut header = [0; 5];
+    socket.read_exact(&mut header)?;
+    assert_eq!(header[0], 22, "expected a TLS handshake record");
+    let record_length = u16::from_be_bytes([header[3], header[4]]);
+    let mut handshake = vec![0; usize::from(record_length)];
+    socket.read_exact(&mut handshake)?;
+    // Reject the ClientHello before the client can send an HTTP request.
+    socket.write_all(&[21, 3, 3, 0, 2, 2, 40])?;
+    let result = tokio::time::timeout(WAIT, request).await??;
+    assert!(matches!(result, Err(ProviderError::Transport)));
+    Ok(())
+}

@@ -122,6 +122,25 @@ fn legacy_oriented_coordinates_require_fresh_import_before_replacing_a_book() ->
             .iter()
             .any(|f| f.code == "archive-evidence")
     );
+    let source_path = root
+        .join("work")
+        .join(old["pages"][0]["image"].as_str().ok_or("source image")?);
+    let detached = root.join("retained-scan.png");
+    fs::rename(&source_path, &detached)?;
+    let report = check_package(&actual, &doc)?;
+    assert!(report.ok && report.findings.is_empty());
+    assert_eq!(report.warnings.len(), 1);
+    assert_eq!(report.warnings[0].severity, "warning");
+    assert_eq!(report.warnings[0].code, "archive-evidence");
+    scanned_png(&source_path, 1)?;
+    assert_eq!(check_package(&actual, &doc)?.warnings.len(), 1);
+    fs::remove_file(&source_path)?;
+    fs::rename(&detached, &source_path)?;
+    let mut invalid = old.clone();
+    invalid["pages"][0]["source_orientation"] = json!(9);
+    fs::write(&doc, serde_json::to_vec(&invalid)?)?;
+    assert!(!check_package(&actual, &doc)?.ok);
+    fs::write(&doc, &bytes)?;
     let pdf = root.join("existing.pdf");
     fs::write(&pdf, b"original delivery")?;
     let error = export_document(
