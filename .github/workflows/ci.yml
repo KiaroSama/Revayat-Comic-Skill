@@ -85,6 +85,9 @@ jobs:
           import re
           import tomllib
 
+          publisher = json.loads(Path("docs/signing/publisher.json").read_text(encoding="utf-8"))
+          verify = "openssl dgst -sha256 -verify publisher-key.pem -signature SHA256SUMS.sig SHA256SUMS"
+          assert publisher["verification_command"] == verify, "Publisher command must use release asset names"
           version = json.loads(Path("plugin.json").read_text(encoding="utf-8"))["version"]
           skill = Path("skills/revayat-comic/SKILL.md").read_text(encoding="utf-8").split("---", 2)[1]
           metadata = re.search(r"^metadata: (.+)$", skill, re.MULTILINE)
