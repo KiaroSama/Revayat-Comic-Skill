@@ -11,5 +11,5 @@
   "not_before_utc": "2026-11-24T08:33:36Z",
   "not_after_utc": "2028-11-23T08:33:36Z",
   "scope": "Detached SHA-256 signatures for four release ZIP archives and SHA256SUMS, plus Windows Authenticode from the same pinned self-signed publisher certificate",
-  "verification_command": "openssl dgst -sha256 -verify publisher.pem -signature SHA256SUMS.sig SHA256SUMS"
+  "verification_command": "openssl dgst -sha256 -verify publisher-key.pem -signature SHA256SUMS.sig SHA256SUMS"
 }

@@ -588,10 +588,9 @@ pub fn safe_install_scoped(
 
     let (source, files) = manifest(&unlinked_base(repo)?)?;
     let mut chosen = Vec::new();
-    let mut pointers = Vec::new();
     let mut pointer_changed = false;
-    for (name, folder) in targets {
-        if agent != "all" && agent != name && !matches!(name, "antigravity" | "opencode") {
+    for (name, folder) in &targets {
+        if agent != *name && !(agent == "all" && base.join(folder).is_dir()) {
             continue;
         }
         let rel = folder.join("skills/revayat-comic");
@@ -601,18 +600,10 @@ pub fn safe_install_scoped(
         if existing.as_ref().is_some_and(|meta| !meta.is_dir()) {
             return Err(InstallError::UnsafePath(target));
         }
-        let selected = agent == name || (agent == "all" && base.join(&folder).is_dir());
-        let install = selected && (force || existing.is_none());
-        if matches!(name, "antigravity" | "opencode")
-            && (install || target.join("SKILL.md").is_file())
-        {
-            safe_path(&base, &target.join("SKILL.md"))?;
-            pointers.push(target.clone());
-            pointer_changed |= install;
-        }
-        if !install {
+        if existing.is_some() && !force {
             continue;
         }
+        pointer_changed |= matches!(*name, "antigravity" | "opencode");
         if target.starts_with(&source) || source.starts_with(&target) {
             return Err(InstallError::Invalid("source and destination overlap"));
         }
@@ -631,7 +622,7 @@ pub fn safe_install_scoped(
         .and_then(|s| s.to_str())
         .ok_or(InstallError::Invalid("invalid staging name"))?
         .to_owned();
-    let installed = chosen.iter().map(|(rel, _)| base.join(rel)).collect();
+    let installed: Vec<_> = chosen.iter().map(|(rel, _)| base.join(rel)).collect();
     let mut record = Record {
         tx,
         phase: Phase::Prepared,
@@ -652,7 +643,21 @@ pub fn safe_install_scoped(
         let new = digest(&stage)?.ok_or_else(|| InstallError::Changed(stage.clone()))?;
         record.items.push(Item { target, old, new });
     }
+    // Both pointer consumers share AGENTS.md. Inspect their installations only
+    // when this transaction will update that file.
     if pointer_changed {
+        let mut pointers = Vec::new();
+        for (name, folder) in targets {
+            if !matches!(name, "antigravity" | "opencode") {
+                continue;
+            }
+            let target = base.join(folder).join("skills/revayat-comic");
+            let skill = target.join("SKILL.md");
+            if installed.contains(&target) || skill.is_file() {
+                safe_path(&base, &skill)?;
+                pointers.push(target);
+            }
+        }
         let target = "AGENTS.md".into();
         let pointer_file = base.join(&target);
         safe_path(&base, &pointer_file)?;
