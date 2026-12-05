@@ -160,6 +160,65 @@ fn legacy_oriented_coordinates_require_fresh_import_before_replacing_a_book() ->
 }
 
 #[test]
+fn legacy_receipt_field_names_work_for_packages_and_review_documents() -> Result {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    let src = root.join("mirrored.png");
+    scanned_png(&src, 2)?;
+    let work = root.join("work");
+    let doc = import_input(&src, &work, &ImportOptions::default())?.document;
+    let pdf = root.join("chapter.pdf");
+    let cbz = root.join("chapter.cbz");
+    let folder = root.join("pages out");
+    for out in [&pdf, &cbz, &folder] {
+        export_document(&doc, out, None, &ExportOptions::default())?;
+    }
+    let mut legacy: Value = serde_json::from_slice(&fs::read(&doc)?)?;
+    let version = legacy.as_object_mut().ok_or("chapter")?.remove("version");
+    legacy["schema_version"] = version.ok_or("version")?;
+    let page = legacy["pages"][0].as_object_mut().ok_or("page")?;
+    page.remove("source_orientation");
+    let image = page.remove("image").ok_or("image")?;
+    let local = work.join(image.as_str().ok_or("image path")?);
+    page.insert("source_path".into(), image.clone());
+    let bytes = serde_json::to_vec_pretty(&legacy)?;
+    fs::write(&doc, &bytes)?;
+
+    let report = check_package(&pdf, &doc)?;
+    assert!(!report.ok && report.warnings.is_empty());
+    assert_eq!(report.findings.len(), 1);
+    assert_eq!(report.findings[0].code, "archive-evidence");
+    for out in [&cbz, &folder] {
+        assert!(check_package(out, &doc)?.ok);
+    }
+    let word = root.join("review.docx");
+    let review = revayat_io::reviewdocx::export_review_document(&doc, &word)?;
+    assert_eq!(review.snapshot_sha256, revayat_ir::ir::sha256_bytes(&bytes));
+    fs::remove_file(local)?;
+    let detached = check_package(&pdf, &doc)?;
+    assert!(detached.ok && detached.findings.is_empty());
+    assert_eq!(detached.warnings.len(), 1);
+    assert_eq!(fs::read(&doc)?, bytes);
+
+    legacy["pages"][0]["image"] = image;
+    fs::write(&doc, serde_json::to_vec(&legacy)?)?;
+    assert!(!check_package(&pdf, &doc)?.ok);
+    let retained = fs::read(&word)?;
+    for invalid in [
+        json!({"version": 1, "schema_version": 1}),
+        json!({"schema_version": 2}),
+    ] {
+        let mut bad = invalid;
+        bad["pages"] = legacy["pages"].clone();
+        fs::write(&doc, serde_json::to_vec(&bad)?)?;
+        assert!(check_package(&pdf, &doc).is_err());
+        assert!(revayat_io::reviewdocx::export_review_document(&doc, &word).is_err());
+        assert_eq!(fs::read(&word)?, retained);
+    }
+    Ok(())
+}
+
+#[test]
 fn mislabeled_scans_and_legacy_workspaces_deliver_the_original_encoding() -> Result {
     let temp = tempfile::tempdir()?;
     let root = temp.path();

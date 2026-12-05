@@ -4,7 +4,7 @@ use std::{
     path::Path,
 };
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use zip::ZipArchive;
 
@@ -302,10 +302,18 @@ pub(crate) fn verify_pdf(path: &Path, rows: &[ManifestPage]) -> Result<(), IoErr
     Ok(())
 }
 
+#[derive(Deserialize)]
+struct LegacyScan<'a> {
+    #[serde(borrow, alias = "source_path")]
+    image: Option<&'a str>,
+    #[serde(borrow)]
+    sha256: Option<&'a str>,
+}
+
 /// Compare a legacy page's orientation only when the original still matches its receipt.
-fn legacy_scan_is_upright(root: &Path, page: &Value) -> Option<bool> {
-    let relative = Path::new(page["image"].as_str()?);
-    let expected_hash = page["sha256"].as_str()?;
+fn legacy_scan_is_upright(root: &Path, scan: &LegacyScan<'_>) -> Option<bool> {
+    let relative = Path::new(scan.image?);
+    let expected_hash = scan.sha256?;
     let path = crate::fsutil::workspace_asset(root, relative).ok()?;
     if path.metadata().ok()?.len() > crate::inputs::MAX_MEMBER_BYTES
         || file_digest(&path).ok()? != expected_hash
@@ -332,7 +340,18 @@ fn check_pdf_orientation(report: &mut PackageReport, root: &Path, page: &Value) 
         }
         return;
     }
-    match legacy_scan_is_upright(root, page) {
+    let scan = match LegacyScan::deserialize(page) {
+        Ok(scan) => scan,
+        Err(error) => {
+            report.add(
+                "archive-evidence",
+                id,
+                format!("Invalid legacy scan receipt: {error}"),
+            );
+            return;
+        }
+    };
+    match legacy_scan_is_upright(root, &scan) {
         Some(true) => {}
         Some(false) => report.add("archive-evidence", id, "This PDF receipt predates display orientation for its original scan. Keep the chapter and re-import the source into a new workspace."),
         None => report.warnings.push(Finding {
@@ -346,9 +365,7 @@ fn check_pdf_orientation(report: &mut PackageReport, root: &Path, page: &Value) 
 
 pub fn check_package(package: &Path, doc_path: &Path) -> Result<PackageReport, IoError> {
     let doc: Value = serde_json::from_slice(&read_file(doc_path, 64 << 20)?)?;
-    if doc["version"].as_u64() != Some(1) {
-        return Err(invalid("Unsupported chapter schema"));
-    }
+    revayat_ir::ir::validate_doc_schema(&doc).map_err(|_| invalid("Unsupported chapter schema"))?;
     let pages = doc["pages"]
         .as_array()
         .ok_or_else(|| invalid("Chapter is missing its page list"))?;
