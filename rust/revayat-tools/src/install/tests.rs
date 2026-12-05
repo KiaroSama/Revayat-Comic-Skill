@@ -73,3 +73,59 @@ fn recovery_restores_both_promoted_and_backed_up_destinations() -> Result<()> {
     assert!(control.join(tx).join("rolled-back.json").is_file());
     Ok(())
 }
+
+#[test]
+fn installs_only_requested_hosts_and_preserves_the_shared_pointer() -> Result<()> {
+    let repo = fs::canonicalize(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))?;
+    for user_scope in [false, true] {
+        let opencode = if user_scope {
+            ".config/opencode"
+        } else {
+            ".opencode"
+        };
+        for (agent, blocker, selected) in [
+            ("codex", opencode, ".codex"),
+            ("all", ".agents", ".codex"),
+            ("antigravity", opencode, ".agents"),
+            ("opencode", ".agents", opencode),
+        ] {
+            let tmp = tempfile::tempdir()?;
+            let base = tmp.path();
+            let blocked = base.join(blocker);
+            fs::create_dir_all(base.join(blocker).parent().unwrap_or(base))?;
+            fs::write(&blocked, "local configuration")?;
+            fs::create_dir_all(base.join(selected))?;
+            let pointer = base.join("AGENTS.md");
+            let owner = "Owner rules\r\n";
+            fs::write(&pointer, owner)?;
+            let installed = safe_install_scoped(&repo, base, agent, user_scope, false, false)?;
+            assert_eq!(installed.len(), 1);
+            assert!(installed[0].join("SKILL.md").is_file());
+            assert_eq!(fs::read_to_string(&blocked)?, "local configuration");
+            if selected == ".codex" {
+                assert_eq!(fs::read_to_string(&pointer)?, owner);
+                continue;
+            }
+            let guide = fs::read_to_string(&pointer)?;
+            assert!(guide.starts_with(owner));
+            assert!(guide.contains(&format!("{selected}/skills/revayat-comic/SKILL.md")));
+            assert!(!guide.contains(&format!("{blocker}/skills/revayat-comic/SKILL.md")));
+
+            let peer = if blocker == opencode {
+                "opencode"
+            } else {
+                "antigravity"
+            };
+            assert!(safe_install_scoped(&repo, base, peer, user_scope, true, false).is_err());
+            assert_eq!(fs::read_to_string(&pointer)?, guide);
+            assert_eq!(fs::read_to_string(&blocked)?, "local configuration");
+            fs::remove_file(&blocked)?;
+            safe_install_scoped(&repo, base, peer, user_scope, false, false)?;
+            let both = fs::read_to_string(&pointer)?;
+            assert_eq!(both.matches(BEGIN).count(), 1);
+            assert!(both.contains(&format!("{selected}/skills/revayat-comic/SKILL.md")));
+            assert!(both.contains(&format!("{blocker}/skills/revayat-comic/SKILL.md")));
+        }
+    }
+    Ok(())
+}
