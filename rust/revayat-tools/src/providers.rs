@@ -122,12 +122,7 @@ impl ProviderClient {
             base.set_path(&format!("{}/", base.path()));
         }
         // Proxies and redirects must not forward credentials outside the validated origin.
-        // Keep the existing TLS implementation local to this agent across ureq upgrades.
-        let tls = ureq::tls::TlsConfig::builder()
-            .unversioned_rustls_crypto_provider(rustls::crypto::ring::default_provider().into())
-            .build();
         let config = Config::builder()
-            .tls_config(tls)
             .proxy(None)
             .max_redirects(0)
             .http_status_as_error(false)
