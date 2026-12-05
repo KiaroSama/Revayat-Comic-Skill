@@ -268,10 +268,20 @@ fn interrupted_pair_recovers_both_outputs_or_rolls_back_both() -> Result {
     use serde_json::json;
     use std::collections::BTreeMap;
 
-    for missing_companion_stage in [false, true] {
+    for (repeat, missing_companion_stage) in
+        [(false, false), (false, true), (true, false), (true, true)]
+    {
         let temp = tempfile::tempdir()?;
         let root = temp.path();
         let doc = source(root)?;
+        if repeat {
+            export_document(
+                &doc,
+                &root.join("book.cbz"),
+                None,
+                &ExportOptions::default(),
+            )?;
+        }
         let original_doc = fs::read(&doc)?;
         let primary = root.join("book.cbz");
         let companion = root.join("notes.docx");
@@ -282,8 +292,10 @@ fn interrupted_pair_recovers_both_outputs_or_rolls_back_both() -> Result {
         fs::write(&primary_stage, b"new comic")?;
         fs::write(&companion_stage, b"new review")?;
         let mut after = ir::load_doc(&doc)?;
-        after.stages.insert("export".into(), json!({"tested":true}));
-        journal::write(
+        if !repeat {
+            after.stages.insert("export".into(), json!({"tested":true}));
+        }
+        let record = journal::write(
             &doc,
             &primary,
             BTreeMap::from([
@@ -298,6 +310,7 @@ fn interrupted_pair_recovers_both_outputs_or_rolls_back_both() -> Result {
             &after,
             BTreeMap::new(),
         )?;
+        assert_eq!(record.document == record.document_after, repeat);
         let backups = root.join("book.cbz.revayat-kept");
         fs::create_dir(&backups)?;
         fs::rename(&primary, backups.join("book.cbz"))?;
@@ -319,6 +332,73 @@ fn interrupted_pair_recovers_both_outputs_or_rolls_back_both() -> Result {
         assert!(!companion_stage.exists());
         assert!(!backups.exists());
         assert!(!root.join("notes.docx.revayat-kept").exists());
+    }
+    Ok(())
+}
+
+#[test]
+fn relocated_deliveries_select_matching_content_across_recorded_editions() -> Result {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    let input = root.join("source.png");
+    RgbImage::from_fn(32, 32, |x, y| {
+        Rgb([(x * 7) as u8, (y * 3) as u8, (x * y) as u8])
+    })
+    .save(&input)?;
+    let doc = import_input(&input, &root.join("work"), &ImportOptions::default())?.document;
+
+    // Same metadata, distinct page samples at two quality levels, and a duplicate of the first.
+    let folders = ["low", "high", "low again", "draft"];
+    for (name, quality) in folders.into_iter().zip([25, 95, 25, 95]) {
+        export_document(
+            &doc,
+            &root.join(name),
+            None,
+            &ExportOptions {
+                quality,
+                draft: name == "draft",
+                ..Default::default()
+            },
+        )?;
+    }
+    assert_ne!(
+        fs::read(root.join("low/0001.jpg"))?,
+        fs::read(root.join("high/0001.jpg"))?
+    );
+    assert_eq!(
+        fs::read(root.join("low/ComicInfo.xml"))?,
+        fs::read(root.join("high/ComicInfo.xml"))?
+    );
+    let copy = root.join("delivered");
+    for name in folders {
+        fs::rename(root.join(name), &copy)?;
+        fs::write(copy.join("translation-log.md"), "reviewed")?;
+        assert!(check_package(&copy, &doc)?.ok, "{name}");
+        fs::rename(&copy, root.join(name))?;
+    }
+
+    // The draft metadata belongs to a different set of page bytes.
+    fs::rename(root.join("low"), &copy)?;
+    fs::copy(root.join("draft/ComicInfo.xml"), copy.join("ComicInfo.xml"))?;
+    assert!(!check_package(&copy, &doc)?.ok);
+    fs::remove_file(copy.join("ComicInfo.xml"))?;
+    assert!(!check_package(&copy, &doc)?.ok);
+    for ext in ["cbz", "pdf"] {
+        // Both recorded destinations contain an equivalent complete proof.
+        for dest in ["one", "two"] {
+            export_document(
+                &doc,
+                &root.join(format!("{dest}.{ext}")),
+                None,
+                &ExportOptions::default(),
+            )?;
+        }
+        let one = root.join(format!("one.{ext}"));
+        let two = root.join(format!("two.{ext}"));
+        assert_eq!(fs::read(&one)?, fs::read(two)?);
+        let relocated = root.join(format!("delivered.{ext}"));
+        fs::rename(one, &relocated)?;
+        assert!(check_package(&relocated, &doc)?.ok, "{ext}");
     }
     Ok(())
 }

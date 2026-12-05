@@ -500,7 +500,11 @@ pub fn resume(doc_path: &Path, record: &mut Journal) -> Result<Recovery, IrError
     if current != record.document && current != record.document_after {
         return Err(bad("the document has changed since this export ran"));
     }
-    if current == record.document_after || record.progress.phase == "published" {
+    // A repeated export can add or restore a companion without changing the chapter.
+    // In that case only the recorded progress distinguishes staging from publication.
+    if (current == record.document_after && current != record.document)
+        || record.progress.phase == "published"
+    {
         verifies(doc_path, record)?;
         return Ok(Recovery::Published);
     }
