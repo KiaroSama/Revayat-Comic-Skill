@@ -265,3 +265,65 @@ fn native_contrast_waivers_preserve_partial_pale_and_no_effect_rejections() {
         }
     }
 }
+
+#[test]
+fn native_outline_must_remain_distinguishable_from_its_glyphs_at_delivery() {
+    for angle in [0, 20] {
+        let fixture = setup("آن شب", false);
+        let mut doc = document(&fixture);
+        doc["pages"][0]["regions"][0]["angle"] = json!(angle);
+        write_doc(&fixture, &doc);
+        typeset(&fixture);
+        success(&check(&fixture));
+        let doc = document(&fixture);
+        let page = &doc["pages"][0];
+        let clean = image(&fixture, &page["clean"]);
+        let original = image(&fixture, &page["final"]);
+        assert!(original.pixels().any(|pixel| pixel.0 == [0; 3]));
+        assert!(original.pixels().any(|pixel| pixel.0 == [255; 3]));
+
+        // A dark silhouette has excellent contrast against the pale paper, even
+        // when it removes the boundary between every glyph core and its halo.
+        let mut silhouette = original.clone();
+        for (pixel, paper) in silhouette.pixels_mut().zip(clean.pixels()) {
+            if pixel != paper {
+                *pixel = Rgb([0; 3]);
+            }
+        }
+        let (edge_x, edge_y, _) = original
+            .enumerate_pixels()
+            .find(|&(x, y, pixel)| {
+                pixel.0 == [255; 3] && x > 0 && original.get_pixel(x - 1, y)[0] < 245
+            })
+            .unwrap();
+        for single_bright_edge in [false, true] {
+            if single_bright_edge {
+                silhouette.put_pixel(edge_x, edge_y, Rgb([255; 3]));
+            }
+            replace_final(&fixture, &silhouette);
+            let report = check(&fixture);
+            assert_eq!(
+                report.status.code(),
+                Some(1),
+                "angle={angle}, speck={single_bright_edge}: {report:?}"
+            );
+            let findings = json_stdout(&report);
+            assert_eq!(findings["artwork_pixels_changed"], 0);
+            assert_eq!(findings["errors"], 1);
+            assert!(has_finding(&findings, "low-contrast"));
+            let saved = fs::read(fixture.cwd.join(DOC)).unwrap();
+            assert_eq!(
+                fixture
+                    .run(&["export", "--doc", DOC, "--out", "delivered.cbz"], b"")
+                    .status
+                    .code(),
+                Some(4)
+            );
+            assert!(!fixture.cwd.join("delivered.cbz").exists());
+            assert_eq!(fs::read(fixture.cwd.join(DOC)).unwrap(), saved);
+        }
+        typeset(&fixture);
+        success(&check(&fixture));
+        normal_export(&fixture);
+    }
+}

@@ -2,6 +2,10 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write as _;
+use std::sync::LazyLock;
+use textcore_rs::port::{CODE, FENCE, LATIN_FILENAME, SEMVER_BUILD, URL};
+pub use textcore_rs::typography::Digits;
+use textcore_rs::typography::{EMAIL, prose_digits};
 
 use fancy_regex::{Captures, Regex};
 use serde::Serialize;
@@ -9,25 +13,16 @@ use serde::Serialize;
 const PL: &str = "ء-يٮ-ەۺ-ۼۿ";
 const PLD: &str = "ء-يٮ-ەۺ-ۼۿ\u{064b}-\u{0652}\u{0670}";
 const AR: &str = "ء-يٮ-ەۺ-ۼۿ۰-۹٠-٩\u{200c}";
-const PROTECT: &str = concat!(
-    r"(?s:```.*?```)|`[^`\r\n]*`|(?m:^(?: {4,}|\t)\S[^\r\n]*$)",
-    r"|(?:https?://|www\.)[^\s`<>«»\u{2066}-\u{2069}]+",
-    r"|[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}",
-    r"|\bv\d+(?:\.\d+)+\b|\b\d+\.\d+\.\d+\b|\x00"
-);
+static PROTECT: LazyLock<Result<Regex, fancy_regex::Error>> = LazyLock::new(|| {
+    Regex::new(&format!(
+        r"{FENCE}|{CODE}|(?m:^(?: {{4,}}|\t)\S[^\r\n]*$)|{URL}|{EMAIL}|{SEMVER_BUILD}|(?P<filename>{LATIN_FILENAME})|\bv\d+(?:\.\d+)+\b|\b\d+\.\d+\.\d+\b|\x00"
+    ))
+});
 const IDIOMS: &str =
     include_str!("../../../skills/revayat-comic/references/voice/persian/scripts/data/idioms.tsv");
 const GLOSSARY: &str = include_str!(
     "../../../skills/revayat-comic/references/voice/persian/scripts/data/glossary.tsv"
 );
-
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum Digits {
-    #[default]
-    Persian,
-    Latin,
-    Keep,
-}
 
 #[derive(Debug, Serialize)]
 pub struct LineChange {
@@ -96,19 +91,27 @@ fn alter(
     Ok(())
 }
 
-fn mask(text: &str) -> Result<(String, Vec<&str>), fancy_regex::Error> {
+fn mask(text: &str) -> Result<(String, Vec<&str>, String), fancy_regex::Error> {
     let mut spans = Vec::new();
     let mut masked = String::with_capacity(text.len());
+    let mut language_context = String::with_capacity(text.len());
     let mut last = 0;
-    for hit in Regex::new(PROTECT)?.find_iter(text) {
-        let hit = hit?;
+    for captures in PROTECT.as_ref().map_err(Clone::clone)?.captures_iter(text) {
+        let captures = captures?;
+        let hit = captures.get(0).expect("capture zero is the whole match");
         masked.push_str(&text[last..hit.start()]);
+        language_context.push_str(&text[last..hit.start()]);
+        // Protect the filename during editing while keeping its language signal.
+        if captures.name("filename").is_some() {
+            language_context.push_str(hit.as_str());
+        }
         spans.push(hit.as_str());
         masked.push('\0');
         last = hit.end();
     }
     masked.push_str(&text[last..]);
-    Ok((masked, spans))
+    language_context.push_str(&text[last..]);
+    Ok((masked, spans, language_context))
 }
 
 fn fa_letter(ch: char) -> bool {
@@ -116,7 +119,9 @@ fn fa_letter(ch: char) -> bool {
 }
 
 fn persian_majority(text: &str) -> bool {
-    text.chars().filter(|&ch| fa_letter(ch)).count()
+    text.chars()
+        .filter(|&ch| ch != 'ـ' && fa_letter(ch))
+        .count()
         > text.bytes().filter(u8::is_ascii_alphabetic).count()
 }
 
@@ -128,46 +133,33 @@ pub(crate) fn latin_digit(ch: char) -> char {
     }
 }
 
-fn persian_digit(ch: char) -> char {
-    match latin_digit(ch) {
-        '0' => '۰',
-        '1' => '۱',
-        '2' => '۲',
-        '3' => '۳',
-        '4' => '۴',
-        '5' => '۵',
-        '6' => '۶',
-        '7' => '۷',
-        '8' => '۸',
-        '9' => '۹',
-        _ => ch,
-    }
-}
-
-fn prefix_digits(
-    line: &mut String,
+fn edit_line_digits(
+    text: &str,
+    digits: Digits,
+    localize_ascii: bool,
     stats: &mut Stats,
-    list_marker: &regex::Regex,
-    token: &regex::Regex,
-) {
-    let start = list_marker.find(line).map_or(0, |m| m.end());
-    let rest = token.replace_all(&line[start..], |m: &regex::Captures<'_>| {
-        let before = &m[0];
-        if before.bytes().any(|b| b.is_ascii_alphabetic()) {
-            return before.to_owned();
-        }
-        count(
-            stats,
-            "digits_to_persian",
-            before.bytes().filter(u8::is_ascii_digit).count(),
-        );
-        before.chars().map(persian_digit).collect()
-    });
-    *line = format!("{}{rest}", &line[..start]);
+) -> Result<String, fancy_regex::Error> {
+    let fixed = prose_digits(text, digits, localize_ascii)
+        .map_err(fancy_regex::CompileError::UnexpectedGeneralError)?;
+    let changed = text
+        .chars()
+        .zip(fixed.chars())
+        .filter(|(before, after)| before != after)
+        .count();
+    count(
+        stats,
+        if digits == Digits::Latin {
+            "digits_to_latin"
+        } else {
+            "digits_to_persian"
+        },
+        changed,
+    );
+    Ok(fixed.into_owned())
 }
 
 fn normalize(text: &str, digits: Digits) -> Result<(String, Stats), fancy_regex::Error> {
-    let (mut masked, spans) = mask(text)?;
+    let (mut masked, spans, language_context) = mask(text)?;
     let mut stats = Stats::new();
     for (from, to) in [('ي', 'ی'), ('ى', 'ی'), ('ك', 'ک'), ('ة', 'ه')] {
         count(
@@ -186,51 +178,24 @@ fn normalize(text: &str, digits: Digits) -> Result<(String, Stats), fancy_regex:
     )?;
     count(&mut stats, "kashida_removed", masked.matches('ـ').count());
     masked = masked.replace('ـ', "");
-    let doc_fa = persian_majority(&masked);
-    match digits {
-        Digits::Persian => {
-            count(
-                &mut stats,
-                "digits_to_persian",
-                masked.matches(|ch| matches!(ch, '٠'..='٩')).count(),
-            );
-            masked = masked
-                .chars()
-                .map(|ch| {
-                    if matches!(ch, '٠'..='٩') {
-                        persian_digit(ch)
-                    } else {
-                        ch
-                    }
-                })
-                .collect();
-        }
-        Digits::Latin => {
-            count(
-                &mut stats,
-                "digits_to_latin",
-                masked
-                    .matches(|ch| matches!(ch, '۰'..='۹' | '٠'..='٩'))
-                    .count(),
-            );
-            masked = masked.chars().map(latin_digit).collect();
-        }
-        Digits::Keep => {}
-    }
+    let doc_fa = persian_majority(&language_context);
     let list_marker = regex::Regex::new(r"^\s*\d+[.)]\s")
-        .map_err(|e| fancy_regex::CompileError::UnexpectedGeneralError(e.to_string()))?;
-    let token = regex::Regex::new(r"[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)*")
         .map_err(|e| fancy_regex::CompileError::UnexpectedGeneralError(e.to_string()))?;
     let lines = masked
         .split('\n')
-        .map(|original| {
-            let mut line = original.to_owned();
-            let fa_line = persian_majority(&line);
-            if digits == Digits::Persian
-                && (fa_line || (doc_fa && !line.bytes().any(|b| b.is_ascii_alphabetic())))
-            {
-                prefix_digits(&mut line, &mut stats, &list_marker, &token);
-            }
+        .zip(language_context.split('\n'))
+        .map(|(original, context)| {
+            let fa_line = persian_majority(context);
+            let localize_ascii =
+                fa_line || (doc_fa && !context.bytes().any(|b| b.is_ascii_alphabetic()));
+            let start = list_marker.find(original).map_or(0, |marker| marker.end());
+            let mut line = edit_line_digits(&original[..start], digits, false, &mut stats)?;
+            line.push_str(&edit_line_digits(
+                &original[start..],
+                digits,
+                localize_ascii,
+                &mut stats,
+            )?);
             alter(
                 &mut line,
                 &mut stats,
@@ -426,7 +391,7 @@ const STYLE_FLAGS: &[(&str, &str)] = &[
 const MI_WORDS: &str = "میز میزان میزبان میان میانه میانگین میانبر میدان میوه میهن میهمان میمون میل میلاد میلادی میلیون میلیارد میله میخ میت میثاق میراث میکروب میکرو مینا مینو میش میگو میکده میکس میثم میرزا میر میگرن میناکاری میخانه میخک میدانی میلی میکروفون میکروسکوپ میکروفر میلیمتر میلی‌متر میانی میدانها میوه‌ها میزها میلها میخها میسر میکائیل میناب میامی میگل میلان میکل میکی میترا میثاق‌نامه";
 
 pub fn suggestions(text: &str, style: bool) -> Result<Vec<Suggestion>, fancy_regex::Error> {
-    let (masked, _) = mask(text)?;
+    let (masked, _, _) = mask(text)?;
     let mut out = Vec::new();
     let mut gather = |pattern: &str,
                       kind,

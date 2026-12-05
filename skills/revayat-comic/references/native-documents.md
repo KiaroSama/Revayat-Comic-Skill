@@ -21,6 +21,19 @@ Choose a **new** filename. Existing files, folders and symlinks are refused;
 there is no overwrite option. A review companion may contain unresolved content,
 so it does not require the primary publication gate to pass first.
 
+To deliver the comic and its Word companion from one chapter snapshot, use
+the paired export command:
+
+```bash
+revayat-comic export --doc "$WORK/comic.json" --out "$OUTPUT" \
+  --review-docx "$REVIEW_OUTPUT"
+```
+
+Paired export stages both outputs before replacing existing files. The
+companion records the digest of the committed chapter, including its
+primary edition record. For an interrupted export, follow the
+[publication recovery instructions](recovery.md#interrupted-publication).
+
 The companion contains the chapter identity and source/target languages,
 the exact input-document hash, every source page ID and its pixel dimensions,
 known PDF point dimensions, and every region in recorded reading order. Each
