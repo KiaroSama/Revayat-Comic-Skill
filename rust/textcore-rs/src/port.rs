@@ -39,8 +39,8 @@ pub const DIGIT_PREFIXED_IDENTIFIER: &str = concat!(
 );
 /// Latin- or underscore-leading labels with at least one digit, such as scan۱۲.png.
 pub const LATIN_DIGIT_IDENTIFIER: &str = r"\b[A-Za-z_][A-Za-z_.'’-]*\d[A-Za-z\d_.'’-]*\b";
-/// A complete filename with a Latin extension, including numeric and underscore stems.
-pub const LATIN_FILENAME: &str = r"\b[A-Za-z_\d][\w.'’+-]*\.[A-Za-z][A-Za-z\d_]*\b";
+/// A Unicode filename with a Latin extension and optional unquoted path components.
+pub const LATIN_FILENAME: &str = r"\b(?:\w[\w.'’+-]*[/\\])*\w[\w.'’+-]*\.[A-Za-z][A-Za-z\d_]*\b";
 const TRAILING_ADDRESS: &str = ".!?؟…)]}»›\"'”’";
 const PERSIAN_LETTERS: &str = r"[ء-غف-يٮ-ۓۺ-ۿ]";
 const PERSIAN: &str =
@@ -62,7 +62,16 @@ static NORMAL_PROTECTED: LazyLock<Result<FancyRegex, fancy_regex::Error>> = Lazy
             r"[^\n\x85\u{2028}\u{2029}]*[\n\x85\u{2028}\u{2029}]",
         )
         .replace(r"(?=\r?$)", r"(?=\r?(?:$|[\x85\u{2028}\u{2029}]))");
-    fancy(&format!("{fences}|{CODE}|{}|{VERSION}", addresses()))
+    let endpoint = crate::typography::RANGE_ENDPOINT;
+    // Include a leading sign or decimal and require an exponent in at least one endpoint.
+    // An immediately attached identifier suffix belongs to the literal instead.
+    let scientific = format!(
+        r"(?<![\w.,٫٬])(?=[+\-−\d.,٫]*[eE]){endpoint}(?:[-−]{endpoint})?(?!\w|[.+/'’−-]\w)"
+    );
+    fancy(&format!(
+        "{fences}|{CODE}|{}|{SEMVER_BUILD}|{LATIN_FILENAME}|(?P<scientific>{scientific})|{DIGIT_PREFIXED_IDENTIFIER}|{VERSION}",
+        addresses()
+    ))
 });
 static DIGITS: LazyLock<Result<Regex, regex::Error>> = LazyLock::new(|| Regex::new(r"[0-9٠-٩]+"));
 static AFFIXES: LazyLock<Result<FancyRegex, fancy_regex::Error>> = LazyLock::new(|| {
@@ -456,6 +465,18 @@ fn normalized_digit(ch: char) -> char {
     }
 }
 
+fn persian_numeric_context(left: &str, right: &str) -> bool {
+    left.trim_end_matches(space_for_normalizer)
+        .chars()
+        .next_back()
+        .is_some_and(letter)
+        || right
+            .trim_start_matches(space_for_normalizer)
+            .chars()
+            .next()
+            .is_some_and(letter)
+}
+
 fn normalize_digits(text: &str) -> Result<String, String> {
     let mut out = String::with_capacity(text.len());
     let mut last = 0;
@@ -465,16 +486,7 @@ fn normalize_digits(text: &str) -> Result<String, String> {
         out.push_str(&text[last..digit.start()]);
         if !left.chars().next_back().is_some_and(latin)
             && !right.chars().next().is_some_and(latin)
-            && (left
-                .trim_end_matches(space_for_normalizer)
-                .chars()
-                .next_back()
-                .is_some_and(letter)
-                || right
-                    .trim_start_matches(space_for_normalizer)
-                    .chars()
-                    .next()
-                    .is_some_and(letter))
+            && persian_numeric_context(left, right)
         {
             out.extend(digit.as_str().chars().map(normalized_digit));
         } else {
@@ -597,10 +609,17 @@ pub fn normalize_persian_text(text: String) -> Result<String, String> {
     }
     let mut out = String::with_capacity(text.len());
     let mut last = 0;
-    for span in compiled(&NORMAL_PROTECTED)?.find_iter(&text) {
-        let span = span.map_err(match_error)?;
+    for captures in compiled(&NORMAL_PROTECTED)?.captures_iter(&text) {
+        let captures = captures.map_err(match_error)?;
+        let span = captures.get(0).expect("capture zero is the whole match");
         out.push_str(&normalize_segment(&text[last..span.start()])?);
-        out.push_str(span.as_str());
+        if captures.name("scientific").is_some()
+            && persian_numeric_context(&text[..span.start()], &text[span.end()..])
+        {
+            out.extend(span.as_str().chars().map(normalized_digit));
+        } else {
+            out.push_str(span.as_str());
+        }
         last = span.end();
     }
     out.push_str(&normalize_segment(&text[last..])?);
