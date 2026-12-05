@@ -3,6 +3,7 @@ use std::{io::Cursor, path::Path};
 use image::{
     AnimationDecoder, DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits, RgbImage,
     codecs::{gif::GifDecoder, png::PngDecoder, webp::WebPDecoder},
+    metadata::Orientation,
 };
 use serde::Serialize;
 
@@ -39,7 +40,41 @@ fn reject_extra_frames<'a>(decoder: impl AnimationDecoder<'a>) -> Result<(), IoE
     Ok(())
 }
 
+/// Keep a valid suffix spelling or select the extension for the encoded raster.
+pub(crate) fn page_extension(declared: &str, format: ImageFormat) -> Result<&str, IoError> {
+    Ok(match (format, declared) {
+        (ImageFormat::Jpeg, "jpeg") | (ImageFormat::Tiff, "tif") => declared,
+        (ImageFormat::Jpeg, _) => "jpg",
+        (ImageFormat::Tiff, _) => "tiff",
+        (ImageFormat::Png, _) => "png",
+        (ImageFormat::WebP, _) => "webp",
+        (ImageFormat::Gif, _) => "gif",
+        (ImageFormat::Bmp, _) => "bmp",
+        _ => return Err(invalid("Unsupported page encoding")),
+    })
+}
+
 pub fn decode_image(data: &[u8], max_pixels: u64) -> Result<DynamicImage, IoError> {
+    Ok(decode_scan(data, max_pixels)?.0)
+}
+
+pub(crate) fn decode_scan(
+    data: &[u8],
+    max_pixels: u64,
+) -> Result<(DynamicImage, Orientation), IoError> {
+    decode_raster(data, max_pixels, true)
+}
+
+/// PDF XObjects take their placement from the PDF graphics state.
+pub(crate) fn decode_pdf_samples(data: &[u8], max_pixels: u64) -> Result<DynamicImage, IoError> {
+    Ok(decode_raster(data, max_pixels, false)?.0)
+}
+
+fn decode_raster(
+    data: &[u8],
+    max_pixels: u64,
+    display: bool,
+) -> Result<(DynamicImage, Orientation), IoError> {
     if data.len() as u64 > MAX_MEMBER_BYTES {
         return Err(invalid("Image exceeds the encoded-byte limit"));
     }
@@ -49,7 +84,7 @@ pub fn decode_image(data: &[u8], max_pixels: u64) -> Result<DynamicImage, IoErro
     let mut limits = Limits::default();
     limits.max_alloc = Some(max_pixels.saturating_mul(12).saturating_add(16 << 20));
     reader.limits(limits.clone());
-    let decoder = reader.into_decoder()?;
+    let mut decoder = reader.into_decoder()?;
     let (width, height) = decoder.dimensions();
     validate_pixels(width, height, max_pixels)?;
     match format {
@@ -81,11 +116,28 @@ pub fn decode_image(data: &[u8], max_pixels: u64) -> Result<DynamicImage, IoErro
         }
         _ => {}
     }
-    Ok(DynamicImage::from_decoder(decoder)?)
+    let orientation = if display {
+        decoder.orientation()?
+    } else {
+        Orientation::NoTransforms
+    };
+    let mut image = DynamicImage::from_decoder(decoder)?;
+    image.apply_orientation(orientation);
+    Ok((image, orientation))
 }
 
 pub fn load_image(path: &Path, max_pixels: u64) -> Result<DynamicImage, IoError> {
     decode_image(&read_file(path, MAX_MEMBER_BYTES)?, max_pixels)
+}
+
+pub fn load_source_image(
+    path: &Path,
+    max_pixels: u64,
+    page: &revayat_ir::PageRecord,
+) -> Result<DynamicImage, IoError> {
+    let (image, orientation) = decode_scan(&read_file(path, MAX_MEMBER_BYTES)?, max_pixels)?;
+    page.verify_source_orientation(orientation)?;
+    Ok(image)
 }
 
 pub(crate) fn png_bytes(image: DynamicImage) -> Result<Vec<u8>, IoError> {

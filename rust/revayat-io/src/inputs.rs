@@ -50,6 +50,8 @@ pub struct ImportedPage {
     pub index: usize,
     pub image: PathBuf,
     pub sha256: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_orientation: Option<u8>,
     pub width: u32,
     pub height: u32,
     #[serde(skip_serializing_if = "Option::is_none", default)]
