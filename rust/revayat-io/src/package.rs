@@ -153,24 +153,46 @@ fn evidence<'a>(doc: &'a Value, path: &Path, format: ExportFormat) -> Result<&'a
                 "Package format does not match the recorded edition",
             ));
         }
-        let matches = editions
+        let mut candidates: Vec<_> = editions
             .values()
-            .filter(|edition| edition["format"] == format);
-        let mut candidates = matches.clone();
-        if let Some(first) = candidates.next()
-            && candidates.next().is_none()
-        {
-            return Ok(first);
+            .filter(|edition| edition["format"] == format)
+            .collect();
+        if let [only] = candidates.as_slice() {
+            return Ok(only);
         }
         if path.is_file() {
             let hash = file_digest(path)?;
-            let mut matching_bytes =
-                matches.filter(|edition| edition["package_sha256"].as_str() == Some(hash.as_str()));
-            if let Some(exact) = matching_bytes.next()
-                && matching_bytes.next().is_none()
-            {
-                return Ok(exact);
+            candidates.retain(|edition| edition["package_sha256"].as_str() == Some(&hash));
+        } else if !candidates.is_empty() {
+            let metadata = path.join("ComicInfo.xml");
+            if !metadata.symlink_metadata()?.is_file() {
+                return Err(invalid("Package metadata is not a regular file"));
             }
+            let hash = file_digest(&metadata)?;
+            candidates.retain(|edition| edition["comic_info_sha256"].as_str() == Some(&hash));
+            // Many editions keep the same title and page count but change the artwork.
+            // Inspect actual directory members, and stop hashing once the proof is unique.
+            if candidates.len() > 1 && equivalent_evidence(&candidates).is_none() {
+                let names = directory_pages(path)?;
+                candidates.retain(|edition| {
+                    edition["manifest"]
+                        .as_array()
+                        .is_some_and(|rows| rows.len() == names.len())
+                });
+                for (i, name) in names.iter().enumerate() {
+                    if candidates.len() <= 1 {
+                        break;
+                    }
+                    let hash = file_digest(&path.join(name))?;
+                    candidates.retain(|edition| {
+                        let row = &edition["manifest"][i];
+                        row["name"].as_str() == Some(name) && row["sha256"].as_str() == Some(&hash)
+                    });
+                }
+            }
+        }
+        if let Some(exact) = equivalent_evidence(&candidates) {
+            return Ok(exact);
         }
         return Err(invalid("No unique export evidence matches this package"));
     }
@@ -178,6 +200,19 @@ fn evidence<'a>(doc: &'a Value, path: &Path, format: ExportFormat) -> Result<&'a
         return Ok(stamp);
     }
     Err(invalid("No export manifest matches this package"))
+}
+
+// Two destinations can legitimately hold the same edition. The path alone is
+// irrelevant to verification, but conflicting manifests or edition policies are not.
+fn equivalent_evidence<'a>(candidates: &[&'a Value]) -> Option<&'a Value> {
+    let (&first, rest) = candidates.split_first()?;
+    rest.iter()
+        .all(|other| {
+            ["manifest", "draft", "cleanup_edition"]
+                .iter()
+                .all(|key| first[key] == other[key])
+        })
+        .then_some(first)
 }
 
 fn check_cbz(
@@ -211,11 +246,7 @@ fn check_cbz(
     Ok(())
 }
 
-fn check_dir(
-    report: &mut PackageReport,
-    path: &Path,
-    rows: &[ManifestPage],
-) -> Result<(), IoError> {
+fn directory_pages(path: &Path) -> Result<Vec<String>, IoError> {
     let mut names = Vec::new();
     for entry in fs::read_dir(path)? {
         let entry = entry?;
@@ -231,9 +262,20 @@ fn check_dir(
             );
         }
     }
+    Ok(natural_sort_order(&names)
+        .into_iter()
+        .map(|i| std::mem::take(&mut names[i]))
+        .collect())
+}
+
+fn check_dir(
+    report: &mut PackageReport,
+    path: &Path,
+    rows: &[ManifestPage],
+) -> Result<(), IoError> {
+    let names = directory_pages(path)?;
     report.pages_found = names.len();
-    for (index, i) in natural_sort_order(&names).into_iter().enumerate() {
-        let name = &names[i];
+    for (index, name) in names.iter().enumerate() {
         let payload = read_file(&path.join(name), MAX_MEMBER_BYTES)?;
         report.verify_member(name, &payload, rows.get(index));
     }
