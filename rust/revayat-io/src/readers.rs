@@ -248,10 +248,12 @@ pub fn import_input(
     let mut heights = stage.pages.iter().map(|p| p.height).collect::<Vec<_>>();
     widths.sort_unstable();
     heights.sort_unstable();
-    let median_size = [
-        f64::from(widths[widths.len() / 2]),
-        f64::from(heights[heights.len() / 2]),
-    ];
+    let median = |sorted: &[u32]| {
+        let left = f64::from(sorted[(sorted.len() - 1) / 2]);
+        let right = f64::from(sorted[sorted.len() / 2]);
+        (left + right) / 2.0
+    };
+    let median_size = [median(&widths), median(&heights)];
     let webtoon_strips = stage
         .pages
         .iter()

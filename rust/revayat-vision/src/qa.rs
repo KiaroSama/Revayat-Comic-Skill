@@ -199,6 +199,26 @@ impl QaReport {
         self.errors += 1;
         self.ok = false;
     }
+
+    /// Reconcile the generic region measurement with verified native lettering.
+    pub fn apply_native_contrast(&mut self, region: &str, contrast: NativeContrast) {
+        let index = self.findings.iter().position(|finding| {
+            finding.code == "low-contrast" && finding.region.as_deref() == Some(region)
+        });
+        match (contrast, index) {
+            (NativeContrast::Readable, Some(i)) => {
+                self.findings.remove(i);
+                self.errors -= 1;
+                self.ok = self.errors == 0;
+            }
+            (NativeContrast::LowFinalContrast, None) => self.add(
+                "low-contrast",
+                Some(region),
+                "glyph cores have less than 3:1 contrast against the rendered surround",
+            ),
+            _ => {}
+        }
+    }
 }
 
 pub fn run_strict_qa(page: QaPage<'_>) -> Result<QaReport> {
@@ -448,6 +468,22 @@ pub fn verified_rotated_core_contrast(
     rendered: &RgbImage,
     rtl_target: bool,
 ) -> Result<bool> {
+    Ok(
+        rotated_native_contrast(shaper, target, region, style, clean, rendered, rtl_target)?
+            == NativeContrast::Readable,
+    )
+}
+
+/// Verifies rotated cluster coverage and measures contrast inside the delivered effect.
+pub fn rotated_native_contrast(
+    shaper: &mut crate::typefont::Shaper,
+    target: &str,
+    region: &crate::typeset::TypesetRegion,
+    style: &crate::typestyle::TextStyle,
+    clean: &RgbImage,
+    rendered: &RgbImage,
+    rtl_target: bool,
+) -> Result<NativeContrast> {
     check_rotated_ink(
         shaper,
         target,
@@ -467,7 +503,7 @@ fn check_rotated_ink(
     (clean, rendered): (&RgbImage, &RgbImage),
     rtl_target: bool,
     check_final_surround: bool,
-) -> Result<bool> {
+) -> Result<NativeContrast> {
     use crate::{mask_bounds, typefit, typestyle};
 
     same_geometry(clean.dimensions(), rendered.dimensions())?;
@@ -595,26 +631,27 @@ fn check_rotated_ink(
             ));
         }
     }
-    if !check_final_surround || !native_contrast_waiver(changed, contrasting) {
-        return Ok(false);
+    if !check_final_surround {
+        return Ok(NativeContrast::Inconclusive);
     }
 
     let glyphs = Rect([glyph_x, glyph_y, tight.width(), tight.height()]);
-    let surround = final_surround_luminance(&rotated, [tight.x(), tight.y()], glyphs, rendered)?;
-    let contrasting = rotated
+    let surround = final_surround(&rotated, [tight.x(), tight.y()], glyphs, rendered)?;
+    let mut samples = CoreSamples::default();
+    for (x, y, _) in rotated
         .enumerate_pixels()
-        .filter(|&(x, y, alpha)| alpha[0] >= 64 && coverage.get_pixel(x, y)[0] != 0)
-        .filter(|&(x, y, _)| {
-            let x = glyph_x + (x - tight.x());
-            let y = glyph_y + (y - tight.y());
-            core_contrasts(
-                clean.get_pixel(x, y).0,
-                rendered.get_pixel(x, y).0,
-                surround,
-            )
-        })
-        .count() as u64;
-    Ok(native_contrast_waiver(changed, contrasting))
+        .filter(|&(_, _, alpha)| alpha[0] >= 64)
+    {
+        let x = glyph_x + (x - tight.x());
+        let y = glyph_y + (y - tight.y());
+        samples.observe(
+            clean.get_pixel(x, y),
+            rendered.get_pixel(x, y),
+            &surround,
+            [x, y],
+        );
+    }
+    Ok(samples.verdict())
 }
 
 fn native_contrast_waiver(changed: u64, contrasting: u64) -> bool {
@@ -623,12 +660,80 @@ fn native_contrast_waiver(changed: u64, contrasting: u64) -> bool {
     changed > 0 && contrasting > (changed * 3 / 10).max(1) / 2
 }
 
-fn final_surround_luminance(
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NativeContrast {
+    /// Core contrast satisfies the clean and rendered-surround thresholds.
+    Readable,
+    /// Too few core pixels contrast with any adjacent edge of their ink runs.
+    LowFinalContrast,
+    /// Keep the generic contrast measurement.
+    Inconclusive,
+}
+
+struct Surround {
+    bounds: Rect,
+    median: Option<f64>,
+    readable_at_edge: GrayImage,
+}
+
+#[derive(Default)]
+struct CoreSamples {
+    expected: u64,
+    changed: u64,
+    verified: u64,
+    possibly_readable: u64,
+}
+
+impl CoreSamples {
+    fn observe(
+        &mut self,
+        before: &image::Rgb<u8>,
+        after: &image::Rgb<u8>,
+        surround: &Surround,
+        [x, y]: [u32; 2],
+    ) {
+        self.expected += 1;
+        let changed = qachecks::pixel_changed(before, after);
+        self.changed += u64::from(changed);
+        let Some(median) = surround.median else {
+            // No measured surrounding pixel can establish a negative verdict.
+            self.possibly_readable += 1;
+            return;
+        };
+        let core = srgb_luminance(after.0);
+        self.verified += u64::from(
+            changed
+                && luminance_contrast(core, median) >= 3.0
+                && luminance_contrast(core, srgb_luminance(before.0)) >= 3.0,
+        );
+        // Ink that matches the clean source can still be legible in an outline.
+        self.possibly_readable += u64::from(
+            surround
+                .readable_at_edge
+                .get_pixel(x - surround.bounds.x(), y - surround.bounds.y())[0]
+                != 0,
+        );
+    }
+
+    fn verdict(&self) -> NativeContrast {
+        if self.expected == 0 || self.changed * 5 < self.expected * 3 {
+            NativeContrast::Inconclusive
+        } else if native_contrast_waiver(self.changed, self.verified) {
+            NativeContrast::Readable
+        } else if !native_contrast_waiver(self.expected, self.possibly_readable) {
+            NativeContrast::LowFinalContrast
+        } else {
+            NativeContrast::Inconclusive
+        }
+    }
+}
+
+fn final_surround(
     ink: &GrayImage,
     [ink_x, ink_y]: [u32; 2],
     glyphs: Rect,
     rendered: &RgbImage,
-) -> Result<Option<f64>> {
+) -> Result<Surround> {
     let sample = glyphs.expand(1, rendered.width(), rendered.height());
     let shape = GrayImage::from_fn(sample.width(), sample.height(), |x, y| {
         let x = sample.x() + x;
@@ -645,18 +750,53 @@ fn final_surround_luminance(
         .map(|(x, y, _)| srgb_luminance(rendered.get_pixel(sample.x() + x, sample.y() + y).0))
         .collect();
     let midpoint = surroundings.len() / 2;
-    Ok((!surroundings.is_empty()).then(|| {
+    let median = (!surroundings.is_empty()).then(|| {
         *surroundings
             .select_nth_unstable_by(midpoint, f64::total_cmp)
             .1
-    }))
-}
-
-fn core_contrasts(before: [u8; 3], after: [u8; 3], surround: Option<f64>) -> bool {
-    let foreground = srgb_luminance(after);
-    surround.is_some_and(|background| {
-        luminance_contrast(foreground, background) >= 3.0
-            && luminance_contrast(foreground, srgb_luminance(before)) >= 3.0
+    });
+    // Scan from both corners. Every core sees the nearest non-ink pixel at
+    // each end of its horizontal and vertical runs. A single bright speck
+    // cannot supply contrast for unrelated glyphs elsewhere on the line.
+    let mut readable_at_edge = GrayImage::new(sample.width(), sample.height());
+    for reverse in [false, true] {
+        let mut vertical = vec![None; sample.width() as usize];
+        for row in 0..sample.height() {
+            let y = if reverse {
+                sample.height() - 1 - row
+            } else {
+                row
+            };
+            let mut horizontal = None;
+            for column in 0..sample.width() {
+                let x = if reverse {
+                    sample.width() - 1 - column
+                } else {
+                    column
+                };
+                let previous = &mut vertical[x as usize];
+                if shape.get_pixel(x, y)[0] == 0 {
+                    horizontal = (expanded.get_pixel(x, y)[0] != 0).then(|| {
+                        srgb_luminance(rendered.get_pixel(sample.x() + x, sample.y() + y).0)
+                    });
+                    *previous = horizontal;
+                } else if readable_at_edge.get_pixel(x, y)[0] == 0 {
+                    let core = srgb_luminance(rendered.get_pixel(sample.x() + x, sample.y() + y).0);
+                    if [horizontal, *previous]
+                        .into_iter()
+                        .flatten()
+                        .any(|edge| luminance_contrast(core, edge) >= 3.0)
+                    {
+                        readable_at_edge.put_pixel(x, y, image::Luma([255]));
+                    }
+                }
+            }
+        }
+    }
+    Ok(Surround {
+        bounds: sample,
+        median,
+        readable_at_edge,
     })
 }
 
@@ -671,12 +811,33 @@ pub fn native_core_contrast_in_direction(
     (clean, rendered): (&RgbImage, &RgbImage),
     rtl_target: bool,
 ) -> Result<bool> {
+    Ok(native_contrast_in_direction(
+        shaper,
+        target,
+        lines,
+        size,
+        style,
+        (clean, rendered),
+        rtl_target,
+    )? == NativeContrast::Readable)
+}
+
+/// Measures actual unrotated glyph contrast after the caller verifies cluster coverage.
+pub fn native_contrast_in_direction(
+    shaper: &mut crate::typefont::Shaper,
+    target: &str,
+    lines: &[crate::typefit::PlacedLine],
+    size: f32,
+    style: &crate::typestyle::TextStyle,
+    (clean, rendered): (&RgbImage, &RgbImage),
+    rtl_target: bool,
+) -> Result<NativeContrast> {
     same_geometry(clean.dimensions(), rendered.dimensions())?;
     if missing_line_text(target, lines).is_some() {
-        return Ok(false);
+        return Ok(NativeContrast::Inconclusive);
     }
     let rtl = bidi::should_shape_rtl(target, rtl_target);
-    let (mut expected, mut changed, mut contrasting) = (0_u64, 0_u64, 0_u64);
+    let mut samples = CoreSamples::default();
     for line in lines {
         line.bbox.checked(clean.dimensions())?;
         let shaped = shaper.draw_in_direction(&line.text, size, style, rtl)?;
@@ -686,21 +847,18 @@ pub fn native_core_contrast_in_direction(
             shaped.pixels
         };
         if ink.dimensions() != (line.bbox.width(), line.bbox.height()) {
-            return Ok(false);
+            return Ok(NativeContrast::Inconclusive);
         }
-        let surround = final_surround_luminance(&ink, [0, 0], line.bbox, rendered)?;
+        let surround = final_surround(&ink, [0, 0], line.bbox, rendered)?;
         for (x, y, _) in ink.enumerate_pixels().filter(|(_, _, p)| p[0] >= 64) {
             let x = line.bbox.x() + x;
             let y = line.bbox.y() + y;
             let before = clean.get_pixel(x, y);
             let after = rendered.get_pixel(x, y);
-            let present = qachecks::pixel_changed(before, after);
-            expected += 1;
-            changed += u64::from(present);
-            contrasting += u64::from(present && core_contrasts(before.0, after.0, surround));
+            samples.observe(before, after, &surround, [x, y]);
         }
     }
-    Ok(expected > 0 && changed * 5 >= expected * 3 && native_contrast_waiver(changed, contrasting))
+    Ok(samples.verdict())
 }
 
 /// Re-shape the recorded lines and compare each visible cluster with delivered pixels.

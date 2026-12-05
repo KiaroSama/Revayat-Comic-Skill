@@ -3,34 +3,25 @@ use fancy_regex::Regex as Fancy;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::{borrow::Cow, sync::LazyLock};
-use textcore_rs::port::{DIGIT_PREFIXED_IDENTIFIER, SEMVER_BUILD};
+use textcore_rs::port::{
+    CODE, DIGIT_PREFIXED_IDENTIFIER, FENCE, LATIN_FILENAME, SEMVER_BUILD, URL,
+};
+pub use textcore_rs::typography::Digits;
+use textcore_rs::typography::{EMAIL, LATIN_TOKEN, NUMBER, prose_digits};
 
 const FA: &str = "ء-غف-يٮ-ۓۺ-ۿ";
-const LINKS: &str = r"(?:https?://|www\.)\S+|[\w.+-]+@[\w-]+\.[\w.-]+";
-const NUMBER: &str = r"(?<![\w.,٫٬])[+\-−]?(?:\d+(?:[.,٫٬:/-]\d+)+(?:[eE][+\-−]?\d+)?|\d+[eE][+\-−]?\d+|[.,٫]\d+(?:[eE][+\-−]?\d+)?)(?!\d)";
-const LATIN_TOKEN: &str = r"\b(?:[A-Za-z][\w.'’-]*|_[A-Za-z0-9_.'’-]*)\b";
-const RANGE_ENDPOINT: &str = r"[+\-−]?(?:\d+(?:[.,٫]\d+)?|[.,٫]\d+)(?:[eE][+\-−]?\d+)?";
-static NUMBER_TOKEN: LazyLock<std::result::Result<Fancy, fancy_regex::Error>> =
-    LazyLock::new(|| {
-        Fancy::new(&format!(
-            r"(?i)\A(?:{NUMBER}|{RANGE_ENDPOINT}[\-−]{RANGE_ENDPOINT})\z"
-        ))
-    });
+static FENCES: LazyLock<std::result::Result<Fancy, fancy_regex::Error>> =
+    LazyLock::new(|| Fancy::new(FENCE));
 static PROTECTED: LazyLock<std::result::Result<Fancy, fancy_regex::Error>> = LazyLock::new(|| {
     Fancy::new(&format!(
-        r"(?i){LINKS}|{SEMVER_BUILD}|{DIGIT_PREFIXED_IDENTIFIER}|{NUMBER}|{LATIN_TOKEN}"
+        r"(?i){FENCE}|{CODE}|{URL}|{EMAIL}|{SEMVER_BUILD}|{LATIN_FILENAME}|{DIGIT_PREFIXED_IDENTIFIER}|{NUMBER}|{LATIN_TOKEN}"
     ))
 });
-static ADDRESSES: LazyLock<std::result::Result<Fancy, fancy_regex::Error>> =
-    LazyLock::new(|| Fancy::new(&format!(r"(?i){LINKS}|{NUMBER}")));
-static PERSIAN_DIGIT_GUARDS: LazyLock<std::result::Result<Fancy, fancy_regex::Error>> =
-    LazyLock::new(|| {
-        Fancy::new(&format!(
-            r"(?i){LINKS}|{SEMVER_BUILD}|{LATIN_TOKEN}|{DIGIT_PREFIXED_IDENTIFIER}"
-        ))
-    });
-static LINK: LazyLock<std::result::Result<Fancy, fancy_regex::Error>> =
-    LazyLock::new(|| Fancy::new(&format!(r"(?i){LINKS}")));
+static ADDRESSES: LazyLock<std::result::Result<Fancy, fancy_regex::Error>> = LazyLock::new(|| {
+    Fancy::new(&format!(
+        r"(?i){FENCE}|{CODE}|{URL}|{EMAIL}|{LATIN_FILENAME}|{NUMBER}"
+    ))
+});
 static RULES: LazyLock<std::result::Result<Vec<Fancy>, fancy_regex::Error>> = LazyLock::new(|| {
     [
     format!(r"(?<=[{FA}0-9۰-۹]) *,"),format!(r"(?<=[{FA}0-9۰-۹]) *;"),format!(r"(?<=[{FA}0-9۰-۹]) *\?"),
@@ -48,14 +39,6 @@ static COLLISION: LazyLock<std::result::Result<Regex, regex::Error>> =
     LazyLock::new(|| Regex::new(&format!(r"[{FA}][A-Za-z]|[A-Za-z][{FA}]")));
 static LATIN: LazyLock<std::result::Result<Regex, regex::Error>> =
     LazyLock::new(|| Regex::new(r"[A-Za-z][A-Za-z ,'’-]{20,}"));
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Digits {
-    Latin,
-    #[default]
-    Persian,
-    Keep,
-}
 
 #[derive(Debug, Clone, Copy)]
 pub struct Options {
@@ -146,55 +129,6 @@ fn pair_quotes(text: &str) -> Result<String> {
     Ok(out.into_iter().collect())
 }
 
-fn normalize_digits(text: &str, digits: Digits) -> Result<Cow<'_, str>> {
-    let convert = |c| match (digits, c) {
-        (Digits::Latin, '٠'..='٩') => {
-            char::from_u32(c as u32 - '٠' as u32 + '0' as u32).unwrap_or(c)
-        }
-        (Digits::Latin, '۰'..='۹') => {
-            char::from_u32(c as u32 - '۰' as u32 + '0' as u32).unwrap_or(c)
-        }
-        (Digits::Persian, '0'..='9') => {
-            char::from_u32(c as u32 - '0' as u32 + '۰' as u32).unwrap_or(c)
-        }
-        (Digits::Persian, '٠'..='٩') => {
-            char::from_u32(c as u32 - '٠' as u32 + '۰' as u32).unwrap_or(c)
-        }
-        _ => c,
-    };
-    if !text.chars().any(|c| convert(c) != c) {
-        return Ok(Cow::Borrowed(text));
-    }
-    let guards = if digits == Digits::Persian {
-        &*PERSIAN_DIGIT_GUARDS
-    } else {
-        &*LINK
-    };
-    let mut pieces = parts(text, regex(guards)?)?;
-    if digits == Digits::Persian {
-        for (guard, span) in &mut pieces {
-            // A scientific prefix does not classify a complete filename or version.
-            // Only a whole numeric candidate loses the identifier's digit protection.
-            if *guard
-                && regex(&*NUMBER_TOKEN)?
-                    .is_match(span)
-                    .map_err(|e| VisionError::kernel(e.to_string()))?
-            {
-                *guard = false;
-            }
-        }
-    }
-    Ok(Cow::Owned(
-        pieces
-            .into_iter()
-            .flat_map(|(guard, span)| {
-                span.chars()
-                    .map(move |c| if guard { c } else { convert(c) })
-            })
-            .collect(),
-    ))
-}
-
 fn fix_segment(text: &str, o: Options, persian_line: bool) -> Result<String> {
     let mut t = text
         .chars()
@@ -236,7 +170,8 @@ fn fix_segment(text: &str, o: Options, persian_line: bool) -> Result<String> {
 }
 
 pub fn fix_line(text: &str, options: Options) -> Result<String> {
-    let mut text = normalize_digits(text, options.digits)?
+    let mut text = prose_digits(text, options.digits, true)
+        .map_err(VisionError::kernel)?
         .chars()
         .filter(|c| !matches!(c,'\x00'..='\x08'|'\x0b'..='\x1f'|'\x7f'))
         .collect::<String>();
@@ -266,12 +201,20 @@ pub fn fix_line(text: &str, options: Options) -> Result<String> {
 }
 
 pub fn fix_text(text: &str, options: Options) -> Result<String> {
-    let normalized = text.replace("\r\n", "\n");
-    let lines = normalized
-        .split(['\r', '\n'])
-        .map(|l| fix_line(l, options))
-        .collect::<Result<Vec<_>>>()?;
-    bidi::ensure_rli_pdi(lines.join("\n").trim_matches([' ', '\t', '\r']))
+    let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
+    let mut fixed = String::with_capacity(normalized.len());
+    for (fence, block) in parts(&normalized, regex(&*FENCES)?)? {
+        if fence {
+            fixed.push_str(block);
+        } else {
+            let lines = block
+                .split('\n')
+                .map(|line| fix_line(line, options))
+                .collect::<Result<Vec<_>>>()?;
+            fixed.push_str(&lines.join("\n"));
+        }
+    }
+    bidi::ensure_rli_pdi(&fixed)
 }
 
 pub fn ambiguous_spans(text: &str) -> Result<Vec<String>> {
@@ -338,7 +281,7 @@ fn lint_inner(
     }
     let visible = unprotected(text)?;
     let wrong_digits = match digits {
-        Some(digits) => normalize_digits(text, digits)? != text,
+        Some(digits) => prose_digits(text, digits, true).map_err(VisionError::kernel)? != text,
         None => visible.chars().any(|c| matches!(c, '٠'..='٩')),
     };
     if visible.contains(['ي', 'ك', 'ى', 'ـ']) || wrong_digits {

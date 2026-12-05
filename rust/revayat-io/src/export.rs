@@ -5,7 +5,7 @@ use std::{
 };
 
 use revayat_ir::{
-    PageRecord, certify, ir, journal,
+    IrError, PageRecord, certify, ir, journal,
     regions::{self, Artifact, RegionState},
     stages, workspace,
 };
@@ -117,6 +117,8 @@ pub struct ExportReport {
     pub cleanup_edition: Option<CleanupEdition>,
     pub manifest: Vec<ManifestPage>,
     pub package_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comic_info_sha256: Option<String>,
     #[serde(default)]
     pub unrendered_pages: Vec<String>,
 }
@@ -227,6 +229,26 @@ fn refuse_collisions(
     Ok(())
 }
 
+fn ensure_distinct_outputs(
+    comic: &Path,
+    format: ExportFormat,
+    review: &Path,
+) -> Result<(), IoError> {
+    if comic.starts_with(review) || (format != ExportFormat::Dir && review.starts_with(comic)) {
+        return Err(invalid("Comic and review destinations overlap"));
+    }
+    for suffix in [".revayat-part", ".revayat-kept", ".revayat-claim"] {
+        if review.starts_with(workspace::suffix(comic, suffix)?)
+            || comic.starts_with(workspace::suffix(review, suffix)?)
+        {
+            return Err(invalid(
+                "An output overlaps transaction staging or recovery data",
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub fn export_document(
     doc_path: &Path,
     out: &Path,
@@ -248,6 +270,19 @@ pub fn export_document_with_preflight(
     options: &ExportOptions,
     preflight: impl FnOnce(&Path) -> Result<(), IoError>,
 ) -> Result<ExportReport, IoError> {
+    export_document_with_review(doc_path, out, format, options, None, preflight)
+        .map(|(comic, _)| comic)
+}
+
+/// Publish the optional bilingual review and comic as one recoverable generation.
+pub fn export_document_with_review(
+    doc_path: &Path,
+    out: &Path,
+    format: Option<ExportFormat>,
+    options: &ExportOptions,
+    review_out: Option<&Path>,
+    preflight: impl FnOnce(&Path) -> Result<(), IoError>,
+) -> Result<(ExportReport, Option<crate::ReviewReport>), IoError> {
     let doc_path = fs::canonicalize(doc_path)?;
     let doc_path = doc_path.as_path();
     let root = parent(doc_path);
@@ -258,6 +293,7 @@ pub fn export_document_with_preflight(
         preflight(doc_path)?;
     }
     let raw = read_file(doc_path, 64 << 20)?;
+    let generation = crate::fsutil::digest(&raw);
     let mut typed = ir::decode_doc(&raw)?;
     let doc: Value = serde_json::from_slice(&raw)?;
     let format = format.unwrap_or_else(|| ExportFormat::from_destination(out));
@@ -265,7 +301,8 @@ pub fn export_document_with_preflight(
         && (format != ExportFormat::Pdf
             || ExportFormat::from_destination(out) != ExportFormat::Pdf
             || options.quality != 0
-            || options.draft)
+            || options.draft
+            || review_out.is_some())
     {
         return Err(invalid(
             "Cleanup editions require a lossless PDF destination",
@@ -363,7 +400,24 @@ pub fn export_document_with_preflight(
     {
         return Err(invalid("Export destination belongs to another edition"));
     }
+    let review_target = review_out
+        .map(|path| crate::reviewdocx::validate_destination(doc_path, &doc, path))
+        .transpose()?;
+    if let Some(target) = &review_target {
+        ensure_distinct_outputs(&dest, format, target)?;
+    }
     let mut claim = workspace::destination_claim(&dest, doc_path)?;
+    let mut review_claim = review_target
+        .as_deref()
+        .map(|target| workspace::destination_claim(target, doc_path))
+        .transpose()?;
+    let review_stage = review_target
+        .as_deref()
+        .map(|p| workspace::suffix(p, ".revayat-part"))
+        .transpose()?;
+    let mut review_report = None;
+    let mut staged_review = false;
+
     let name = dest
         .file_name()
         .and_then(|n| n.to_str())
@@ -435,16 +489,45 @@ pub fn export_document_with_preflight(
                 inputs.insert(page.source.clone(), file_digest(&page.source)?);
             }
         }
-        if file_digest(doc_path)? != crate::fsutil::digest(&raw) {
+        if file_digest(doc_path)? != generation {
             return Err(invalid("Chapter changed during export"));
         }
-        let record = journal::write(doc_path, &dest, published, result, options, &typed, inputs)?;
+        let mut result = result;
+        if let (Some(target), Some(staged), Some(claim)) =
+            (&review_target, &review_stage, &mut review_claim)
+        {
+            claim.remember_staging(staged)?;
+            let mut review =
+                crate::reviewdocx::stage_review(&ir::json_bytes(&typed)?, target, staged)?;
+            staged_review = true;
+            if let Some(requested) = review_out {
+                review.path = requested.to_owned();
+            }
+            review_report = Some(review);
+            published.insert(journal::REVIEW_ENTRY.into(), file_digest(staged)?);
+            result["review_destination"] = serde_json::to_value(target)?;
+        }
+        let record = journal::write_for_generation(
+            doc_path,
+            &dest,
+            published,
+            result,
+            options,
+            (&generation, &typed),
+            inputs,
+        )?;
         Ok((report, record))
     })();
     let (report, mut record) = match prepared {
         Ok(prepared) => prepared,
         Err(error) => {
             if journal::read(doc_path)?.is_none() && claim.owns() {
+                if staged_review
+                    && let Some(staged) = &review_stage
+                    && review_claim.as_ref().is_some_and(workspace::Claim::owns)
+                {
+                    fs::remove_file(staged)?;
+                }
                 if format == ExportFormat::Dir {
                     fs::remove_dir_all(stage)?;
                 } else {
@@ -455,14 +538,34 @@ pub fn export_document_with_preflight(
         }
     };
     let committed = journal::promote(doc_path, &mut record)
-        .and_then(|()| ir::write_bytes(doc_path, &ir::json_bytes(&typed)?));
+        .and_then(|()| commit_document(doc_path, &record, &ir::json_bytes(&typed)?));
     if let Err(error) = committed {
-        journal::rollback(&record)?;
-        journal::finish(doc_path, &record, false)?;
+        if ir::sha256_file(doc_path).is_ok_and(|hash| hash == record.document) {
+            journal::rollback(&record)?;
+            journal::finish(doc_path, &record, false)?;
+        }
         return Err(error.into());
     }
     journal::finish(doc_path, &record, true)?;
-    Ok(report)
+    Ok((report, review_report))
+}
+
+fn commit_document(
+    doc_path: &Path,
+    record: &journal::Journal,
+    bytes: &[u8],
+) -> Result<(), IrError> {
+    let current = ir::sha256_file(doc_path)?;
+    if current == record.document_after {
+        return Ok(());
+    }
+    if current != record.document {
+        return Err(IrError::refused(
+            "transaction_conflict",
+            "chapter changed before committing export metadata; the journal and backups were preserved",
+        ));
+    }
+    ir::write_bytes(doc_path, bytes)
 }
 
 pub fn reconcile_pending(doc_path: &Path) -> Result<bool, IoError> {
@@ -475,7 +578,12 @@ fn recover_pending_claimed(doc_path: &Path) -> Result<bool, IoError> {
     let Some(mut record) = journal::read(doc_path)? else {
         return Ok(false);
     };
+    journal::validate(&record)?;
     let _claim = workspace::destination_claim(&record.destination, doc_path)?;
+    let _review_claim = record
+        .review_destination()
+        .map(|target| workspace::destination_claim(target, doc_path))
+        .transpose()?;
     if matches!(
         journal::resume(doc_path, &mut record)?,
         journal::Recovery::Published
@@ -491,7 +599,7 @@ fn recover_pending_claimed(doc_path: &Path) -> Result<bool, IoError> {
                     "Recovered export metadata differs from the pending journal",
                 ));
             }
-            ir::write_bytes(doc_path, &bytes)?;
+            commit_document(doc_path, &record, &bytes)?;
         }
         journal::finish(doc_path, &record, true)?;
     }

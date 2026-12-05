@@ -3,7 +3,7 @@ name: revayat-comic
 description: Translate manga, manhwa, manhua and Western comics into Persian and produce a finished CBZ, PDF or folder of pages. Detects panels, speech balloons and sound effects, reads them with your own eyes from rendered crops, removes the original lettering without altering the artwork, and typesets real right-to-left Persian into each balloon. Use for translating a manga chapter, a webtoon, a comic, a CBZ/CBR archive or a comic PDF into Persian (فارسی).
 license: GPL-3.0-or-later
 allowed-tools: Read, Write, Edit, Bash, Glob, Grep, Task, Agent, AskUserQuestion
-metadata: {"homepage":"https://github.com/KiaroSama/Revayat-Comic-Skill","version":"2.1.4","requires":{"bins":["revayat-comic"]}}
+metadata: {"homepage":"https://github.com/KiaroSama/Revayat-Comic-Skill","version":"2.1.5","requires":{"bins":["revayat-comic"]}}
 ---
 
 # Revayat Comic: comics into Persian
@@ -607,10 +607,10 @@ it cannot waive pixel, glyph, geometry, freshness or package integrity failures.
 | `package-image-mismatch` | Decoded page pixels differ from the expected page. | Re-export the correct rendered image and recheck the package. |
 | `package-page-count` | Decoded package page count differs. | Restore every page and export in source order. |
 | `package-page-dimensions` | A decoded package page has the wrong dimensions. | Restore native page geometry before exporting again. |
-| `archive-evidence` | Export evidence is missing, ambiguous or incompatible. | Select the recorded edition or export a new edition with current evidence. |
+| `archive-evidence` | Export evidence is missing, ambiguous or incompatible. Older page folders can lack the metadata digest. | Select the recorded edition or export a new edition with current evidence. |
 | `archive-image-unreadable` | An archived image cannot be decoded safely. | Restore the intact source artifact and re-export. |
 | `archive-invalid` | The package is malformed, unsafe or exceeds a read limit. | Inspect the reported cause and rebuild the package from valid current artifacts. |
-| `archive-metadata` | Required comic metadata is absent. | Re-export with the current writer and verify ComicInfo.xml. |
+| `archive-metadata` | ComicInfo.xml is missing or its bytes changed. | Re-export with the current writer and verify ComicInfo.xml. |
 | `archive-package-bytes` | The whole package hash differs from its recorded edition. | Restore the recorded package or export a fresh edition. |
 | `archive-page-appearance` | A PDF page differs from its exported full-page image. | Restore or regenerate the PDF and rerun package QA. |
 | `archive-page-bytes` | An archived page differs from its recorded bytes. | Re-export the current page; do not rewrite its manifest hash by hand. |
@@ -638,11 +638,13 @@ revayat-comic qa package --doc "$WORK/comic.json" \
 `--out` decides the format: `.cbz`, `.pdf`, or a folder.
 
 When an editable Word translation/review companion is requested, read
-`references/native-documents.md` and run the shipped `review-docx` stage.
+`references/native-documents.md` and run the shipped `review-docx` stage. Use `export --review-docx` when both deliverables must come from the same snapshot.
 It keeps source/region identity and review notes; it is separate from the
 primary book and does not bypass its QA. The same guide owns PDF intake,
 optional OCR evidence and delivered-PDF validation. No separate Docx or PDF
 Processing Pro installation is needed by agents using this skill.
+
+To archive a floating-point TIFF without changing its samples, use `export --draft` to a CBZ or page folder at quality zero on a page with no rendered or cleaned artifact. Cleaning, lettering and certified delivery require 8-bit or 16-bit integer samples. Keep the original and import a separate integer working copy for edits.
 
 Interrupted publication, an orphaned claim, changed input files or an old PDF
 reference: read `references/recovery.md` before retrying or removing anything.

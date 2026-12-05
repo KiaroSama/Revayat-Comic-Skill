@@ -93,7 +93,7 @@ impl PdfDocument {
     fn number(&self, object: &Object) -> Result<f64, IoError> {
         match self.doc.dereference(object)?.1 {
             Object::Integer(n) => Ok(*n as f64),
-            Object::Real(n) if n.is_finite() => Ok(f64::from(*n)),
+            Object::Real(n) if n.is_finite() => Ok(*n),
             _ => Err(invalid("Invalid PDF graphics number")),
         }
     }

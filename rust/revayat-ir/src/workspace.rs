@@ -120,7 +120,8 @@ pub fn destination_claim(path: &Path, doc_path: &Path) -> Result<Claim, IrError>
         Some(std::path::absolute(doc_path)?),
     )
 }
-pub(crate) fn suffix(path: &Path, suffix: &str) -> Result<PathBuf, IrError> {
+/// Append a reserved transaction suffix to the final path component.
+pub fn suffix(path: &Path, suffix: &str) -> Result<PathBuf, IrError> {
     let mut filename = path
         .file_name()
         .ok_or_else(|| IrError::refused("invalid_path", path.display().to_string()))?

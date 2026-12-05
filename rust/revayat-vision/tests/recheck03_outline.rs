@@ -176,6 +176,58 @@ fn native_contrast_requires_legibility_against_the_drawn_outline() {
 }
 
 #[test]
+fn genuine_thin_and_opaque_effects_keep_their_contrast_on_textured_paper() {
+    let mut shaper = Shaper::new().unwrap();
+    for (paper, stripe, ink) in [
+        ([245, 238, 251], [178, 203, 211], [0; 3]),
+        ([18, 25, 33], [60, 31, 51], [255; 3]),
+    ] {
+        let source = RgbImage::from_fn(500, 400, |x, y| {
+            Rgb(if (x + 2 * y) % 7 < 3 { paper } else { stripe })
+        });
+        for (radius, alpha, shadow) in [(1, 1, false), (2, 72, true), (12, 255, false)] {
+            for angle in [0.0, -20.0] {
+                let target = "آب!";
+                let mut region = lettering(target, false, radius, angle);
+                region.style.color = Some(ink);
+                region.style.outline_alpha = Some(alpha);
+                region.style.shadow = shadow;
+                let output = typeset::typeset_page(&source, std::slice::from_ref(&region)).unwrap();
+                let placed = &output.regions[0];
+                let verdict = if angle == 0.0 {
+                    qa::native_contrast_in_direction(
+                        &mut shaper,
+                        target,
+                        &placed.lines,
+                        placed.font_size,
+                        &region.style,
+                        (&source, &output.image),
+                        true,
+                    )
+                } else {
+                    qa::rotated_native_contrast(
+                        &mut shaper,
+                        target,
+                        placed,
+                        &region.style,
+                        &source,
+                        &output.image,
+                        true,
+                    )
+                }
+                .unwrap();
+                assert_eq!(
+                    verdict,
+                    qa::NativeContrast::Readable,
+                    "radius={radius} alpha={alpha} ink={ink:?} angle={angle}"
+                );
+                assert_coverage(&source, &output, target, &region.style);
+            }
+        }
+    }
+}
+
+#[test]
 fn rotated_outline_verifier_accepts_supported_radii_and_rejects_forged_oversize() {
     let source = RgbImage::from_pixel(500, 400, Rgb([245; 3]));
     let target = "آن شب";

@@ -10,7 +10,7 @@ description = "Rust port of `skills/revayat-comic/scripts/textcore/`, generated 
 crate-type = ["rlib"]
 
 [dependencies]
-fancy-regex = "0.20.2"
+fancy-regex = "0.21"
 num-bigint = "0.5.1"
 regex = "1.13.2"
 sha2 = "0.11"

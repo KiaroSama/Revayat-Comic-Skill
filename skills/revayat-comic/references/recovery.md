@@ -2,7 +2,7 @@
 
 ## Interrupted publication
 
-After the previous export process exits, repeat the original command with the same destination. The CLI checks for a pending journal before it starts a new export:
+After the previous export process exits, repeat the original command with the same destination. For a paired export, include the original `--review-docx` destination. The CLI checks for a pending journal before it starts a new export:
 
 ```bash
 revayat-comic export --doc "$WORK/comic.json" --out "$OUTPUT"
@@ -18,7 +18,7 @@ unexpected entries are preserved even when rollback is refused.
 The presence of a directory is not proof that a recovered edition is complete:
 run `qa package` on the actual destination afterward.
 
-If the retry reports a conflicting claim or changed files, stop and keep the journal, backups, and staged files. Do not delete a lock by filename. Once export succeeds, verify the package:
+If the retry reports a conflicting claim or changed files, stop and keep the journal, backups, and staged files. A process stopped abruptly can leave the workspace claim and one claim for each destination. Have the workspace owner check the claim's host, process ID and destination against the interrupted job before setting aside an orphaned claim. Keep the claim if its owner cannot be verified. Once export succeeds, verify the package:
 
 ```bash
 revayat-comic qa package --doc "$WORK/comic.json" --package "$OUTPUT"

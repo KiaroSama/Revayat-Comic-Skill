@@ -126,7 +126,7 @@ pub fn qa(path: &Path, strict: bool) -> Result<Value> {
             .map_err(failed)?,
         );
         let mut regions = Vec::new();
-        let mut native_contrast = std::collections::BTreeSet::new();
+        let mut native_contrast = Vec::new();
         let panels = page_panels(page)?;
         let rtl_target =
             ir::is_rtl_language(document.meta.get("target_language").and_then(Value::as_str));
@@ -307,7 +307,7 @@ pub fn qa(path: &Path, strict: bool) -> Result<Value> {
                 let missing = if rotated {
                     let placement =
                         serde_json::from_value(json!(region.typeset)).map_err(failed)?;
-                    qa::verified_rotated_core_contrast(
+                    qa::rotated_native_contrast(
                         &mut shaper,
                         &region.target_text,
                         &placement,
@@ -317,8 +317,8 @@ pub fn qa(path: &Path, strict: bool) -> Result<Value> {
                         rtl_target,
                     )
                     .map(|contrast| {
-                        if cosmetic_effect && contrast {
-                            native_contrast.insert(region.id.clone());
+                        if cosmetic_effect {
+                            native_contrast.push((region.id.as_str(), contrast));
                         }
                         0
                     })
@@ -346,7 +346,7 @@ pub fn qa(path: &Path, strict: bool) -> Result<Value> {
                     );
                     if cosmetic_effect
                         && matches!(missing, Ok(0))
-                        && qa::native_core_contrast_in_direction(
+                        && let Ok(contrast) = qa::native_contrast_in_direction(
                             &mut shaper,
                             &region.target_text,
                             &lines,
@@ -355,9 +355,8 @@ pub fn qa(path: &Path, strict: bool) -> Result<Value> {
                             (&clean, final_page),
                             rtl_target,
                         )
-                        .is_ok_and(|contrast| contrast)
                     {
-                        native_contrast.insert(region.id.clone());
+                        native_contrast.push((region.id.as_str(), contrast));
                     }
                     missing
                 };
@@ -420,20 +419,11 @@ pub fn qa(path: &Path, strict: bool) -> Result<Value> {
             page.extra.get("optical_clearance").and_then(Value::as_bool) == Some(true),
         )
         .map_err(failed)?;
+        for (region, contrast) in native_contrast {
+            result.apply_native_contrast(region, contrast);
+        }
         let excluded = excluded_balloon_regions(page, document.policy(), source_lang)?;
         for finding in &mut result.findings {
-            // A verified native core is independent of the cosmetic outline/shadow
-            // area that can dominate the generic changed-pixel contrast estimate.
-            if finding.code == "low-contrast"
-                && finding
-                    .region
-                    .as_ref()
-                    .is_some_and(|id| native_contrast.contains(id))
-            {
-                finding.code.clear();
-                result.errors -= 1;
-                continue;
-            }
             if finding.code != "balloon-ink-survives" {
                 continue;
             }

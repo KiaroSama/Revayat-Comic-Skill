@@ -79,6 +79,19 @@ jobs:
             echo "CLI Cargo.toml version mismatch: $cli_ver != $ver" >&2
             exit 1
           fi
+          python3 - <<'PYTHON'
+          import json
+          from pathlib import Path
+          import re
+          import tomllib
+
+          version = json.loads(Path("plugin.json").read_text(encoding="utf-8"))["version"]
+          skill = Path("skills/revayat-comic/SKILL.md").read_text(encoding="utf-8").split("---", 2)[1]
+          metadata = re.search(r"^metadata: (.+)$", skill, re.MULTILINE)
+          assert metadata and json.loads(metadata[1])["version"] == version
+          packages = tomllib.loads(Path("Cargo.lock").read_text(encoding="utf-8"))["package"]
+          assert [p["version"] for p in packages if p["name"] == "revayat-comic-cli"] == [version]
+          PYTHON
           actual=$(git ls-files 'skills/revayat-comic/' | sed 's#^skills/revayat-comic/##' | LC_ALL=C sort)
           expected=$(LC_ALL=C sort install/skill-files.txt)
           diff -u <(printf '%s\n' "$expected") <(printf '%s\n' "$actual")
@@ -114,6 +127,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install Rust 1.100.1
+        id: toolchain
         shell: bash
         run: |
           set -euo pipefail
@@ -124,8 +138,9 @@ jobs:
         shell: bash
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Test workspace
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
         shell: bash
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --no-fail-fast --locked
       - name: Build and stage the release binary
         shell: bash
         run: |
@@ -245,6 +260,56 @@ jobs:
               assert report["version"] == version, report
               assert report["ok"] is True and report["kernels"].keys() == expected, report
               assert all(result is True for result in report["kernels"].values()), report
+              import shutil
+              import tempfile
+              import zlib
+              import zipfile
+
+              def chunk(kind, data):
+                  return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+              with tempfile.TemporaryDirectory() as directory:
+                  root = Path(directory)
+                  page = root / "page.png"
+                  header = struct.pack(">2I5B", 2, 2, 8, 2, 0, 0, 0)
+                  page.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header)
+                                   + chunk(b"IDAT", zlib.compress((b"\x00" + b"\xff" * 6) * 2)) + chunk(b"IEND", b""))
+                  doc = root / "work" / "comic.json"
+                  def run(*args):
+                      return subprocess.run([str(binary), *map(str, args)], capture_output=True, timeout=20)
+                  run("import", page, "--out", doc.parent).check_returncode()
+                  output = root / "issue.cbz"
+                  output.write_bytes(b"previous delivery")
+                  previous = doc.read_bytes()
+                  failed = run("export", "--doc", doc, "--draft", "--out", output,
+                               "--review-docx", root / "bad.pdf")
+                  assert failed.returncode and output.read_bytes() == b"previous delivery" and doc.read_bytes() == previous
+                  review = root / "review.docx"
+                  run("export", "--doc", doc, "--draft", "--out", output, "--review-docx", review).check_returncode()
+                  with zipfile.ZipFile(review) as companion, zipfile.ZipFile(output) as comic:
+                      assert "word/document.xml" in companion.namelist() and "0001.png" in comic.namelist()
+                  run("qa", "package", "--doc", doc, "--package", output).check_returncode()
+                  bundle = root / "installer source"
+                  shutil.copytree("install", bundle / "install")
+                  shutil.copytree("skills/revayat-comic", bundle / "skills/revayat-comic")
+                  (bundle / "bin" / binary.name).mkdir(parents=True)
+                  stale = bundle / "target/release" / binary.name
+                  stale.parent.mkdir(parents=True)
+                  stale.write_text("stale executable", encoding="utf-8")
+                  stale.chmod(0o755)
+                  project = root / "target project"
+                  project.mkdir()
+                  env = dict(os.environ)
+                  env.pop("REVAYAT_BIN", None)
+                  env["PATH"] = str(binary.parent) + os.pathsep + env["PATH"]
+                  if os.name == "nt":
+                      launcher = ["pwsh", "-NoProfile", "-File", str(bundle / "install/install.ps1"),
+                                  "-Agent", "codex", "-Scope", "project", "-Path", str(project)]
+                  else:
+                      launcher = ["bash", str(bundle / "install/install.sh"), "--agent", "codex",
+                                  "--scope", "project", "--base", str(project)]
+                  subprocess.run(launcher, env=env, check=True, capture_output=True, timeout=30)
+                  assert (project / ".codex/skills/revayat-comic/SKILL.md").is_file()
               print(json.dumps(report, sort_keys=True))
           finally:
               for log in set(logs.glob("revayat-comic_*.log")) - existing:
