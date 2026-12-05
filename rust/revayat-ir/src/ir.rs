@@ -125,6 +125,50 @@ pub struct PageRecord {
     pub extra: Fields,
 }
 
+impl PageRecord {
+    pub fn verify_source_orientation(
+        &self,
+        actual: image::metadata::Orientation,
+    ) -> Result<(), IrError> {
+        let recorded = self
+            .extra
+            .get("source_orientation")
+            .map_or(Some(1), Value::as_u64);
+        if recorded != Some(u64::from(actual.to_exif())) {
+            return Err(IrError::refused(
+                "source_orientation",
+                format!(
+                    "{}: source orientation differs from the chapter coordinates. Keep this chapter and re-import into a new workspace before transferring reviewed edits",
+                    self.id
+                ),
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Read displayed dimensions without allocating a raster. Validate source coordinates when supplied.
+pub fn display_dimensions(path: &Path, source: Option<&PageRecord>) -> Result<(u32, u32), IrError> {
+    use image::{ImageDecoder, metadata::Orientation};
+    let read_error = |e: image::ImageError| IrError::refused("image_dimensions", e.to_string());
+    let mut decoder = image::ImageReader::open(path)?
+        .with_guessed_format()?
+        .into_decoder()
+        .map_err(read_error)?;
+    let (w, h) = decoder.dimensions();
+    let orientation = decoder.orientation().map_err(read_error)?;
+    if let Some(page) = source {
+        page.verify_source_orientation(orientation)?;
+    }
+    Ok(match orientation {
+        Orientation::Rotate90
+        | Orientation::Rotate270
+        | Orientation::Rotate90FlipH
+        | Orientation::Rotate270FlipH => (h, w),
+        _ => (w, h),
+    })
+}
+
 pub fn new_page(
     id: impl Into<String>,
     index: usize,

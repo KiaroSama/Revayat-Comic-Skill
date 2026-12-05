@@ -34,7 +34,7 @@ use serde::Serialize;
 use crate::{
     IoError,
     geometry::{scaled_pixels, validate_paper, validate_pixels},
-    images::{decode_image, png_bytes},
+    images::{decode_pdf_samples, png_bytes},
     inputs::MAX_PAGE_PIXELS,
     invalid,
 };
@@ -463,7 +463,7 @@ impl PdfDocument {
         let filters = stream.filters().unwrap_or_default();
         let alpha = self.get(dict, b"SMask")?;
         if filters.as_slice() == [b"DCTDecode".as_slice()] && alpha.is_none() {
-            let image = decode_image(&stream.content, max)?;
+            let image = decode_pdf_samples(&stream.content, max)?;
             return if (image.width(), image.height()) == (w, h) {
                 Ok(Some(image))
             } else {

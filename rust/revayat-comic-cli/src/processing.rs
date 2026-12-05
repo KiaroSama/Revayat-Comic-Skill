@@ -86,7 +86,7 @@ fn original_native(root: &Path, page: &PageRecord) -> Result<DynamicImage> {
     if ir::sha256_file(&path).map_err(failed)? != page.sha256 {
         return Err(failed("immutable source page changed"));
     }
-    let image = images::load_image(&path, MAX_PAGE_PIXELS).map_err(failed)?;
+    let image = images::load_source_image(&path, MAX_PAGE_PIXELS, page).map_err(failed)?;
     if (image.width(), image.height()) != (page.width, page.height) {
         return Err(failed("source page dimensions changed"));
     }

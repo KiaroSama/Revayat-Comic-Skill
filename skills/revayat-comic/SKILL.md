@@ -3,7 +3,7 @@ name: revayat-comic
 description: Translate manga, manhwa, manhua and Western comics into Persian and produce a finished CBZ, PDF or folder of pages. Detects panels, speech balloons and sound effects, reads them with your own eyes from rendered crops, removes the original lettering without altering the artwork, and typesets real right-to-left Persian into each balloon. Use for translating a manga chapter, a webtoon, a comic, a CBZ/CBR archive or a comic PDF into Persian (فارسی).
 license: GPL-3.0-or-later
 allowed-tools: Read, Write, Edit, Bash, Glob, Grep, Task, Agent, AskUserQuestion
-metadata: {"homepage":"https://github.com/KiaroSama/Revayat-Comic-Skill","version":"2.1.5","requires":{"bins":["revayat-comic"]}}
+metadata: {"homepage":"https://github.com/KiaroSama/Revayat-Comic-Skill","version":"2.1.6","requires":{"bins":["revayat-comic"]}}
 ---
 
 # Revayat Comic: comics into Persian
@@ -28,7 +28,7 @@ Every comic translation runs through the **six-stage multi-agent workflow** in `
 3. **Bilingual and tone review**: Check the Persian against the source crops and run `revayat-comic voice lint "$DRAFT" --check --style` on a UTF-8 draft file.
 4. **Apply the translation**: Merge the worksheets, refresh masks, then clean and typeset. Prefer Rust for crisp tilted captions and SFX over halftone. If an on-art region needs a model edit, follow `references/fullpage-image-edit.md`: measure its outline, give the crop 120-240 px of context beyond the lettering effects, and exclude kept graphics. Use `clean --external-dir` for approved clean-only repairs and `typeset --external-dir` only for approved composites that already contain lettering.
 5. **Visual recheck**: Run strict QA and follow the 5a -> 5b -> 5c sequence in step 10. Review every page and risk crop, repair every confirmed `FAIL`, and send every repaired page to independent re-review before export.
-6. **Delivery**: Export the requested formats, verify each package with `qa package --package`, and update the translation and QA log.
+6. **Delivery**: Export the requested formats, verify each package with `qa package --package`, and update the translation and QA log. For camera scans, follow the [orientation and recovery checks](references/native-documents.md#camera-scans).
 
 Before translating, **ask whether the user wants optional parallel translation
 and editing with multiple subagents**. Sequential is the default; enable helpers

@@ -140,6 +140,9 @@ fn read_page(
     if file_digest(&original)? != page.sha256 {
         return Err(invalid(format!("Immutable source changed for {id}")));
     }
+    if ir::display_dimensions(&original, Some(page))? != (page.width, page.height) {
+        return Err(invalid(format!("Source page dimensions changed for {id}")));
+    }
     let mut reviewed = true;
     for region in &page.regions {
         reviewed &= regions::region_state(region, policy)? != RegionState::Pending;

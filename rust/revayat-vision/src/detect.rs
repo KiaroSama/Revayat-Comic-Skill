@@ -436,7 +436,17 @@ pub fn detect_page(page: &RgbImage, options: &DetectionOptions) -> Result<Detect
 }
 
 pub fn detect_file(path: &Path, options: &DetectionOptions) -> Result<Detection> {
-    let image = image::open(path)
+    use image::{DynamicImage, ImageDecoder, ImageReader};
+    let read = || -> image::ImageResult<DynamicImage> {
+        let mut decoder = ImageReader::open(path)?
+            .with_guessed_format()?
+            .into_decoder()?;
+        let orientation = decoder.orientation()?;
+        let mut image = DynamicImage::from_decoder(decoder)?;
+        image.apply_orientation(orientation);
+        Ok(image)
+    };
+    let image = read()
         .map_err(|source| VisionError::Image {
             path: path.into(),
             source,

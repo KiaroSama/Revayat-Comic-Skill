@@ -12,7 +12,9 @@ use crate::{
     ExportPage, IoError,
     fsutil::{file_digest, workspace_asset},
     geometry::pdf_points,
-    images::{count_changed_outside_mask, load_image, same_sample_depth_and_alpha},
+    images::{
+        count_changed_outside_mask, load_image, load_source_image, same_sample_depth_and_alpha,
+    },
     inputs::MAX_PAGE_PIXELS,
     invalid,
 };
@@ -157,7 +159,7 @@ pub(crate) fn selected_page(
     {
         return Err(invalid(format!("Cleanup evidence changed for {}", page.id)));
     }
-    let original = load_image(&original_path, MAX_PAGE_PIXELS)?;
+    let original = load_source_image(&original_path, MAX_PAGE_PIXELS, page)?;
     let cleaned = load_image(&source, MAX_PAGE_PIXELS)?;
     let DynamicImage::ImageLuma8(mask) = load_image(&mask_path, MAX_PAGE_PIXELS)? else {
         return Err(invalid(format!("Invalid cleanup mask for {}", page.id)));

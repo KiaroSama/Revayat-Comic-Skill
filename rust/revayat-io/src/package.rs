@@ -299,6 +299,23 @@ pub(crate) fn verify_pdf(path: &Path, rows: &[ManifestPage]) -> Result<(), IoErr
     Ok(())
 }
 
+/// Older PDF receipts hashed stored scan rows. An available unchanged source can expose that mismatch.
+fn legacy_scan_needs_review(root: &Path, page: &Value) -> Result<bool, IoError> {
+    if page.get("source_orientation").is_some() {
+        return Ok(false);
+    }
+    let (Some(name), Some(hash)) = (page["image"].as_str(), page["sha256"].as_str()) else {
+        return Ok(false);
+    };
+    let Ok(path) = crate::fsutil::workspace_asset(root, Path::new(name)) else {
+        return Ok(false);
+    };
+    let legacy = revayat_ir::PageRecord::default();
+    let incompatible = revayat_ir::ir::display_dimensions(&path, Some(&legacy))
+        .is_err_and(|error| error.code() == "source_orientation");
+    Ok(incompatible && file_digest(&path)? == hash)
+}
+
 pub fn check_package(package: &Path, doc_path: &Path) -> Result<PackageReport, IoError> {
     let doc: Value = serde_json::from_slice(&read_file(doc_path, 64 << 20)?)?;
     if doc["version"].as_u64() != Some(1) {
@@ -316,6 +333,13 @@ pub fn check_package(package: &Path, doc_path: &Path) -> Result<PackageReport, I
             return Ok(report);
         }
     };
+    if format == ExportFormat::Pdf {
+        for page in pages {
+            if legacy_scan_needs_review(crate::fsutil::parent(doc_path), page)? {
+                report.add("archive-evidence", page["id"].as_str().unwrap_or("page"), "This PDF receipt predates display orientation for its original scan. Keep the chapter and re-import the source into a new workspace.");
+            }
+        }
+    }
     let rows = match evidence(&doc, package, format) {
         Ok(evidence) => {
             if format == ExportFormat::Dir {

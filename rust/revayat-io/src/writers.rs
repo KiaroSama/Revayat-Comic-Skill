@@ -16,7 +16,10 @@ use crate::{
     export::{ExportFormat, ExportOptions, ExportPage, ExportReport, ManifestPage},
     fsutil::{atomic_file, canonical_destination, digest, file_digest, lock, parent, read_file},
     geometry::validate_paper,
-    images::{appearance, decode_image, image_extension, native_pixel_digest, pixel_digest},
+    images::{
+        appearance, decode_image, decode_scan, image_extension, native_pixel_digest,
+        page_extension, pixel_digest,
+    },
     inputs::{MAX_MEMBER_BYTES, MAX_PAGE_PIXELS, MAX_TOTAL_BYTES},
     invalid,
 };
@@ -24,6 +27,7 @@ use crate::{
 struct PageData {
     payload: Vec<u8>,
     image: DynamicImage,
+    reuse_stream: bool,
     row: ManifestPage,
 }
 
@@ -55,7 +59,8 @@ fn prepare(
     pdf: bool,
 ) -> Result<PageData, IoError> {
     let mut payload = read_file(&page.source, MAX_MEMBER_BYTES)?;
-    let mut image = decode_image(&payload, MAX_PAGE_PIXELS)?;
+    let (mut image, orientation) = decode_scan(&payload, MAX_PAGE_PIXELS)?;
+    let mut reuse_stream = orientation == image::metadata::Orientation::NoTransforms;
     let [width, height] = [image.width(), image.height()];
     if page
         .expected_size
@@ -65,30 +70,17 @@ fn prepare(
             "Export page pixel dimensions differ from the immutable source",
         ));
     }
-    let mut extension =
+    let declared =
         image_extension(&page.source).ok_or_else(|| invalid("Unsupported export page format"))?;
     let mut format = image::guess_format(&payload)?;
-    let actual = match format {
-        ImageFormat::Png => "png",
-        ImageFormat::Jpeg => "jpg",
-        ImageFormat::WebP => "webp",
-        ImageFormat::Gif => "gif",
-        ImageFormat::Tiff => "tiff",
-        ImageFormat::Bmp => "bmp",
-        _ => return Err(invalid("Unsupported export page format")),
-    };
-    if extension != actual
-        && !(extension == "tif" && actual == "tiff")
-        && !(extension == "jpeg" && actual == "jpg")
-    {
-        return Err(invalid("Page bytes do not match the file extension"));
-    }
+    let mut extension = page_extension(&declared, format)?;
     if options.quality > 0 && format != ImageFormat::Jpeg {
         payload = Vec::new();
         JpegEncoder::new_with_quality(&mut payload, options.quality)
             .encode_image(&image.to_rgb8())?;
         image = decode_image(&payload, MAX_PAGE_PIXELS)?;
-        extension = "jpg".into();
+        extension = "jpg";
+        reuse_stream = true;
         format = ImageFormat::Jpeg;
     }
     if pdf
@@ -128,6 +120,7 @@ fn prepare(
     Ok(PageData {
         payload,
         image,
+        reuse_stream,
         row,
     })
 }
@@ -405,7 +398,10 @@ fn zlib(bytes: &[u8]) -> Result<Vec<u8>, IoError> {
 fn embed(pdf: &mut Pdf, id: Ref, ids: &mut Ref, data: &PageData) -> Result<(), IoError> {
     let w = data.row.width as i32;
     let h = data.row.height as i32;
-    if data.row.lossy && jpeg_components(&data.payload).is_some_and(|n| matches!(n, 1 | 3)) {
+    if data.reuse_stream
+        && data.row.lossy
+        && jpeg_components(&data.payload).is_some_and(|n| matches!(n, 1 | 3))
+    {
         let mut stream = pdf.image_xobject(id, &data.payload);
         stream
             .width(w)
@@ -419,7 +415,9 @@ fn embed(pdf: &mut Pdf, id: Ref, ids: &mut Ref, data: &PageData) -> Result<(), I
         }
         return Ok(());
     }
-    if let Some((compressed, colors, depth)) = original_png_stream(&data.payload) {
+    if data.reuse_stream
+        && let Some((compressed, colors, depth)) = original_png_stream(&data.payload)
+    {
         let mut stream = pdf.image_xobject(id, &compressed);
         stream
             .width(w)

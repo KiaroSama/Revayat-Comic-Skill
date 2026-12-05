@@ -270,14 +270,22 @@ jobs:
 
               with tempfile.TemporaryDirectory() as directory:
                   root = Path(directory)
-                  page = root / "page.png"
-                  header = struct.pack(">2I5B", 2, 2, 8, 2, 0, 0, 0)
-                  page.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header)
-                                   + chunk(b"IDAT", zlib.compress((b"\x00" + b"\xff" * 6) * 2)) + chunk(b"IEND", b""))
+                  page = root / "camera.jpg"
+                  header = struct.pack(">2I5B", 3, 2, 8, 2, 0, 0, 0)
+                  exif = b"II" + struct.pack("<HIHHHIII", 42, 8, 1, 274, 3, 1, 6, 0)
+                  pixels = (bytes([0]) + bytes(range(9))) * 2
+                  page.write_bytes(bytes.fromhex("89504e470d0a1a0a") + chunk(b"IHDR", header)
+                                   + chunk(b"eXIf", exif) + chunk(b"IDAT", zlib.compress(pixels)) + chunk(b"IEND", b""))
                   doc = root / "work" / "comic.json"
                   def run(*args):
                       return subprocess.run([str(binary), *map(str, args)], capture_output=True, timeout=20)
                   run("import", page, "--out", doc.parent).check_returncode()
+                  record = json.loads(doc.read_bytes())["pages"][0]
+                  assert (record["width"], record["height"], record["source_orientation"]) == (2, 3, 6)
+                  assert (doc.parent / record["image"]).read_bytes() == page.read_bytes()
+                  batch = root / "shards"
+                  run("batch", "plan", "--doc", doc, "--out", batch, "--shards", 1).check_returncode()
+                  run("batch", "merge", "--doc", doc, "--batch", batch).check_returncode()
                   output = root / "issue.cbz"
                   output.write_bytes(b"previous delivery")
                   previous = doc.read_bytes()
@@ -289,6 +297,9 @@ jobs:
                   with zipfile.ZipFile(review) as companion, zipfile.ZipFile(output) as comic:
                       assert "word/document.xml" in companion.namelist() and "0001.png" in comic.namelist()
                   run("qa", "package", "--doc", doc, "--package", output).check_returncode()
+                  pdf = root / "issue.pdf"
+                  run("export", "--doc", doc, "--draft", "--out", pdf).check_returncode()
+                  run("qa", "package", "--doc", doc, "--package", pdf).check_returncode()
                   bundle = root / "installer source"
                   shutil.copytree("install", bundle / "install")
                   shutil.copytree("skills/revayat-comic", bundle / "skills/revayat-comic")
