@@ -380,9 +380,17 @@ pub fn resolve(doc_path: impl AsRef<Path>, asset: impl AsRef<Path>) -> PathBuf {
     doc_dir(doc_path).join(asset)
 }
 
-pub fn decode_doc(raw: &[u8]) -> Result<ComicDocument, IrError> {
-    let value: Value = serde_json::from_slice(raw)?;
-    let version = value.get("version").or_else(|| value.get("schema_version"));
+/// Typed chapters and readers of the original receipt bytes accept the same schema.
+pub fn validate_doc_schema(value: &Value) -> Result<(), IrError> {
+    let version = match (value.get("version"), value.get("schema_version")) {
+        (Some(_), Some(_)) => {
+            return Err(IrError::refused(
+                "schema",
+                "chapter defines both version and schema_version",
+            ));
+        }
+        (version, legacy) => version.or(legacy),
+    };
     if version.and_then(Value::as_u64) != Some(u64::from(SCHEMA_VERSION)) {
         return Err(IrError::refused(
             "schema",
@@ -391,6 +399,12 @@ pub fn decode_doc(raw: &[u8]) -> Result<ComicDocument, IrError> {
             ),
         ));
     }
+    Ok(())
+}
+
+pub fn decode_doc(raw: &[u8]) -> Result<ComicDocument, IrError> {
+    let value: Value = serde_json::from_slice(raw)?;
+    validate_doc_schema(&value)?;
     Ok(serde_json::from_value(value)?)
 }
 pub fn load_doc(path: impl AsRef<Path>) -> Result<ComicDocument, IrError> {

@@ -583,9 +583,7 @@ pub(crate) fn validate_destination(
     {
         return Err(invalid("Review export overlaps workspace assets"));
     }
-    if doc["version"].as_u64() != Some(1) {
-        return Err(invalid("Unsupported chapter schema"));
-    }
+    revayat_ir::ir::validate_doc_schema(doc).map_err(|_| invalid("Unsupported chapter schema"))?;
     if let Some(source) = doc["source"]["path"].as_str()
         && let Ok(source) = canonical_destination(Path::new(source))
         && (target == source || (source.is_dir() && target.starts_with(source)))
