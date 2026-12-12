@@ -8,11 +8,24 @@ pub const EMAIL: &str = r"[\w.%+-]+@[\w-]+(?:\.[\w-]+)+";
 pub const LATIN_TOKEN: &str = r"\b(?:[A-Za-z][\w.'’-]*|_[A-Za-z\d_.'’-]*)\b";
 /// Numeric typography includes dates, fractions, decimals and scientific notation.
 pub const NUMBER: &str = r"(?<![\w.,٫٬])[+\-−]?(?:\d+(?:[.,٫٬:/-]\d+)+(?:[eE][+\-−]?\d+)?|\d+[eE][+\-−]?\d+|[.,٫]\d+(?:[eE][+\-−]?\d+)?)(?!\d)";
-pub(crate) const RANGE_ENDPOINT: &str = r"[+\-−]?(?:\d+(?:[.,٫]\d+)?|[.,٫]\d+)(?:[eE][+\-−]?\d+)?";
+const SIGNIFICAND: &str = r"[+\-−]?(?:\d+(?:[.,٫]\d+)?|[.,٫]\d+)";
+const EXPONENT: &str = r"[eE][+\-−]?\d+";
+
+fn range_endpoint() -> String {
+    format!("{SIGNIFICAND}(?:{EXPONENT})?")
+}
+
+/// Require an exponent on the first or second endpoint. Looking for an E
+/// across arbitrary separators would rescan the rest of a list at each comma.
+pub(crate) fn scientific_quantity() -> String {
+    let scientific = format!("{SIGNIFICAND}{EXPONENT}");
+    let endpoint = range_endpoint();
+    format!("(?:{scientific}(?:[-−]{endpoint})?|{SIGNIFICAND}[-−]{scientific})")
+}
+
 static NUMBER_TOKEN: LazyLock<Result<Regex, fancy_regex::Error>> = LazyLock::new(|| {
-    Regex::new(&format!(
-        r"(?i)\A(?:{NUMBER}|{RANGE_ENDPOINT}[\-−]{RANGE_ENDPOINT})\z"
-    ))
+    let endpoint = range_endpoint();
+    Regex::new(&format!(r"(?i)\A(?:{NUMBER}|{endpoint}[\-−]{endpoint})\z"))
 });
 static GUARDS: LazyLock<Result<Regex, fancy_regex::Error>> = LazyLock::new(|| {
     Regex::new(&format!(
