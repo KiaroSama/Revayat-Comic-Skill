@@ -164,7 +164,7 @@ pub(crate) fn extract_rar(input: &Path, stage: &Path) -> Result<Vec<(String, Str
         .with_max_reader_workspace_bytes(MAX_MEMBER_BYTES)
         .with_max_member_output_bytes(MAX_MEMBER_BYTES)
         .with_max_total_output_bytes(MAX_TOTAL_BYTES)
-        .with_rar50_dictionary_size_limit(MAX_MEMBER_BYTES)
+        .with_max_rar50_dictionary_bytes(MAX_MEMBER_BYTES)
         .with_threads(1);
     let archive =
         ArchiveReader::read_owned_with_options(read_file(input, MAX_TOTAL_BYTES)?, options)?;
