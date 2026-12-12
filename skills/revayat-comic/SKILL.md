@@ -2,8 +2,8 @@
 name: revayat-comic
 description: Translate manga, manhwa, manhua and Western comics into Persian and produce a finished CBZ, PDF or folder of pages. Detects panels, speech balloons and sound effects, reads them with your own eyes from rendered crops, removes the original lettering without altering the artwork, and typesets real right-to-left Persian into each balloon. Use for translating a manga chapter, a webtoon, a comic, a CBZ/CBR archive or a comic PDF into Persian (فارسی).
 license: GPL-3.0-or-later
-allowed-tools: Read, Write, Edit, Bash, Glob, Grep, Task, Agent, AskUserQuestion
-metadata: {"homepage":"https://github.com/KiaroSama/Revayat-Comic-Skill","version":"2.1.6","requires":{"bins":["revayat-comic"]}}
+compatibility: Requires the matching revayat-comic executable on PATH and a host that can read images and run local commands.
+metadata: {"homepage":"https://github.com/KiaroSama/Revayat-Comic-Skill","version":"2.1.6"}
 ---
 
 # Revayat Comic: comics into Persian
@@ -85,6 +85,12 @@ revayat-comic doctor --json
 Continue when `ok` is `true`. If it is `false` or the command is missing, check which `revayat-comic` is on `PATH`, then reinstall or build the binary and retry. The CLI includes the Vazir fonts and shapes Persian itself.
 
 ## Step 2: Import the chapter
+
+Work in the displayed orientation. Import reads the image bytes even when a
+filename has the wrong suffix. Keep the original files and the recorded
+`source_orientation`. If an older chapter has boxes in the stored orientation,
+keep it, import into a new workspace and compare the upright crops before
+reusing translations. Changing the width and height alone loses mirror flips.
 
 ```bash
 revayat-comic import "<chapter.cbz>" --out "$WORK" \
@@ -620,6 +626,12 @@ it cannot waive pixel, glyph, geometry, freshness or package integrity failures.
 | `archive-pdf-page` | A PDF page cannot provide exact image evidence. | Rebuild the PDF from the current rendered page and inspect the reported parse/render failure. |
 
 ## Step 11: Export and report
+
+If a paired export stops, keep the chapter, staging files and journal together.
+Retry the same export to finish the pair or roll it back. Use `qa package`
+with the original chapter after moving a delivery. It compares file hashes or
+the folder's metadata and ordered pages. Restore changed bytes or re-export
+when evidence conflicts. A missing original scan limits PDF orientation checks.
 
 Before packaging, open **every** rendered page listed in `comic.json` and compare it with its
 original. Check white boxes over outlines or hair, leftover English, overlapping

@@ -1,0 +1,14 @@
+{
+  "name": "revayat-comic",
+  "version": "2.1.6",
+  "description": "Translate comics into Persian, fit right-to-left dialogue to speech balloons and check the artwork before exporting a CBZ, PDF or folder of pages.",
+  "author": {
+    "name": "Kiaro Sama",
+    "email": "Kiaro.Sama.Dev@gmail.com",
+    "url": "https://github.com/KiaroSama"
+  },
+  "homepage": "https://github.com/KiaroSama/Revayat-Comic-Skill",
+  "repository": "https://github.com/KiaroSama/Revayat-Comic-Skill",
+  "license": "GPL-3.0-or-later",
+  "skills": "./skills/"
+}

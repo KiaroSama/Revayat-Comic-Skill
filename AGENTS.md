@@ -11,12 +11,11 @@ PDF or folder of pages. It ships as three things from one tree:
 
 - a **skill** — `skills/revayat-comic/`, self-contained, copyable into any
   agent's skill directory
-- a **plugin** — five manifest formats: root `plugin.json` (Agent Plugins
-  1.0.0), `.claude-plugin/`, `.codex-plugin/`, `.cursor-plugin/`, and
-  `.antigravity-plugin/`, plus root `commands/`
-- a **marketplace** — `.agents/plugins/marketplace.json`,
-  `.claude-plugin/marketplace.json`, and `.cursor-plugin/marketplace.json`, so
-  the repo installs directly from GitHub across hosts
+- **plugins** for Copilot and Hermes via Agent Plugins 1.0.0, plus Claude,
+  Codex, Cursor, Antigravity, Devin, Kimi, Muse, Gemini, Pi and OpenCode.
+  See [installation routes](install/README.md) for shared loaders and paths.
+- **marketplaces** under `.agents/plugins/`, `.github/plugin/`,
+  `.claude-plugin/`, `.cursor-plugin/` and `.muse-plugin/`.
 
 ## Layout
 
@@ -26,6 +25,8 @@ skills/revayat-comic/
   assets/fonts/     bundled Vazir fonts and their license
   references/*.md   loaded on demand, not up front
 commands/           slash commands for plugin hosts
+com.github.copilot/ Copilot commands for the portable plugin
+integrations/       OpenCode adapter and strict TypeScript checks (host only)
 install/            install.ps1, install.sh — copy the skill into agents
 rust/               14 Cargo workspace crates, their source, and Rust tests
 Cargo.toml          workspace and release profile

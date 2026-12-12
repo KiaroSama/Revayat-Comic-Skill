@@ -5,7 +5,8 @@
 - **PDF stack:** Pure Rust (`lopdf` + `pdf-writer` + `hayro`) with R01 stencil-mask and Form XObject pixel-budget checks prior to raster allocation, replacing PyMuPDF.
 - **Archive & review formats:** Pure Rust CBR (`rars`), CBZ (`zip`), and Persian RTL DOCX (`quick-xml`).
 - **Persian shaping & typesetting:** Pure Rust `cosmic-text` with HarfRust shaping, unicode-bidi analysis, and Swash rasterization, using bundled Vazir TTF fonts (`Regular`, `Medium`, `Bold`), `>= 1.38x` line spacing, zero-dot interior bubble sweep, and non-overlapping text guards. The upstream [0.19.0 README](https://docs.rs/crate/cosmic-text/0.19.0/source/README.md) and [dependency manifest](https://docs.rs/crate/cosmic-text/0.19.0/source/Cargo.toml) document the text stack.
-- **TLS/HTTP note:** Optional hosted OCR/translation (`ureq 3.5` + `rustls`) keeps production TLS verification (`ring` transitive crypto); offline comic translation requires no network calls.
+- **TLS/HTTP:** Hosted OCR and translation use ureq 3.6, Rustls with AWS-LC, and WebPKI trust roots. Offline translation needs no network access.
+- **Host integrations:** Hermes and Copilot read the portable plugin manifest. OpenCode loads a TypeScript adapter directly and Pi reads the skills list in package.json. These files belong to the hosts. The Rust executable has no Node or Python dependency.
 - **`rust-anything` migration disposition:**
   - `rust-anything` isolated parity gates passed 237/237 recorded cases (`languages` 23/23, `textmatch` 189/189, `wire` 25/25) plus the nine `*core-rs` kernels.
   - Whole-app legacy `app_replay` matched 1/10 recorded legacy Python CLI transcripts because v2.0.0 intentionally changes `doctor --json` (exits 0 with pure-Rust kernel status rather than exit 1 on missing Pillow/RAQM), uses Rust CLI error diagnostics, and writes UTF-8 UTC run logs rather than Python tracebacks.

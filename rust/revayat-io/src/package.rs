@@ -13,7 +13,7 @@ use crate::{
     archive::{zip_pages, zip_read},
     export::{ExportFormat, ManifestPage},
     fsutil::{canonical_destination, digest, file_digest, read_file},
-    images::{decode_image, image_extension, native_pixel_digest, pixel_digest},
+    images::{decode_scan, image_extension, native_pixel_digest, pixel_digest},
     inputs::{MAX_MEMBER_BYTES, MAX_PAGE_PIXELS, MAX_TOTAL_BYTES},
     invalid,
     order::natural_sort_order,
@@ -76,9 +76,15 @@ impl PackageReport {
         });
     }
 
-    fn verify_member(&mut self, name: &str, data: &[u8], row: Option<&ManifestPage>) {
-        let (w, h) = match decode_image(data, MAX_PAGE_PIXELS) {
-            Ok(image) => (image.width(), image.height()),
+    fn verify_member(
+        &mut self,
+        name: &str,
+        data: &[u8],
+        row: Option<&ManifestPage>,
+        page: Option<&Value>,
+    ) {
+        let (w, h, orientation) = match decode_scan(data, MAX_PAGE_PIXELS) {
+            Ok((image, orientation)) => (image.width(), image.height(), orientation.to_exif()),
             Err(e) => {
                 self.add("archive-image-unreadable", name, e.to_string());
                 return;
@@ -92,14 +98,24 @@ impl PackageReport {
                     format!("Expected {} at this position", row.name),
                 );
             }
-            if (w, h) != (row.width, row.height) {
+            let hash = digest(data);
+            // Before 2.1.6, untouched archive members used the stored raster dimensions.
+            // Only accept that geometry when all three digests identify the same scan.
+            let raw_legacy = orientation >= 5
+                && (h, w) == (row.width, row.height)
+                && hash == row.sha256
+                && page.is_some_and(|p| {
+                    p.get("source_orientation").is_none()
+                        && p["sha256"].as_str() == Some(hash.as_str())
+                });
+            if (w, h) != (row.width, row.height) && !raw_legacy {
                 self.add(
                     "archive-page-size",
                     name,
                     format!("Expected {} x {}, found {w} x {h}", row.width, row.height),
                 );
             }
-            if digest(data) != row.sha256 {
+            if hash != row.sha256 {
                 self.add(
                     "archive-page-bytes",
                     name,
@@ -156,24 +172,46 @@ fn evidence<'a>(doc: &'a Value, path: &Path, format: ExportFormat) -> Result<&'a
                 "Package format does not match the recorded edition",
             ));
         }
-        let matches = editions
+        let mut candidates: Vec<_> = editions
             .values()
-            .filter(|edition| edition["format"] == format);
-        let mut candidates = matches.clone();
-        if let Some(first) = candidates.next()
-            && candidates.next().is_none()
-        {
-            return Ok(first);
+            .filter(|edition| edition["format"] == format)
+            .collect();
+        if let [only] = candidates.as_slice() {
+            return Ok(only);
         }
         if path.is_file() {
             let hash = file_digest(path)?;
-            let mut matching_bytes =
-                matches.filter(|edition| edition["package_sha256"].as_str() == Some(hash.as_str()));
-            if let Some(exact) = matching_bytes.next()
-                && matching_bytes.next().is_none()
-            {
-                return Ok(exact);
+            candidates.retain(|edition| edition["package_sha256"].as_str() == Some(&hash));
+        } else if !candidates.is_empty() {
+            let metadata = path.join("ComicInfo.xml");
+            if !metadata.symlink_metadata()?.is_file() {
+                return Err(invalid("Package metadata is not a regular file"));
             }
+            let hash = file_digest(&metadata)?;
+            candidates.retain(|edition| edition["comic_info_sha256"].as_str() == Some(&hash));
+            // Many editions keep the same title and page count but change the artwork.
+            // Inspect actual directory members, and stop hashing once the proof is unique.
+            if candidates.len() > 1 && equivalent_evidence(&candidates).is_none() {
+                let names = directory_pages(path)?;
+                candidates.retain(|edition| {
+                    edition["manifest"]
+                        .as_array()
+                        .is_some_and(|rows| rows.len() == names.len())
+                });
+                for (i, name) in names.iter().enumerate() {
+                    if candidates.len() <= 1 {
+                        break;
+                    }
+                    let hash = digest(&read_file(&path.join(name), MAX_MEMBER_BYTES)?);
+                    candidates.retain(|edition| {
+                        let row = &edition["manifest"][i];
+                        row["name"].as_str() == Some(name) && row["sha256"].as_str() == Some(&hash)
+                    });
+                }
+            }
+        }
+        if let Some(exact) = equivalent_evidence(&candidates) {
+            return Ok(exact);
         }
         return Err(invalid("No unique export evidence matches this package"));
     }
@@ -183,9 +221,23 @@ fn evidence<'a>(doc: &'a Value, path: &Path, format: ExportFormat) -> Result<&'a
     Err(invalid("No export manifest matches this package"))
 }
 
+// Two destinations can legitimately hold the same edition. The path alone is
+// irrelevant to verification, but conflicting manifests or edition policies are not.
+fn equivalent_evidence<'a>(candidates: &[&'a Value]) -> Option<&'a Value> {
+    let (&first, rest) = candidates.split_first()?;
+    rest.iter()
+        .all(|other| {
+            ["manifest", "draft", "cleanup_edition"]
+                .iter()
+                .all(|key| first[key] == other[key])
+        })
+        .then_some(first)
+}
+
 fn check_cbz(
     report: &mut PackageReport,
     path: &Path,
+    pages: &[Value],
     rows: &[ManifestPage],
 ) -> Result<(), IoError> {
     let mut archive = ZipArchive::new(File::open(path)?)?;
@@ -209,16 +261,12 @@ fn check_cbz(
     }
     for (i, name) in names.into_iter().enumerate() {
         let payload = zip_read(&mut archive, &members[i])?;
-        report.verify_member(name, &payload, rows.get(i));
+        report.verify_member(name, &payload, rows.get(i), pages.get(i));
     }
     Ok(())
 }
 
-fn check_dir(
-    report: &mut PackageReport,
-    path: &Path,
-    rows: &[ManifestPage],
-) -> Result<(), IoError> {
+fn directory_pages(path: &Path) -> Result<Vec<String>, IoError> {
     let mut names = Vec::new();
     for entry in fs::read_dir(path)? {
         let entry = entry?;
@@ -234,11 +282,23 @@ fn check_dir(
             );
         }
     }
+    Ok(natural_sort_order(&names)
+        .into_iter()
+        .map(|i| std::mem::take(&mut names[i]))
+        .collect())
+}
+
+fn check_dir(
+    report: &mut PackageReport,
+    path: &Path,
+    pages: &[Value],
+    rows: &[ManifestPage],
+) -> Result<(), IoError> {
+    let names = directory_pages(path)?;
     report.pages_found = names.len();
-    for (index, i) in natural_sort_order(&names).into_iter().enumerate() {
-        let name = &names[i];
+    for (index, name) in names.iter().enumerate() {
         let payload = read_file(&path.join(name), MAX_MEMBER_BYTES)?;
-        report.verify_member(name, &payload, rows.get(index));
+        report.verify_member(name, &payload, rows.get(index), pages.get(index));
     }
     Ok(())
 }
@@ -303,15 +363,16 @@ pub(crate) fn verify_pdf(path: &Path, rows: &[ManifestPage]) -> Result<(), IoErr
 }
 
 #[derive(Deserialize)]
-struct LegacyScan<'a> {
+struct ScanReceipt<'a> {
     #[serde(borrow, alias = "source_path")]
     image: Option<&'a str>,
     #[serde(borrow)]
     sha256: Option<&'a str>,
+    source_orientation: Option<u8>,
 }
 
-/// Compare a legacy page's orientation only when the original still matches its receipt.
-fn legacy_scan_is_upright(root: &Path, scan: &LegacyScan<'_>) -> Option<bool> {
+/// Compare coordinates only when the original still matches its receipt.
+fn orientation_matches(root: &Path, scan: &ScanReceipt<'_>) -> Option<bool> {
     let relative = Path::new(scan.image?);
     let expected_hash = scan.sha256?;
     let path = crate::fsutil::workspace_asset(root, relative).ok()?;
@@ -320,45 +381,47 @@ fn legacy_scan_is_upright(root: &Path, scan: &LegacyScan<'_>) -> Option<bool> {
     {
         return None;
     }
-    let legacy = revayat_ir::PageRecord::default();
-    match revayat_ir::ir::display_dimensions(&path, Some(&legacy)) {
+    let mut original = revayat_ir::PageRecord::default();
+    if let Some(orientation) = scan.source_orientation {
+        original
+            .extra
+            .insert("source_orientation".into(), orientation.into());
+    }
+    match revayat_ir::ir::display_dimensions(&path, Some(&original)) {
         Ok(_) => Some(true),
         Err(error) if error.code() == "source_orientation" => Some(false),
         Err(_) => None,
     }
 }
 
-fn check_pdf_orientation(report: &mut PackageReport, root: &Path, page: &Value) {
+fn check_scan(report: &mut PackageReport, root: &Path, page: &Value, format: ExportFormat) {
     let id = page["id"].as_str().unwrap_or("page");
-    if let Some(marker) = page.get("source_orientation") {
-        if !matches!(marker.as_u64(), Some(1..=8)) {
-            report.add(
-                "archive-evidence",
-                id,
-                "The chapter has an invalid source orientation",
-            );
-        }
+    if let Err(error) = crate::images::validate_scan_fields(page) {
+        report.add("archive-evidence", id, error.to_string());
         return;
     }
-    let scan = match LegacyScan::deserialize(page) {
+    if format != ExportFormat::Pdf {
+        return;
+    }
+    let scan = match ScanReceipt::deserialize(page) {
         Ok(scan) => scan,
         Err(error) => {
             report.add(
                 "archive-evidence",
                 id,
-                format!("Invalid legacy scan receipt: {error}"),
+                format!("Invalid scan receipt: {error}"),
             );
             return;
         }
     };
-    match legacy_scan_is_upright(root, &scan) {
+    match orientation_matches(root, &scan) {
         Some(true) => {}
-        Some(false) => report.add("archive-evidence", id, "This PDF receipt predates display orientation for its original scan. Keep the chapter and re-import the source into a new workspace."),
+        Some(false) => report.add("archive-evidence", id, "The recorded orientation differs from the original scan. Keep the chapter and re-import the source into a new workspace."),
         None => report.warnings.push(Finding {
             code: "archive-evidence",
             severity: "warning",
             location: id.into(),
-            message: "The legacy PDF receipt can verify the delivered bytes. Restore the matching original scan to verify its display orientation.".into(),
+            message: "The PDF receipt can verify the delivered bytes. Restore the matching original scan to verify its display orientation.".into(),
         }),
     }
 }
@@ -378,10 +441,8 @@ pub fn check_package(package: &Path, doc_path: &Path) -> Result<PackageReport, I
             return Ok(report);
         }
     };
-    if format == ExportFormat::Pdf {
-        for page in pages {
-            check_pdf_orientation(&mut report, crate::fsutil::parent(doc_path), page);
-        }
+    for page in pages {
+        check_scan(&mut report, crate::fsutil::parent(doc_path), page, format);
     }
     let rows = match evidence(&doc, package, format) {
         Ok(evidence) => {
@@ -448,8 +509,8 @@ pub fn check_package(package: &Path, doc_path: &Path) -> Result<PackageReport, I
         );
     }
     let result = match format {
-        ExportFormat::Cbz => check_cbz(&mut report, package, &rows),
-        ExportFormat::Dir => check_dir(&mut report, package, &rows),
+        ExportFormat::Cbz => check_cbz(&mut report, package, pages, &rows),
+        ExportFormat::Dir => check_dir(&mut report, package, pages, &rows),
         ExportFormat::Pdf => check_pdf(&mut report, package, &rows),
     };
     if let Err(e) = result {

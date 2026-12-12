@@ -13,7 +13,7 @@
 [![آزمون‌های خودکار ورک‌اسپیس Cargo](https://img.shields.io/badge/tests-Cargo%20workspace-0d9488?style=flat-square)](#توسعه)
 [![نسخهٔ ثابت Rust 1.100.1](https://img.shields.io/badge/Rust-1.100.1-8b5cf6?style=flat-square)](rust-toolchain.toml)
 [![پلتفرم‌های پشتیبانی‌شده: لینوکس و ویندوز ۶۴ بیتی](https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%28x64%20%7C%20arm64%29-0891b2?style=flat-square)](.github/workflows/ci.yml)
-[![نصب از پنج قالب افزونه یا باینری مستقل CLI](https://img.shields.io/badge/install-5%20plugins%20%7C%20CLI%20binary-4f46e5?style=flat-square)](#نصب)
+[![نصب افزونه یا برنامهٔ خط فرمان](https://img.shields.io/badge/install-plugins%20%7C%20CLI%20binary-4f46e5?style=flat-square)](#نصب)
 [![مستندات به انگلیسی و فارسی](https://img.shields.io/badge/docs-English%20%7C%20Persian-0284c7?style=flat-square)](README.md)
 [![حجم مخزن در گیت‌هاب](https://img.shields.io/github/repo-size/KiaroSama/Revayat-Comic-Skill?style=flat-square&color=ca8a04)](#توسعه)
 [![اجرا با Rust خالص بدون هیچ وابستگی پایتونی](https://img.shields.io/badge/runtime-pure%20Rust%20%7C%20zero%20Python-059669?style=flat-square)](#معماری)
@@ -67,6 +67,8 @@
 
 ‏⁧در نسخهٔ `2.1.6`، چرخش و آینه‌سازی ثبت‌شده در عکس دوربین هنگام پردازش و ساخت PDF اعمال می‌شود. در CBZ و پوشهٔ خروجی، بایت‌های صفحهٔ دست‌نخورده حفظ می‌شوند. اگر پسوند یک اسکن اشتباه باشد، برنامه قالب واقعی آن را تشخیص می‌دهد. [راهنمای اسکن و بازیابی](skills/revayat-comic/references/native-documents.md#camera-scans)⁩
 
+‏⁧در این نسخه، اگر پوشهٔ خروجی را جابه‌جا کنید، برنامه محتوای آن را با سابقهٔ همان فصل می‌سنجد. اگر ذخیرهٔ کمیک و فایل Word قطع شد، همان دستور را دوباره اجرا کنید. در متن فارسی، رقم‌های عبارت علمی یک‌جا تبدیل می‌شوند و نام فایل‌ها دست‌نخورده می‌ماند. [راهنمای نصب کوپایلت، هرمس و بقیهٔ برنامه‌ها](install/README.md)⁩
+
 ‏⁧در نسخهٔ `2.1.5`، کمیک و فایل Word همراهش با هم ذخیره می‌شوند. بررسی پوشهٔ خروجی تغییرات `ComicInfo.xml` را تشخیص می‌دهد. برای بایگانی فایل TIFF ممیز شناور، اگر صفحه دست‌نخورده است، با کیفیت پیش‌فرض صفر یک پیش‌نویس CBZ یا پوشهٔ صفحات بسازید. اگر نسخهٔ حروف‌چینی‌شده یا پاک‌سازی‌شده‌ای وجود داشته باشد، همان نسخه در خروجی می‌آید. پاک‌سازی، حروف‌چینی و تحویل تأییدشده به نمونه‌های صحیح ۸ یا ۱۶ بیتی نیاز دارند.⁩
 
 ‏⁧بررسی سخت‌گیرانه، خوانایی حروف را با توجه به دورخطی که در تصویر نهایی دیده می‌شود می‌سنجد. هر دو فرمان ویرایش فارسی، نام فایل، نشانی وب و ایمیل، شناسهٔ نسخه و کد را عیناً نگه می‌دارند و رقم‌های متن را طبق شیوهٔ انتخاب‌شده می‌نویسند. [راهنمای تحویل و بازیابی](skills/revayat-comic/references/recovery.md)⁩
@@ -90,14 +92,14 @@ openssl dgst -sha256 publisher-key.der
 
 ‏⁧اثر انگشت کلید عمومی باید `bf9c3a3c5117f4bf82749dd587657b51acb22534c2b61d11c774ba3a5a0d4415` باشد. آن را با مقدار `public_key_sha256` در پروندهٔ ناشر از نسخه‌ای مطمئن از مخزن مقایسه کنید. [پروندهٔ ناشر](docs/signing/publisher.json)⁩
 
-‏⁧دستورهای زیر فایل نسخهٔ `2.1.4` را برای لینوکس x64 بررسی می‌کنند. نام فایل‌ها را با نام ZIP و امضایی که دانلود کرده‌اید عوض کنید.⁩
+‏⁧دستورهای زیر فایل نسخهٔ `2.1.6` را برای لینوکس x64 بررسی می‌کنند. نام فایل‌ها را با نام ZIP و امضایی که دانلود کرده‌اید عوض کنید.⁩
 
 </div>
 
 ```sh
 openssl dgst -sha256 -verify publisher-key.pem -signature SHA256SUMS.sig SHA256SUMS
-openssl dgst -sha256 -verify publisher-key.pem -signature revayat-comic-v2.1.4-linux-x64.zip.sig revayat-comic-v2.1.4-linux-x64.zip
-openssl dgst -sha256 revayat-comic-v2.1.4-linux-x64.zip
+openssl dgst -sha256 -verify publisher-key.pem -signature revayat-comic-v2.1.6-linux-x64.zip.sig revayat-comic-v2.1.6-linux-x64.zip
+openssl dgst -sha256 revayat-comic-v2.1.6-linux-x64.zip
 ```
 
 <div dir="rtl">
@@ -115,7 +117,11 @@ openssl dgst -sha256 revayat-comic-v2.1.4-linux-x64.zip
 
 فایل ZIP انتشار، برنامهٔ خط فرمان را در خود دارد. مهارت را از تعریف‌های افزونه در مخزن یا با [نصب‌کنندهٔ مهارت](install/README.md) نصب کنید و `revayat-comic` را در `PATH` نگه دارید.
 
-مخزن برای پنج نوع افزونه فایل تعریف هم‌نسخه دارد: Agent Plugins (`plugin.json` و `.agents/plugins/marketplace.json`)، Claude Code (`.claude-plugin/`)، Codex (`.codex-plugin/`)، Cursor (`.cursor-plugin/`) و Antigravity (`.antigravity-plugin/`).
+‏⁧برای نصب در GitHub Copilot، اول `copilot plugin marketplace add KiaroSama/Revayat-Comic-Skill` و بعد `copilot plugin install revayat-comic@revayat-comic-skill` را اجرا کنید.⁩
+
+‏⁧در هرمس، افزونه را با `hermes plugins install KiaroSama/Revayat-Comic-Skill --no-enable` نصب کنید. بعد از بررسی، با `hermes plugins enable revayat-comic` فعالش کنید.⁩
+
+‏⁧[راهنمای نصب](install/README.md#install-a-plugin) روش نصب در کدکس، کرسر، جمنای، کیمی، موس، پی و اوپن‌کد و فهرست ۲۲ نامی را که نصب‌کننده می‌شناسد توضیح می‌دهد. برای هر برنامه فقط یک روش را انتخاب کنید.⁩
 
 در Claude Code:
 

@@ -8,7 +8,7 @@ pub const EMAIL: &str = r"[\w.%+-]+@[\w-]+(?:\.[\w-]+)+";
 pub const LATIN_TOKEN: &str = r"\b(?:[A-Za-z][\w.'’-]*|_[A-Za-z\d_.'’-]*)\b";
 /// Numeric typography includes dates, fractions, decimals and scientific notation.
 pub const NUMBER: &str = r"(?<![\w.,٫٬])[+\-−]?(?:\d+(?:[.,٫٬:/-]\d+)+(?:[eE][+\-−]?\d+)?|\d+[eE][+\-−]?\d+|[.,٫]\d+(?:[eE][+\-−]?\d+)?)(?!\d)";
-const RANGE_ENDPOINT: &str = r"[+\-−]?(?:\d+(?:[.,٫]\d+)?|[.,٫]\d+)(?:[eE][+\-−]?\d+)?";
+pub(crate) const RANGE_ENDPOINT: &str = r"[+\-−]?(?:\d+(?:[.,٫]\d+)?|[.,٫]\d+)(?:[eE][+\-−]?\d+)?";
 static NUMBER_TOKEN: LazyLock<Result<Regex, fancy_regex::Error>> = LazyLock::new(|| {
     Regex::new(&format!(
         r"(?i)\A(?:{NUMBER}|{RANGE_ENDPOINT}[\-−]{RANGE_ENDPOINT})\z"

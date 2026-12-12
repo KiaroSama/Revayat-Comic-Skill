@@ -20,6 +20,19 @@ use crate::{
     invalid,
 };
 
+/// Validate raw receipt fields without reserializing the chapter used for a Word review.
+pub(crate) fn validate_scan_fields(page: &serde_json::Value) -> Result<(), IoError> {
+    if page.get("image").is_some() && page.get("source_path").is_some() {
+        return Err(invalid("Page defines both image and source_path"));
+    }
+    if let Some(tag) = page.get("source_orientation")
+        && !matches!(tag.as_u64(), Some(1..=8))
+    {
+        return Err(invalid("The chapter has an invalid source orientation"));
+    }
+    Ok(())
+}
+
 pub fn image_extension(path: &Path) -> Option<String> {
     let suffix = path.extension()?.to_str()?.to_ascii_lowercase();
     matches!(

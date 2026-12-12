@@ -9,6 +9,15 @@ updates:
       rust-crates:
         patterns: ["*"]
 
+  - package-ecosystem: npm
+    directory: /integrations/opencode
+    schedule:
+      interval: daily
+    open-pull-requests-limit: 1
+    groups:
+      adapter-checks:
+        patterns: ["*"]
+
   - package-ecosystem: github-actions
     directory: /
     schedule:

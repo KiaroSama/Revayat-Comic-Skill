@@ -1,4 +1,6 @@
 #![forbid(unsafe_code)]
+#[path = "cli/repeat_delivery.rs"]
+mod repeat_delivery;
 
 #[path = "cli/balloon_quality.rs"]
 mod balloon_quality;

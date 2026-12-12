@@ -510,6 +510,8 @@ jobs:
           fi
           cp docs/signing/publisher.json dist/publisher.json
           cp "$pub" dist/publisher-key.pem
+          # Exercise the download instructions with the exact names readers receive.
+          (cd dist && openssl dgst -sha256 -verify publisher-key.pem -signature SHA256SUMS.sig SHA256SUMS)
 
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:

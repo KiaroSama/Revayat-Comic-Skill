@@ -11,7 +11,7 @@
 [![Automated Cargo workspace tests](https://img.shields.io/badge/tests-Cargo%20workspace-0d9488?style=flat-square)](#development)
 [![Rust 1.100.1 pinned toolchain](https://img.shields.io/badge/Rust-1.100.1-8b5cf6?style=flat-square)](rust-toolchain.toml)
 [![Supported platforms: Linux and Windows 64-bit x64 and arm64](https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%28x64%20%7C%20arm64%29-0891b2?style=flat-square)](.github/workflows/ci.yml)
-[![Install via five plugin formats or standalone CLI binary](https://img.shields.io/badge/install-5%20plugins%20%7C%20CLI%20binary-4f46e5?style=flat-square)](#install)
+[![Install an agent plugin or the standalone CLI](https://img.shields.io/badge/install-plugins%20%7C%20CLI%20binary-4f46e5?style=flat-square)](#install)
 [![Documentation in English and Persian](https://img.shields.io/badge/docs-English%20%7C%20Persian-0284c7?style=flat-square)](README.fa.md)
 [![GitHub repository size](https://img.shields.io/github/repo-size/KiaroSama/Revayat-Comic-Skill?style=flat-square&color=ca8a04)](#development)
 [![Pure Rust runtime with zero Python dependencies](https://img.shields.io/badge/runtime-pure%20Rust%20%7C%20zero%20Python-059669?style=flat-square)](#architecture)
@@ -59,6 +59,8 @@ Prebuilt release binaries and CI cover four 64-bit targets:
 
 Version `2.1.6` honors camera rotation and mirroring when processing scans and writing PDFs. Untouched CBZ and folder pages retain their source bytes. Imported scans with a misleading raster extension use their actual format. [Scan recovery](skills/revayat-comic/references/native-documents.md#camera-scans)
 
+The same release verifies moved editions by content, recovers interrupted comic and Word exports, preserves Unicode filenames, and converts whole scientific ranges in Persian prose. The installer checks only the selected hosts and supports [Copilot, Hermes and other agents](install/README.md).
+
 Version `2.1.5` stages the comic and its Word companion together, checks folder metadata during package QA, and refuses to reduce floating-point TIFF samples in lossless PDFs. To archive an unchanged floating-point TIFF, export a draft CBZ or page folder at the default quality of zero. Export uses any rendered or cleaned page in preference to the source. Cleaning, lettering and certified delivery require 8-bit or 16-bit integer samples.
 
 Strict QA checks legibility against the delivered outline around each native glyph. Both Persian editing commands preserve filenames, URLs, email addresses, version labels and code while formatting numbers in prose. [Delivery and recovery guide](skills/revayat-comic/references/recovery.md)
@@ -82,12 +84,12 @@ openssl dgst -sha256 publisher-key.der
 
 The public key fingerprint must be `bf9c3a3c5117f4bf82749dd587657b51acb22534c2b61d11c774ba3a5a0d4415`. Compare it with `public_key_sha256` in the publisher record from a trusted repository checkout. [Publisher record](docs/signing/publisher.json)
 
-The example below verifies the v2.1.4 Linux x64 archive. Substitute the actual ZIP and signature filenames for your download.
+The example below verifies the v2.1.6 Linux x64 archive. Substitute the actual ZIP and signature filenames for your download.
 
 ```sh
 openssl dgst -sha256 -verify publisher-key.pem -signature SHA256SUMS.sig SHA256SUMS
-openssl dgst -sha256 -verify publisher-key.pem -signature revayat-comic-v2.1.4-linux-x64.zip.sig revayat-comic-v2.1.4-linux-x64.zip
-openssl dgst -sha256 revayat-comic-v2.1.4-linux-x64.zip
+openssl dgst -sha256 -verify publisher-key.pem -signature revayat-comic-v2.1.6-linux-x64.zip.sig revayat-comic-v2.1.6-linux-x64.zip
+openssl dgst -sha256 revayat-comic-v2.1.6-linux-x64.zip
 ```
 
 Extract the archive after both signatures verify and the ZIP's SHA-256 digest matches its entry in `SHA256SUMS`. Windows Authenticode uses the same self-signed publisher certificate and requires explicit trust in that certificate.
@@ -103,7 +105,9 @@ Extract the archive after both signatures verify and the ZIP's SHA-256 digest ma
 
 The release ZIP contains the standalone CLI. Install the skill from the repository's plugin manifests or with the [skill installer](install/README.md), and keep `revayat-comic` on `PATH`.
 
-The repository has synchronized manifests for five plugin systems: Agent Plugins (`plugin.json` and `.agents/plugins/marketplace.json`), Claude Code (`.claude-plugin/`), Codex (`.codex-plugin/`), Cursor (`.cursor-plugin/`), and Antigravity (`.antigravity-plugin/`).
+For GitHub Copilot, run `copilot plugin marketplace add KiaroSama/Revayat-Comic-Skill` and then `copilot plugin install revayat-comic@revayat-comic-skill`. For Hermes, run `hermes plugins install KiaroSama/Revayat-Comic-Skill --no-enable`, review the entry and enable it with `hermes plugins enable revayat-comic`.
+
+The [installation guide](install/README.md#install-a-plugin) covers Codex, Cursor, Antigravity, Kimi, Devin, Muse, Pi, OpenCode, Gemini CLI and other hosts. It also lists all 22 names accepted by the standalone installer. Pick one method per host.
 
 In Claude Code:
 
