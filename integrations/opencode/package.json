@@ -6,7 +6,7 @@
     "test": "tsc --noEmit && node --test index.test.ts"
   },
   "devDependencies": {
-    "@types/node": "24.19.5",
+    "@types/node": "26.6.11",
     "typescript": "7.0.2"
   }
 }
