@@ -15,7 +15,8 @@ PDF or folder of pages. It ships as three things from one tree:
   Codex, Cursor, Antigravity, Devin, Kimi, Muse, Gemini, Pi and OpenCode.
   See [installation routes](install/README.md) for shared loaders and paths.
 - **marketplaces** under `.agents/plugins/`, `.github/plugin/`,
-  `.claude-plugin/`, `.cursor-plugin/` and `.muse-plugin/`.
+  `.claude-plugin/` and `.cursor-plugin/`. The Muse catalog is generated
+  alongside its package by `install/muse-marketplace.sh`.
 
 ## Layout
 

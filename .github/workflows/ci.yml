@@ -104,11 +104,12 @@ jobs:
           metadata = re.search(r"^metadata: (.+)$", skill, re.MULTILINE)
           assert metadata and json.loads(metadata[1])["version"] == version
           assert all(isinstance(v, str) for v in json.loads(metadata[1]).values()), "Hermes requires string metadata"
-          muse = json.loads(Path(".muse-plugin/marketplace.json").read_text(encoding="utf-8"))
-          assert muse["plugins"][0]["version"] == version
+          muse = json.loads(Path(".muse-plugin/plugin.json").read_text(encoding="utf-8"))
+          assert muse["capabilities"]["skills"][0]["path"] == "skills/revayat-comic/SKILL.md"
           packages = tomllib.loads(Path("Cargo.lock").read_text(encoding="utf-8"))["package"]
           assert [p["version"] for p in packages if p["name"] == "revayat-comic-cli"] == [version]
           PYTHON
+          bash -n install/muse-marketplace.sh
           actual=$(git ls-files 'skills/revayat-comic/' | sed 's#^skills/revayat-comic/##' | LC_ALL=C sort)
           expected=$(LC_ALL=C sort install/skill-files.txt)
           diff -u <(printf '%s\n' "$expected") <(printf '%s\n' "$actual")

@@ -183,7 +183,6 @@ fn readme_badges_and_plugin_versions_match_the_cli_release() {
         (".devin-plugin/plugin.json", "/version"),
         (".kimi-plugin/plugin.json", "/version"),
         (".muse-plugin/plugin.json", "/version"),
-        (".muse-plugin/marketplace.json", "/plugins/0/version"),
         (".github/plugin/marketplace.json", "/plugins/0/version"),
         ("gemini-extension.json", "/version"),
         ("package.json", "/version"),

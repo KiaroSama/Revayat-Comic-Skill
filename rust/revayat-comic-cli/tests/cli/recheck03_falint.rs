@@ -305,6 +305,12 @@ fn public_text_editors_preserve_unicode_paths_and_complete_scientific_quantities
     success(&normalized);
     assert_eq!(normalized.stdout, persian.as_bytes());
     for (input, expected) in [
+        ("عدد 2e+3,4e+5 عدد", "عدد ۲e+۳،۴e+۵ عدد"),
+        ("عدد 2e+3،4e+5 عدد", "عدد ۲e+۳،۴e+۵ عدد"),
+        ("عدد 2,5e3", "عدد ۲,۵e۳"),
+        ("عددـ 2e+3", "عدد ۲e+۳"),
+        ("2e+3 ـعدد", "۲e+۳ عدد"),
+        ("عددـ `2e+3`", "عدد `2e+3`"),
         ("عدد 2e+3?", "عدد ۲e+۳؟"),
         ("عدد -2e+3.", "عدد -۲e+۳."),
         ("عدد −.5E+3.", "عدد −.۵E+۳."),
@@ -315,6 +321,9 @@ fn public_text_editors_preserve_unicode_paths_and_complete_scientific_quantities
         let normalized = fixture.run(&["normalize-persian"], input.as_bytes());
         success(&normalized);
         assert_eq!(normalized.stdout, expected.as_bytes());
+        let second = fixture.run(&["normalize-persian"], &normalized.stdout);
+        success(&second);
+        assert_eq!(second.stdout, normalized.stdout);
     }
     let repeated = fixture.run(&["normalize-persian"], &normalized.stdout);
     success(&repeated);
