@@ -110,3 +110,21 @@ fn arbitrary_precision_widths_keep_the_same_slices() {
         Ok(vec![vec![0, 2]]),
     );
 }
+
+#[test]
+fn an_exponent_does_not_protect_a_preceding_list_of_plain_numbers() {
+    // The last comma can be a decimal separator. No earlier pair has an exponent.
+    let input = format!("عدد {}2e+3 5-7e3 1e3-2", "1,".repeat(32_000));
+    let tokens: Vec<_> = NORMAL_PROTECTED
+        .as_ref()
+        .unwrap()
+        .captures_iter(&input)
+        .filter_map(|capture| {
+            capture
+                .unwrap()
+                .name("scientific")
+                .map(|span| span.as_str())
+        })
+        .collect();
+    assert_eq!(tokens, ["1,2e+3", "5-7e3", "1e3-2"]);
+}

@@ -63,11 +63,9 @@ static NORMAL_PROTECTED: LazyLock<Result<FancyRegex, fancy_regex::Error>> = Lazy
             r"[^\n\x85\u{2028}\u{2029}]*[\n\x85\u{2028}\u{2029}]",
         )
         .replace(r"(?=\r?$)", r"(?=\r?(?:$|[\x85\u{2028}\u{2029}]))");
-    let endpoint = crate::typography::RANGE_ENDPOINT;
-    // Include a leading sign or decimal and require an exponent in at least one endpoint.
     // An immediately attached identifier suffix belongs to the literal instead.
-    let scientific =
-        format!(r"(?<![\w.٫٬])(?=[+\-−\d.,٫]*[eE]){endpoint}(?:[-−]{endpoint})?(?!\w|[.+/'’−-]\w)");
+    let quantity = crate::typography::scientific_quantity();
+    let scientific = format!(r"(?<![\w.٫٬]){quantity}(?!\w|[.+/'’−-]\w)");
     fancy(&format!(
         "{fences}|{CODE}|{}|{SEMVER_BUILD}|{LATIN_FILENAME}|(?P<scientific>{scientific})|{DIGIT_PREFIXED_IDENTIFIER}|{VERSION}",
         addresses()
