@@ -79,9 +79,27 @@ For OpenCode v2.5, add the **checkout directory** to the `plugins` array in
 `opencode.json`. Use an absolute path. The host loads the TypeScript entry
 in `package.json` and registers the main skill with its original resource path.
 On v1, use the singular `plugin` array with the local entry
-`file:///absolute/path/to/Revayat-Comic-Skill/integrations/opencode/index.ts`.
+`file:///absolute/path/to/Revayat-Comic-Skill/integrations/opencode/v1.ts`.
 The v1 adapter adds the skills directory once. Neither version edits messages.
 The standalone installer also works without the adapter.
+
+### Local Muse marketplace
+
+For a local marketplace, use this route instead of installing the checkout
+directly. From a Git checkout with Bash, Git, tar, jq and Muse on your path,
+choose an existing parent directory where the catalog can stay.
+
+```bash
+catalog=$(bash install/muse-marketplace.sh "$HOME")
+muse plugins marketplace add revayat "$catalog"
+muse plugins install revayat-comic@revayat
+muse plugins inspect revayat-comic
+```
+
+The script packages the committed skill, license and native manifest from
+`HEAD`. It asks Muse for the package digest in a temporary profile and writes
+the catalog next to the package. Keep both together. A catalog inside the
+package would change its own digest. Generate a new catalog after an update.
 
 ## Standalone destinations
 

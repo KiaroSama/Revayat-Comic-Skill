@@ -66,9 +66,8 @@ static NORMAL_PROTECTED: LazyLock<Result<FancyRegex, fancy_regex::Error>> = Lazy
     let endpoint = crate::typography::RANGE_ENDPOINT;
     // Include a leading sign or decimal and require an exponent in at least one endpoint.
     // An immediately attached identifier suffix belongs to the literal instead.
-    let scientific = format!(
-        r"(?<![\w.,٫٬])(?=[+\-−\d.,٫]*[eE]){endpoint}(?:[-−]{endpoint})?(?!\w|[.+/'’−-]\w)"
-    );
+    let scientific =
+        format!(r"(?<![\w.٫٬])(?=[+\-−\d.,٫]*[eE]){endpoint}(?:[-−]{endpoint})?(?!\w|[.+/'’−-]\w)");
     fancy(&format!(
         "{fences}|{CODE}|{}|{SEMVER_BUILD}|{LATIN_FILENAME}|(?P<scientific>{scientific})|{DIGIT_PREFIXED_IDENTIFIER}|{VERSION}",
         addresses()
@@ -467,14 +466,18 @@ fn normalized_digit(ch: char) -> char {
 }
 
 fn persian_numeric_context(left: &str, right: &str) -> bool {
-    left.trim_end_matches(space_for_normalizer)
-        .chars()
-        .next_back()
+    // Inspect the same characters normalize_segment will emit. Skip removed
+    // tatweels without normalizing a neighboring filename, code span or URL.
+    let adjacent = |ch: &char| !space_for_normalizer(*ch);
+    left.chars()
+        .rev()
+        .filter_map(normalized_char)
+        .find(adjacent)
         .is_some_and(letter)
         || right
-            .trim_start_matches(space_for_normalizer)
             .chars()
-            .next()
+            .filter_map(normalized_char)
+            .find(adjacent)
             .is_some_and(letter)
 }
 

@@ -325,6 +325,23 @@ pub fn export_pdf(
     out: &Path,
     options: &ExportOptions,
 ) -> Result<ExportReport, IoError> {
+    export_pdf_with_limit(pages, out, options, MAX_TOTAL_BYTES)
+}
+
+fn export_pdf_with_limit(
+    pages: &[ExportPage],
+    out: &Path,
+    options: &ExportOptions,
+    byte_limit: u64,
+) -> Result<ExportReport, IoError> {
+    // A rotated JPEG can become a much larger Flate stream. Bound both the
+    // growing PDF and its final cross-reference table before replacing a file.
+    let check_size = |size: usize| {
+        if size as u64 > byte_limit {
+            return Err(invalid("Encoded PDF exceeds the chapter byte limit"));
+        }
+        Ok(())
+    };
     check(pages, out, options)?;
     let _lock = claim(out)?;
     let root = Ref::new(1);
@@ -379,9 +396,11 @@ pub fn export_pdf(
             content_id,
             format!("q\n{width} 0 0 {height} 0 0 cm\n/Scan Do\nQ\n").as_bytes(),
         );
+        check_size(pdf.as_bytes().len())?;
         manifest.push(data.row);
     }
     let mut bytes = pdf.finish();
+    check_size(bytes.len())?;
     for (offset, data) in edits {
         bytes[offset..offset + data.len()].copy_from_slice(&data);
     }
@@ -568,5 +587,34 @@ fn jpeg_components(data: &[u8]) -> Option<u8> {
                 .flatten();
         }
         rest = &rest[len..];
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn emitted_pdf_limit_counts_the_trailer_and_preserves_previous_bytes()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let source = dir.path().join("scan.png");
+        image::RgbImage::new(13, 7).save(&source)?;
+        let original = fs::read(&source)?;
+        let pages = [ExportPage::new(&source)];
+        let destination = dir.path().join("edition.pdf");
+        let options = ExportOptions::default();
+        export_pdf(&pages, &destination, &options)?;
+        let size = destination.metadata()?.len();
+        assert!(size > original.len() as u64);
+        fs::write(&destination, b"approved")?;
+        for limit in [1, size - 1] {
+            assert!(export_pdf_with_limit(&pages, &destination, &options, limit).is_err());
+            assert_eq!(fs::read(&destination)?, b"approved");
+        }
+        export_pdf_with_limit(&pages, &destination, &options, size)?;
+        assert_eq!(destination.metadata()?.len(), size);
+        assert_eq!(fs::read(source)?, original);
+        Ok(())
     }
 }
