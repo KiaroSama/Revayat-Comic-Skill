@@ -9,16 +9,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tempfile::{Builder, NamedTempFile};
 
-const AGENTS: [(&str, &str); 8] = [
-    ("claude", ".claude"),
-    ("kiro", ".kiro"),
-    ("codex", ".codex"),
-    ("cursor", ".cursor"),
-    ("cline", ".cline"),
-    ("hermes", ".hermes"),
-    ("opencode", ".opencode"),
-    ("antigravity", ".agents"),
-];
+mod hosts;
+
 const CONTROL: &str = ".revayat-comic-installer";
 const LIMIT: u64 = 8 * 1024 * 1024;
 const BEGIN: &str = "<!-- BEGIN revayat-comic -->";
@@ -525,20 +517,9 @@ pub fn safe_install_scoped(
     recover: bool,
 ) -> Result<Vec<PathBuf>> {
     let base = unlinked_base(base)?;
-    let targets: Vec<_> = AGENTS
-        .into_iter()
-        .map(|(name, folder)| {
-            (
-                name,
-                PathBuf::from(if user_scope && name == "opencode" {
-                    ".config/opencode"
-                } else {
-                    folder
-                }),
-            )
-        })
-        .collect();
-    if agent != "all" && !targets.iter().any(|(name, _)| *name == agent) {
+    let targets = hosts::targets(user_scope);
+    let selected = hosts::canonical(agent, user_scope);
+    if agent != "all" && !targets.iter().any(|(name, _)| *name == selected) {
         return Err(InstallError::Invalid("unknown agent"));
     }
     let mut valid: HashSet<_> = targets
@@ -588,10 +569,9 @@ pub fn safe_install_scoped(
 
     let (source, files) = manifest(&unlinked_base(repo)?)?;
     let mut chosen = Vec::new();
-    let mut pointers = Vec::new();
     let mut pointer_changed = false;
-    for (name, folder) in targets {
-        if agent != "all" && agent != name && !matches!(name, "antigravity" | "opencode") {
+    for (name, folder) in &targets {
+        if selected != *name && !(agent == "all" && hosts::discover(&base, folder)) {
             continue;
         }
         let rel = folder.join("skills/revayat-comic");
@@ -601,18 +581,10 @@ pub fn safe_install_scoped(
         if existing.as_ref().is_some_and(|meta| !meta.is_dir()) {
             return Err(InstallError::UnsafePath(target));
         }
-        let selected = agent == name || (agent == "all" && base.join(&folder).is_dir());
-        let install = selected && (force || existing.is_none());
-        if matches!(name, "antigravity" | "opencode")
-            && (install || target.join("SKILL.md").is_file())
-        {
-            safe_path(&base, &target.join("SKILL.md"))?;
-            pointers.push(target.clone());
-            pointer_changed |= install;
-        }
-        if !install {
+        if existing.is_some() && !force {
             continue;
         }
+        pointer_changed |= selected == agent && matches!(*name, "antigravity" | "opencode");
         if target.starts_with(&source) || source.starts_with(&target) {
             return Err(InstallError::Invalid("source and destination overlap"));
         }
@@ -631,7 +603,7 @@ pub fn safe_install_scoped(
         .and_then(|s| s.to_str())
         .ok_or(InstallError::Invalid("invalid staging name"))?
         .to_owned();
-    let installed = chosen.iter().map(|(rel, _)| base.join(rel)).collect();
+    let installed: Vec<_> = chosen.iter().map(|(rel, _)| base.join(rel)).collect();
     let mut record = Record {
         tx,
         phase: Phase::Prepared,
@@ -652,7 +624,33 @@ pub fn safe_install_scoped(
         let new = digest(&stage)?.ok_or_else(|| InstallError::Changed(stage.clone()))?;
         record.items.push(Item { target, old, new });
     }
+    // Both pointer consumers share AGENTS.md. Inspect their installations only
+    // when this transaction will update that file.
     if pointer_changed {
+        let mut pointers = Vec::new();
+        for (name, folder) in targets {
+            if !matches!(name, "antigravity" | "opencode") {
+                continue;
+            }
+            let target = base.join(folder).join("skills/revayat-comic");
+            let skill = target.join("SKILL.md");
+            let present = match fs::metadata(&skill) {
+                Ok(meta) => meta.is_file(),
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+                    ) =>
+                {
+                    false
+                }
+                Err(error) => return Err(error.into()),
+            };
+            if installed.contains(&target) || present {
+                safe_path(&base, &skill)?;
+                pointers.push(target);
+            }
+        }
         let target = "AGENTS.md".into();
         let pointer_file = base.join(&target);
         safe_path(&base, &pointer_file)?;

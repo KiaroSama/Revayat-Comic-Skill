@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "name": "revayat-comic",
+  "version": "2.1.6",
+  "description": "Translate comics into Persian, fit right-to-left dialogue to speech balloons and check the artwork before exporting a CBZ, PDF or folder of pages.",
+  "displayName": "Revayat Comic",
+  "compat": {
+    "source": "native",
+    "manifestDir": ".muse-plugin"
+  },
+  "capabilities": {
+    "skills": [
+      {
+        "id": "revayat-comic",
+        "path": "skills/revayat-comic/SKILL.md"
+      }
+    ],
+    "commands": [],
+    "hooks": [],
+    "mcpServers": [],
+    "reminders": []
+  }
+}

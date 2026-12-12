@@ -73,3 +73,151 @@ fn recovery_restores_both_promoted_and_backed_up_destinations() -> Result<()> {
     assert!(control.join(tx).join("rolled-back.json").is_file());
     Ok(())
 }
+
+#[test]
+fn installs_only_requested_hosts_and_preserves_the_shared_pointer() -> Result<()> {
+    let repo = fs::canonicalize(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))?;
+    for user_scope in [false, true] {
+        let opencode = if user_scope {
+            ".config/opencode"
+        } else {
+            ".opencode"
+        };
+        for (agent, blocker, selected) in [
+            ("codex", opencode, ".codex"),
+            ("all", ".agents", ".codex"),
+            ("antigravity", opencode, ".agents"),
+            ("opencode", ".agents", opencode),
+        ] {
+            let tmp = tempfile::tempdir()?;
+            let base = tmp.path();
+            let blocked = base.join(blocker);
+            fs::create_dir_all(base.join(blocker).parent().unwrap_or(base))?;
+            fs::write(&blocked, "local configuration")?;
+            fs::create_dir_all(base.join(selected))?;
+            let pointer = base.join("AGENTS.md");
+            let owner = "Owner rules\r\n";
+            fs::write(&pointer, owner)?;
+            let installed = safe_install_scoped(&repo, base, agent, user_scope, false, false)?;
+            assert_eq!(installed.len(), 1);
+            assert!(installed[0].join("SKILL.md").is_file());
+            assert_eq!(fs::read_to_string(&blocked)?, "local configuration");
+            if selected == ".codex" {
+                assert_eq!(fs::read_to_string(&pointer)?, owner);
+                continue;
+            }
+            let guide = fs::read_to_string(&pointer)?;
+            assert!(guide.starts_with(owner));
+            assert!(guide.contains(&format!("{selected}/skills/revayat-comic/SKILL.md")));
+            assert!(!guide.contains(&format!("{blocker}/skills/revayat-comic/SKILL.md")));
+
+            let peer = if blocker == opencode {
+                "opencode"
+            } else {
+                "antigravity"
+            };
+            assert!(safe_install_scoped(&repo, base, peer, user_scope, true, false).is_err());
+            assert_eq!(fs::read_to_string(&pointer)?, guide);
+            assert_eq!(fs::read_to_string(&blocked)?, "local configuration");
+            fs::remove_file(&blocked)?;
+            safe_install_scoped(&repo, base, peer, user_scope, false, false)?;
+            let both = fs::read_to_string(&pointer)?;
+            assert_eq!(both.matches(BEGIN).count(), 1);
+            assert!(both.contains(&format!("{selected}/skills/revayat-comic/SKILL.md")));
+            assert!(both.contains(&format!("{blocker}/skills/revayat-comic/SKILL.md")));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn every_loader_receives_the_complete_skill_in_both_scopes() -> Result<()> {
+    let repo = fs::canonicalize(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))?;
+    let (source, inventory) = manifest(&repo)?;
+    let powershell = fs::read_to_string(repo.join("install/install.ps1"))?;
+    let guide = fs::read_to_string(repo.join("install/README.md"))?;
+    for (agent, project, user) in [
+        ("claude", ".claude", ".claude"),
+        ("codex", ".codex", ".codex"),
+        ("cursor", ".cursor", ".cursor"),
+        ("cline", ".cline", ".cline"),
+        ("kiro", ".kiro", ".kiro"),
+        ("hermes", ".hermes", ".hermes"),
+        ("opencode", ".opencode", ".config/opencode"),
+        ("antigravity", ".agents", ".agents"),
+        ("copilot", ".github", ".copilot"),
+        ("vscode", ".github", ".copilot"),
+        ("gemini", ".gemini", ".gemini"),
+        ("pi", ".pi", ".pi/agent"),
+        ("openclaw", "", ".openclaw"),
+        ("nanobot", ".agents", ".nanobot/workspace"),
+        ("devin", ".agents", ".agents"),
+        ("muse", ".agents", ".agents"),
+        ("vibe", ".vibe", ".vibe"),
+        ("kimi", ".kimi-code", ".kimi-code"),
+        ("trae", ".trae", ".trae"),
+        ("grok", ".grok", ".grok"),
+        ("droid", ".factory", ".factory"),
+        ("qwen", ".qwen", ".qwen"),
+    ] {
+        assert!(powershell.contains(&format!("'{agent}'")));
+        assert!(guide.contains(&format!("`{agent}`")));
+        for (user_scope, folder) in [(false, project), (true, user)] {
+            let dir = tempfile::tempdir()?;
+            let base = unlinked_base(dir.path())?;
+            let paths = safe_install_scoped(&repo, &base, agent, user_scope, false, false)?;
+            let target = base.join(folder).join("skills/revayat-comic");
+            assert_eq!(
+                paths.as_slice(),
+                std::slice::from_ref(&target),
+                "{agent}, user={user_scope}"
+            );
+            for (name, _) in &inventory {
+                assert_eq!(fs::read(target.join(name))?, fs::read(source.join(name))?);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn shared_paths_are_selected_once_and_generic_roots_need_opt_in() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let base = unlinked_base(dir.path())?;
+    let repo = fs::canonicalize(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))?;
+    for name in [".github", ".agents", "skills"] {
+        fs::create_dir(base.join(name))?;
+    }
+    let paths = safe_install(&repo, &base, "all", false, false)?;
+    assert_eq!(paths, [base.join(".agents/skills/revayat-comic")]);
+    assert!(!base.join(".github/skills").exists());
+    assert!(!base.join("skills/revayat-comic").exists());
+    safe_install(&repo, &base, "copilot", false, false)?;
+    assert!(safe_install(&repo, &base, "vscode", false, false).is_err());
+    Ok(())
+}
+
+#[test]
+fn updating_either_pointer_keeps_both_guides_and_the_owners_text() -> Result<()> {
+    let repo = fs::canonicalize(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))?;
+    for user in [false, true] {
+        let dir = tempfile::tempdir()?;
+        let base = unlinked_base(dir.path())?;
+        let pointer = base.join("AGENTS.md");
+        fs::write(&pointer, "Keep this.\r\n")?;
+        for agent in ["opencode", "antigravity"] {
+            safe_install_scoped(&repo, &base, agent, user, false, false)?;
+            assert!(safe_install_scoped(&repo, &base, agent, user, false, false).is_err());
+        }
+        for agent in ["opencode", "antigravity"] {
+            safe_install_scoped(&repo, &base, agent, user, true, false)?;
+            let text = fs::read_to_string(&pointer)?.replace('\\', "/");
+            assert!(text.starts_with("Keep this.\r\n"));
+            assert_eq!(text.matches(BEGIN).count(), 1);
+            assert_eq!(text.matches(END).count(), 1);
+            assert!(text.contains(".agents/skills/revayat-comic"));
+            assert!(text.contains("opencode/skills/revayat-comic"));
+        }
+    }
+    Ok(())
+}

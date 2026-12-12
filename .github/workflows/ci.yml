@@ -56,13 +56,24 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Check the OpenCode adapter for both loader versions
+        working-directory: integrations/opencode
+        run: |
+          npm ci --ignore-scripts --no-fund --no-audit
+          npm test
       - name: Verify plugin manifests and skill-files.txt stay synchronized
         shell: bash
         run: |
           set -euo pipefail
           ver=$(jq -r '.version' plugin.json)
           test -n "$ver"
-          for m in .claude-plugin/plugin.json .codex-plugin/plugin.json .cursor-plugin/plugin.json .antigravity-plugin/plugin.json; do
+          for m in .claude-plugin/plugin.json .codex-plugin/plugin.json .cursor-plugin/plugin.json .antigravity-plugin/plugin.json \
+                   .copilot-plugin/plugin.json .devin-plugin/plugin.json .kimi-plugin/plugin.json \
+                   .muse-plugin/plugin.json gemini-extension.json package.json; do
             mv=$(jq -r '.version' "$m")
             if [ "$mv" != "$ver" ]; then
               echo "Version mismatch in $m: $mv != $ver" >&2
@@ -85,10 +96,16 @@ jobs:
           import re
           import tomllib
 
+          publisher = json.loads(Path("docs/signing/publisher.json").read_text(encoding="utf-8"))
+          verify = "openssl dgst -sha256 -verify publisher-key.pem -signature SHA256SUMS.sig SHA256SUMS"
+          assert publisher["verification_command"] == verify, "Publisher command must use release asset names"
           version = json.loads(Path("plugin.json").read_text(encoding="utf-8"))["version"]
           skill = Path("skills/revayat-comic/SKILL.md").read_text(encoding="utf-8").split("---", 2)[1]
           metadata = re.search(r"^metadata: (.+)$", skill, re.MULTILINE)
           assert metadata and json.loads(metadata[1])["version"] == version
+          assert all(isinstance(v, str) for v in json.loads(metadata[1]).values()), "Hermes requires string metadata"
+          muse = json.loads(Path(".muse-plugin/marketplace.json").read_text(encoding="utf-8"))
+          assert muse["plugins"][0]["version"] == version
           packages = tomllib.loads(Path("Cargo.lock").read_text(encoding="utf-8"))["package"]
           assert [p["version"] for p in packages if p["name"] == "revayat-comic-cli"] == [version]
           PYTHON

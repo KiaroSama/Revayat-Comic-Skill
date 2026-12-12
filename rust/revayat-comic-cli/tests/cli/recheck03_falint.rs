@@ -291,3 +291,53 @@ fn document_and_voice_keep_the_same_literal_bytes_while_normalizing_surrounding_
         assert_eq!(fs::read(fixture.cwd.join("source.png")).unwrap(), source);
     }
 }
+
+#[test]
+fn public_text_editors_preserve_unicode_paths_and_complete_scientific_quantities() {
+    let fixture = imported();
+    let filenames = r"كتاب12.png و كتاب12(1).png و جلد۲/صفحه١٢.png و C:\جلد١\章12.png و 001.jpg و scanكي۱۲.png و scan١٢.tar.gz و 3e+3.txt";
+    let input =
+        format!("این فایل‌ها را بخوان: {filenames}. سپس عدد 2e+3-4e+3 و 2e-٣ و 12 را ثبت کن.");
+    let persian = input.replace("2e+3-4e+3 و 2e-٣ و 12", "۲e+۳-۴e+۳ و ۲e-۳ و ۱۲");
+    let latin = input.replace("2e-٣", "2e-3");
+
+    let normalized = fixture.run(&["normalize-persian"], input.as_bytes());
+    success(&normalized);
+    assert_eq!(normalized.stdout, persian.as_bytes());
+    for (input, expected) in [
+        ("عدد 2e+3?", "عدد ۲e+۳؟"),
+        ("عدد -2e+3.", "عدد -۲e+۳."),
+        ("عدد −.5E+3.", "عدد −.۵E+۳."),
+        ("عدد -2,5e+3-4,5e-1.", "عدد -۲,۵e+۳-۴,۵e-۱."),
+        ("عدد 2e+3.txt.", "عدد 2e+3.txt."),
+        ("Use 2e+3 here. سپس برو.", "Use 2e+3 here. سپس برو."),
+    ] {
+        let normalized = fixture.run(&["normalize-persian"], input.as_bytes());
+        success(&normalized);
+        assert_eq!(normalized.stdout, expected.as_bytes());
+    }
+    let repeated = fixture.run(&["normalize-persian"], &normalized.stdout);
+    success(&repeated);
+    assert_eq!(repeated.stdout, normalized.stdout);
+
+    for (mode, expected) in [("persian", &persian), ("latin", &latin), ("keep", &input)] {
+        let mut doc = document(&fixture);
+        doc["pages"][0]["regions"] = json!([{
+            "id": "file", "kind": "caption", "bbox": [30, 30, 220, 120],
+            "source_text": "Reference.", "target_text": input, "locked": true
+        }]);
+        write_document(&fixture, &doc);
+        success(&fixture.run(&["falint", "fix", "--doc", DOC, "--digits", mode], b""));
+        assert_eq!(
+            document(&fixture)["pages"][0]["regions"][0]["target_text"],
+            expected.as_str()
+        );
+        let voice = fixture.cwd.join("voice.txt");
+        fs::write(&voice, &input).unwrap();
+        success(&fixture.run(
+            &["voice", "lint", "--fix", "--digits", mode, "voice.txt"],
+            b"",
+        ));
+        assert_eq!(fs::read_to_string(voice).unwrap(), *expected);
+    }
+}

@@ -2,7 +2,7 @@
   "name": "revayat-comic",
   "displayName": "Revayat Comic — Persian Comic Translation",
   "version": "2.1.6",
-  "description": "Pure-Rust manga, manhwa, manhua and Western comic translator to Persian: 6-stage multi-agent workflow, cropped on-art image editing, bundled Vazir RTL typesetting, pure-Rust PDF/CBZ/CBR/DOCX, bundled Humanizer 4.0.0 & Persian voice guides, and provably untouched artwork.",
+  "description": "Translate comics into Persian, fit right-to-left dialogue to speech balloons and check the artwork before exporting a CBZ, PDF or folder of pages.",
   "author": {
     "name": "Kiaro Sama",
     "url": "https://github.com/KiaroSama"

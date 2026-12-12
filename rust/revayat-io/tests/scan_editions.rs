@@ -286,3 +286,90 @@ fn pdf_xobject_placement_ignores_embedded_camera_orientation() -> Result {
     );
     Ok(())
 }
+
+#[test]
+fn pre_orientation_archives_keep_raw_dimensions_only_for_the_original_scan() -> Result {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    let scans = root.join("scans");
+    fs::create_dir(&scans)?;
+    for tag in 5..=8 {
+        scanned_png(&scans.join(format!("{tag}.png")), tag)?;
+    }
+    let work = root.join("work");
+    let doc = import_input(&scans, &work, &ImportOptions::default())?.document;
+    let outputs = [root.join("pages.cbz"), root.join("loose")];
+    for out in &outputs {
+        export_document(&doc, out, None, &ExportOptions::default())?;
+    }
+    let mut receipt: Value = serde_json::from_slice(&fs::read(&doc)?)?;
+    for page in receipt["pages"].as_array_mut().ok_or("pages")? {
+        page["width"] = json!(11);
+        page["height"] = json!(7);
+    }
+    for edition in receipt["stages"]["export"]["editions"]
+        .as_object_mut()
+        .ok_or("editions")?
+        .values_mut()
+    {
+        for row in edition["manifest"].as_array_mut().ok_or("manifest")? {
+            row["width"] = json!(11);
+            row["height"] = json!(7);
+        }
+    }
+    fs::write(&doc, serde_json::to_vec(&receipt)?)?;
+    for out in &outputs {
+        assert!(!check_package(out, &doc)?.ok);
+    }
+    for page in receipt["pages"].as_array_mut().ok_or("pages")? {
+        page.as_object_mut()
+            .ok_or("page")?
+            .remove("source_orientation");
+    }
+    fs::write(&doc, serde_json::to_vec(&receipt)?)?;
+    for out in &outputs {
+        assert!(check_package(out, &doc)?.ok);
+    }
+    fs::rename(work.join("pages"), root.join("retained"))?;
+    for out in &outputs {
+        assert!(check_package(out, &doc)?.ok);
+    }
+    receipt["pages"][0]["sha256"] = json!("different source");
+    fs::write(&doc, serde_json::to_vec(&receipt)?)?;
+    for out in &outputs {
+        assert!(!check_package(out, &doc)?.ok);
+    }
+    Ok(())
+}
+
+#[test]
+fn mirror_marker_and_source_aliases_must_agree_with_the_receipt() -> Result {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    let src = root.join("mirror.png");
+    scanned_png(&src, 2)?;
+    let doc = import_input(&src, &root.join("work"), &ImportOptions::default())?.document;
+    let outputs = [
+        root.join("book.pdf"),
+        root.join("book.cbz"),
+        root.join("loose"),
+    ];
+    for out in &outputs {
+        export_document(&doc, out, None, &ExportOptions::default())?;
+    }
+    let word = root.join("review.docx");
+    fs::write(&word, b"approved")?;
+    let mut data: Value = serde_json::from_slice(&fs::read(&doc)?)?;
+    data["pages"][0]["source_orientation"] = json!(1);
+    fs::write(&doc, serde_json::to_vec(&data)?)?;
+    assert!(!check_package(&outputs[0], &doc)?.ok);
+    data["pages"][0]["source_orientation"] = json!(2);
+    data["pages"][0]["source_path"] = json!("pages/another.png");
+    fs::write(&doc, serde_json::to_vec(&data)?)?;
+    for out in &outputs {
+        assert!(!check_package(out, &doc)?.ok);
+    }
+    assert!(revayat_io::reviewdocx::export_review_document(&doc, &word).is_err());
+    assert_eq!(fs::read(word)?, b"approved");
+    Ok(())
+}

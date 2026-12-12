@@ -549,6 +549,11 @@ fn export_snapshot(doc: &Value, out: &Path, snapshot: String) -> Result<ReviewRe
 
 pub fn export_review_docx(doc: &Value, out: &Path) -> Result<ReviewReport, IoError> {
     let target = canonical_destination(out)?;
+    if let Some(pages) = doc["pages"].as_array() {
+        for page in pages {
+            crate::images::validate_scan_fields(page)?;
+        }
+    }
     if let Some(source) = doc["source"]["path"].as_str()
         && let Ok(source) = canonical_destination(Path::new(source))
         && (target == source || (source.is_dir() && target.starts_with(source)))
@@ -584,6 +589,11 @@ pub(crate) fn validate_destination(
         return Err(invalid("Review export overlaps workspace assets"));
     }
     revayat_ir::ir::validate_doc_schema(doc).map_err(|_| invalid("Unsupported chapter schema"))?;
+    if let Some(pages) = doc["pages"].as_array() {
+        for page in pages {
+            crate::images::validate_scan_fields(page)?;
+        }
+    }
     if let Some(source) = doc["source"]["path"].as_str()
         && let Ok(source) = canonical_destination(Path::new(source))
         && (target == source || (source.is_dir() && target.starts_with(source)))

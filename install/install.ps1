@@ -7,7 +7,9 @@ Set REVAYAT_BIN to override binary discovery.
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('claude','kiro','codex','cursor','cline','hermes','opencode','antigravity','all')]
+    [ValidateSet('claude','kiro','codex','cursor','cline','hermes','opencode','antigravity',
+                 'copilot','vscode','gemini','pi','openclaw','nanobot','devin','muse',
+                 'vibe','kimi','trae','grok','droid','qwen','all')]
     [string] $Agent = 'all',
     [ValidateSet('user','project')]
     [string] $Scope = 'user',

@@ -39,8 +39,9 @@ pub const DIGIT_PREFIXED_IDENTIFIER: &str = concat!(
 );
 /// Latin- or underscore-leading labels with at least one digit, such as scan۱۲.png.
 pub const LATIN_DIGIT_IDENTIFIER: &str = r"\b[A-Za-z_][A-Za-z_.'’-]*\d[A-Za-z\d_.'’-]*\b";
-/// A complete filename with a Latin extension, including numeric and underscore stems.
-pub const LATIN_FILENAME: &str = r"\b[A-Za-z_\d][\w.'’+-]*\.[A-Za-z][A-Za-z\d_]*\b";
+/// A Unicode filename with a Latin extension and optional unquoted path components.
+pub const LATIN_FILENAME: &str =
+    r"\b(?:\w[\w.'’()+-]*[/\\])*\w[\w.'’()+-]*\.[A-Za-z][A-Za-z\d_]*\b";
 const TRAILING_ADDRESS: &str = ".!?؟…)]}»›\"'”’";
 const PERSIAN_LETTERS: &str = r"[ء-غف-يٮ-ۓۺ-ۿ]";
 const PERSIAN: &str =
@@ -62,7 +63,16 @@ static NORMAL_PROTECTED: LazyLock<Result<FancyRegex, fancy_regex::Error>> = Lazy
             r"[^\n\x85\u{2028}\u{2029}]*[\n\x85\u{2028}\u{2029}]",
         )
         .replace(r"(?=\r?$)", r"(?=\r?(?:$|[\x85\u{2028}\u{2029}]))");
-    fancy(&format!("{fences}|{CODE}|{}|{VERSION}", addresses()))
+    let endpoint = crate::typography::RANGE_ENDPOINT;
+    // Include a leading sign or decimal and require an exponent in at least one endpoint.
+    // An immediately attached identifier suffix belongs to the literal instead.
+    let scientific = format!(
+        r"(?<![\w.,٫٬])(?=[+\-−\d.,٫]*[eE]){endpoint}(?:[-−]{endpoint})?(?!\w|[.+/'’−-]\w)"
+    );
+    fancy(&format!(
+        "{fences}|{CODE}|{}|{SEMVER_BUILD}|{LATIN_FILENAME}|(?P<scientific>{scientific})|{DIGIT_PREFIXED_IDENTIFIER}|{VERSION}",
+        addresses()
+    ))
 });
 static DIGITS: LazyLock<Result<Regex, regex::Error>> = LazyLock::new(|| Regex::new(r"[0-9٠-٩]+"));
 static AFFIXES: LazyLock<Result<FancyRegex, fancy_regex::Error>> = LazyLock::new(|| {
@@ -456,6 +466,18 @@ fn normalized_digit(ch: char) -> char {
     }
 }
 
+fn persian_numeric_context(left: &str, right: &str) -> bool {
+    left.trim_end_matches(space_for_normalizer)
+        .chars()
+        .next_back()
+        .is_some_and(letter)
+        || right
+            .trim_start_matches(space_for_normalizer)
+            .chars()
+            .next()
+            .is_some_and(letter)
+}
+
 fn normalize_digits(text: &str) -> Result<String, String> {
     let mut out = String::with_capacity(text.len());
     let mut last = 0;
@@ -465,16 +487,7 @@ fn normalize_digits(text: &str) -> Result<String, String> {
         out.push_str(&text[last..digit.start()]);
         if !left.chars().next_back().is_some_and(latin)
             && !right.chars().next().is_some_and(latin)
-            && (left
-                .trim_end_matches(space_for_normalizer)
-                .chars()
-                .next_back()
-                .is_some_and(letter)
-                || right
-                    .trim_start_matches(space_for_normalizer)
-                    .chars()
-                    .next()
-                    .is_some_and(letter))
+            && persian_numeric_context(left, right)
         {
             out.extend(digit.as_str().chars().map(normalized_digit));
         } else {
@@ -486,16 +499,20 @@ fn normalize_digits(text: &str) -> Result<String, String> {
     Ok(out)
 }
 
+fn localized_punctuation(ch: char) -> char {
+    match ch {
+        ',' => '،',
+        ';' => '؛',
+        '?' => '؟',
+        _ => ch,
+    }
+}
+
 fn normalize_punctuation(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut left = None;
     for (i, ch) in text.char_indices() {
-        let localized = match ch {
-            ',' => '،',
-            ';' => '؛',
-            '?' => '؟',
-            _ => ch,
-        };
+        let localized = localized_punctuation(ch);
         if localized != ch
             && (left.is_some_and(punct_context)
                 || text[i + 1..]
@@ -597,11 +614,23 @@ pub fn normalize_persian_text(text: String) -> Result<String, String> {
     }
     let mut out = String::with_capacity(text.len());
     let mut last = 0;
-    for span in compiled(&NORMAL_PROTECTED)?.find_iter(&text) {
-        let span = span.map_err(match_error)?;
+    for captures in compiled(&NORMAL_PROTECTED)?.captures_iter(&text) {
+        let captures = captures.map_err(match_error)?;
+        let span = captures.get(0).expect("capture zero is the whole match");
         out.push_str(&normalize_segment(&text[last..span.start()])?);
-        out.push_str(span.as_str());
         last = span.end();
+        if captures.name("scientific").is_some()
+            && persian_numeric_context(&text[..span.start()], &text[span.end()..])
+        {
+            out.extend(span.as_str().chars().map(normalized_digit));
+            // A protected exponent still gives the next punctuation mark Persian context.
+            if let Some(ch @ (',' | ';' | '?')) = text[last..].chars().next() {
+                out.push(localized_punctuation(ch));
+                last += ch.len_utf8();
+            }
+        } else {
+            out.push_str(span.as_str());
+        }
     }
     out.push_str(&normalize_segment(&text[last..])?);
     Ok(out)
@@ -673,118 +702,4 @@ pub fn balanced_wrap_lines(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn mixed_sentences() {
-        let text = "Dr. Asano گفت: `x. y?` https://ex.org/a.b. Oslo رسید.";
-        let fixed =
-            "\u{2067}Dr. Asano گفت: `x. y?` https://ex.org/a.b.\u{2069} \u{2067}Oslo رسید.\u{2069}";
-        assert_eq!(ensure_rli_pdi(text.into()).as_deref(), Ok(fixed));
-        assert_eq!(ensure_rli_pdi(fixed.into()).as_deref(), Ok(fixed));
-        assert_eq!(
-            starts_with_latin_in_persian("\x1c『A رسید』".into()),
-            Ok(true)
-        );
-        assert_eq!(starts_with_latin_in_persian("É جا".into()), Ok(false));
-    }
-
-    #[test]
-    fn isolates_preserve_embedded_direction_and_reattach_strays() {
-        assert_eq!(
-            ensure_rli_pdi("Tokyo گفت \u{2066}OK.\u{2069} همین الان.".into()).as_deref(),
-            Ok("\u{2067}Tokyo گفت \u{2066}OK.\u{2069} همین الان.\u{2069}")
-        );
-        assert_eq!(
-            ensure_rli_pdi("Tokyo\u{2067}رسید.".into()).as_deref(),
-            Ok("\u{2067}Tokyo رسید.\u{2069}")
-        );
-        assert_eq!(
-            ensure_rli_pdi("\u{2067}\u{2067}Tokyo رسید.\u{2069}\u{2069}".into()).as_deref(),
-            Ok("\u{2067}Tokyo رسید.\u{2069}")
-        );
-    }
-
-    #[test]
-    fn fences_close_only_on_the_same_marker_and_enough_of_it() {
-        for marker in ['`', '~'] {
-            let short = format!(
-                "{marker}{marker}{marker}{marker}\nTokyo رسید.\n{marker}{marker}{marker}\nKyoto رسید."
-            );
-            assert_eq!(ensure_rli_pdi(short.clone()), Ok(short.clone()));
-            assert_eq!(ensure_rlm_rli_pdi(short.clone()), Ok(short));
-            let block = format!(
-                "{marker}{marker}{marker}\nTokyo رسید.\n{marker}{marker}{marker}{marker}\n"
-            );
-            let input = block.clone() + "Kyoto رسید.";
-            assert_eq!(
-                ensure_rli_pdi(input.clone()),
-                Ok(block.clone() + "\u{2067}Kyoto رسید.\u{2069}")
-            );
-            assert_eq!(
-                ensure_rlm_rli_pdi(input),
-                Ok(block + "\u{200f}\u{2067}Kyoto رسید.\u{2069}")
-            );
-        }
-    }
-
-    #[test]
-    fn normalization_protects_code_addresses_and_versions() {
-        let input = "كتاب ها را ببین؛ مي رود. كي\u{2029}عدد ١٢? v1.2، `كي 12?` https://ex.org/ي12";
-        let fixed = "کتاب‌ها را ببین؛ می‌رود. کی\nعدد ۱۲؟ v1.2، `كي 12?` https://ex.org/ي12";
-        assert_eq!(normalize_persian_text(input.into()).as_deref(), Ok(fixed));
-        assert_eq!(normalize_persian_text(fixed.into()).as_deref(), Ok(fixed));
-    }
-
-    fn wrap(words: &[i64], space: i64, bands: &[i64]) -> Result<Vec<Vec<usize>>, String> {
-        balanced_wrap_lines(
-            words.iter().copied().map(BigInt::from).collect(),
-            space.into(),
-            bands.iter().copied().map(BigInt::from).collect(),
-        )
-    }
-
-    #[test]
-    fn fits_each_band_and_breaks_cost_ties_early() {
-        assert_eq!(
-            wrap(&[4, 4, 4], 1, &[10, 5]),
-            Ok(vec![vec![0, 2], vec![2, 3]])
-        );
-        assert_eq!(
-            wrap(&[4, 4, 4], 1, &[10, 10]),
-            Ok(vec![vec![0, 1], vec![1, 3]])
-        );
-        assert_eq!(wrap(&[4, 4, 4], 1, &[3, 20]), Ok(vec![]));
-        assert_eq!(wrap(&[], 0, &[0]), Ok(vec![]));
-    }
-
-    #[test]
-    fn rejects_invalid_widths_before_searching() {
-        assert_eq!(
-            wrap(&[0], 0, &[4]).as_deref(),
-            Err(&"ValueError: word widths must be positive".into())
-        );
-        assert_eq!(
-            wrap(&[1], -1, &[4]).as_deref(),
-            Err(&"ValueError: space width must be non-negative".into())
-        );
-        assert_eq!(
-            wrap(&[1], 0, &[-1]).as_deref(),
-            Err(&"ValueError: band widths must be non-negative".into())
-        );
-        assert_eq!(
-            wrap(&[], 0, &[]).as_deref(),
-            Err(&"ValueError: band widths must not be empty".into())
-        );
-    }
-
-    #[test]
-    fn arbitrary_precision_widths_keep_the_same_slices() {
-        let big = BigInt::from(1) << 100;
-        assert_eq!(
-            balanced_wrap_lines(vec![big, 1.into()], 1.into(), vec![BigInt::from(1) << 101]),
-            Ok(vec![vec![0, 2]]),
-        );
-    }
-}
+mod tests;

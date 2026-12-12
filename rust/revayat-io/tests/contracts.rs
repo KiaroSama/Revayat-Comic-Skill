@@ -200,22 +200,7 @@ fn cbr_reads_rar4_and_refuses_parent_paths() -> Result<(), Box<dyn std::error::E
     let temp = tempfile::tempdir()?;
     let payload = png()?;
     for name in ["folder/page.png", "..\\escape.png"] {
-        let mut arc = b"Rar!\x1a\x07\x00".to_vec();
-        rar_block(&mut arc, &[0x73, 0, 0, 13, 0, 0, 0, 0, 0, 0, 0]);
-        let mut file = vec![0x74, 0, 0x80];
-        file.extend_from_slice(&((32 + name.len()) as u16).to_le_bytes());
-        file.extend_from_slice(&(payload.len() as u32).to_le_bytes());
-        file.extend_from_slice(&(payload.len() as u32).to_le_bytes());
-        file.push(3);
-        file.extend_from_slice(&rars::crc32::crc32(&payload).to_le_bytes());
-        file.extend_from_slice(&0u32.to_le_bytes());
-        file.extend_from_slice(&[20, 0x30]);
-        file.extend_from_slice(&(name.len() as u16).to_le_bytes());
-        file.extend_from_slice(&0x81a4u32.to_le_bytes());
-        file.extend_from_slice(name.as_bytes());
-        rar_block(&mut arc, &file);
-        arc.extend_from_slice(&payload);
-        rar_block(&mut arc, &[0x7b, 0, 0, 7, 0]);
+        let arc = stored_rar(name, &payload);
         let input = temp.path().join("chapter.cbr");
         let work = temp.path().join("chapter");
         fs::write(&input, arc)?;
@@ -458,5 +443,64 @@ fn review_docx_marks_persian_direction_and_font() -> Result<(), Box<dyn std::err
     assert!(xml.contains("w:val=\"start\""));
     assert!(xml.contains("w:cs=\"Vazir\""));
     assert!(xml.contains("سلام!"));
+    Ok(())
+}
+
+fn stored_rar(name: &str, payload: &[u8]) -> Vec<u8> {
+    let mut arc = b"Rar!\x1a\x07\x00".to_vec();
+    rar_block(&mut arc, &[0x73, 0, 0, 13, 0, 0, 0, 0, 0, 0, 0]);
+    let mut file = vec![0x74, 0, 0x80];
+    file.extend_from_slice(&((32 + name.len()) as u16).to_le_bytes());
+    file.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+    file.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+    file.push(3);
+    file.extend_from_slice(&rars::crc32::crc32(payload).to_le_bytes());
+    file.extend_from_slice(&0u32.to_le_bytes());
+    file.extend_from_slice(&[20, 0x30]);
+    file.extend_from_slice(&(name.len() as u16).to_le_bytes());
+    file.extend_from_slice(&0x81a4u32.to_le_bytes());
+    file.extend_from_slice(name.as_bytes());
+    rar_block(&mut arc, &file);
+    arc.extend_from_slice(payload);
+    rar_block(&mut arc, &[0x7b, 0, 0, 7, 0]);
+    arc
+}
+
+#[test]
+fn renamed_png_in_cbz_or_cbr_has_an_honest_delivery_suffix()
+-> Result<(), Box<dyn std::error::Error>> {
+    use revayat_io::{export_document, package::check_package};
+    for ext in ["cbz", "cbr"] {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let name = "scanner.jpg";
+        let payload = png()?;
+        let input = root.join(format!("input.{ext}"));
+        if ext == "cbz" {
+            let mut archive = ZipWriter::new(fs::File::create(&input)?);
+            archive.start_file(name, SimpleFileOptions::default())?;
+            archive.write_all(&payload)?;
+            archive.finish()?;
+        } else {
+            fs::write(&input, stored_rar(name, &payload))?;
+        }
+        let original = fs::read(&input)?;
+        let work = root.join("work");
+        let book = import_input(&input, &work, &ImportOptions::default())?;
+        let page = work.join(&book.pages[0].image);
+        assert_eq!(page.extension().and_then(|e| e.to_str()), Some("png"));
+        assert_eq!(fs::read(page)?, payload);
+        for name in ["book.cbz", "book.pdf", "pages"] {
+            let out = root.join(name);
+            export_document(&book.document, &out, None, &ExportOptions::default())?;
+            assert!(check_package(&out, &book.document)?.ok);
+        }
+        let mut cbz = ZipArchive::new(fs::File::open(root.join("book.cbz"))?)?;
+        let mut bytes = Vec::new();
+        cbz.by_name("0001.png")?.read_to_end(&mut bytes)?;
+        assert_eq!(bytes, payload);
+        assert_eq!(fs::read(root.join("pages/0001.png"))?, payload);
+        assert_eq!(fs::read(input)?, original);
+    }
     Ok(())
 }

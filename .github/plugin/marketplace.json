@@ -1,0 +1,19 @@
+{
+  "name": "revayat-comic-skill",
+  "owner": {
+    "name": "Kiaro Sama",
+    "email": "Kiaro.Sama.Dev@gmail.com"
+  },
+  "plugins": [
+    {
+      "name": "revayat-comic",
+      "version": "2.1.6",
+      "description": "Translate comics into Persian, fit right-to-left dialogue to speech balloons and check the artwork before exporting a CBZ, PDF or folder of pages.",
+      "source": "./",
+      "author": {
+        "name": "Kiaro Sama",
+        "email": "Kiaro.Sama.Dev@gmail.com"
+      }
+    }
+  ]
+}

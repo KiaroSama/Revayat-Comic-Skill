@@ -23,7 +23,91 @@ revayat-comic install --repo /path/to/Revayat-Comic-Skill --agent codex --scope 
 
 The CLI accepts `--path` as an alias for `--base` and `--user-scope` in place of `--scope user`. With no scope flag, the CLI uses project layout. Project installs require an existing destination directory. User installs default to the home directory and accept an explicit base for a different target. PowerShell defaults to user scope; with `-Scope project` and no `-Path`, it uses the current directory.
 
-Supported agents: `claude`, `kiro`, `codex`, `cursor`, `cline`, `hermes`, `opencode`, and `antigravity`. With `--agent all`, the installer only considers agent directories already present at the selected base. Name an agent to create a missing directory. OpenCode installs under `.config/opencode` with user scope and `.opencode` with project scope.
+## Install a plugin
+
+Choose one route per host. The plugin supplies the instructions, fonts and
+reference files. Put the matching signed `revayat-comic` executable on
+`PATH` separately. Check `revayat-comic doctor --json` before opening a
+chapter. Only enable plugins and project skills you have reviewed.
+
+### GitHub Copilot and VS Code
+
+```sh
+copilot plugin marketplace add KiaroSama/Revayat-Comic-Skill
+copilot plugin install revayat-comic@revayat-comic-skill
+copilot plugin list
+```
+
+Copilot uses the root Agent Plugins manifest. The three command files under
+`com.github.copilot/commands/` cover translation, resume and QA. Clients that
+expect an explicit skills directory can use `.copilot-plugin/plugin.json`.
+In VS Code, add the absolute checkout directory to `chat.pluginLocations` or
+use the project installer with `--agent vscode`.
+
+### Hermes Agent
+
+```sh
+hermes plugins install KiaroSama/Revayat-Comic-Skill --no-enable
+hermes plugins list
+hermes plugins enable revayat-comic
+```
+
+Hermes v1.0.2 loads the [Agent Plugins manifest](../plugin.json) directly.
+Its loader reads the top-level skill and requires string values in
+`metadata`. In a new session, check `skills_list` and open
+`skill_view("revayat-comic:revayat-comic")`. The plugin registers no hooks
+or servers. With a standalone project copy, review the checkout before
+using `hermes skills trust`. Keep only one installation active.
+
+### Other loaders
+
+| Host | How to load this repository |
+| --- | --- |
+| Claude Code | Add `KiaroSama/Revayat-Comic-Skill` with `/plugin marketplace add`, then run `/plugin install revayat-comic@revayat-comic-skill`. |
+| Codex, Cursor, Antigravity | Add the repository through the host's plugin manager. The Codex marketplace lives in `.agents/plugins/`. |
+| Gemini CLI | `gemini extensions install https://github.com/KiaroSama/Revayat-Comic-Skill` |
+| Pi | `pi install git:github.com/KiaroSama/Revayat-Comic-Skill` reads the skills entry in `package.json`. |
+| Kimi Code | Run `/plugins install https://github.com/KiaroSama/Revayat-Comic-Skill`, then `/new` and `/skill:revayat-comic:revayat-comic`. |
+| Devin | `devin plugins install KiaroSama/Revayat-Comic-Skill` also loads contributor instructions. Use the standalone route for the skill alone. |
+| Muse Code | From a checkout, run `muse plugins validate ./` before `muse plugins install ./`. For the skill alone use `muse skills install ./skills/revayat-comic --scope user`. |
+| Factory Droid | Use `droid plugin marketplace add KiaroSama/Revayat-Comic-Skill` and select `revayat-comic` from the registered marketplace. Droid reads the Claude format. |
+| Qwen Code | `qwen extensions install KiaroSama/Revayat-Comic-Skill` |
+| Grok Build | Review `grok plugin install KiaroSama/Revayat-Comic-Skill` before granting trust. |
+| OpenClaw | From a checkout, use `openclaw skills install ./skills/revayat-comic --global` or select the workspace with the installer. |
+
+For OpenCode v2.5, add the **checkout directory** to the `plugins` array in
+`opencode.json`. Use an absolute path. The host loads the TypeScript entry
+in `package.json` and registers the main skill with its original resource path.
+On v1, use the singular `plugin` array with the local entry
+`file:///absolute/path/to/Revayat-Comic-Skill/integrations/opencode/index.ts`.
+The v1 adapter adds the skills directory once. Neither version edits messages.
+The standalone installer also works without the adapter.
+
+## Standalone destinations
+
+Each path below is relative to the chosen base. The installer appends
+`skills/revayat-comic/` and copies the full inventory. Set the base to the
+host's active workspace when using a custom layout.
+
+| Agent | Project | User |
+| --- | --- | --- |
+| `claude`, `kiro`, `codex`, `cursor`, `cline`, `hermes` | Dot plus the agent name | Same |
+| `gemini`, `vibe`, `trae`, `grok`, `qwen` | Dot plus the agent name | Same |
+| `antigravity`, `devin`, `muse` | `.agents` | `.agents` |
+| `copilot`, `vscode` | `.github` | `.copilot` |
+| `opencode` | `.opencode` | `.config/opencode` |
+| `pi` | `.pi` | `.pi/agent` |
+| `openclaw` | Workspace root | `.openclaw` |
+| `nanobot` | `.agents` | `.nanobot/workspace` |
+| `kimi` | `.kimi-code` | `.kimi-code` |
+| `droid` | `.factory` | `.factory` |
+
+`--agent all` discovers existing agent directories and writes each shared
+destination once. It requires an existing `.github/skills` directory for
+project Copilot installs. Select `openclaw` explicitly for a workspace
+install. A single named host can create a missing directory. A file in
+place of a selected directory blocks that install. Unrelated roots are
+left alone.
 
 The installer never prompts before replacing files. Pass `--force` or `-Force` to replace an existing copy. `all` can still install into eligible destinations while leaving existing copies alone. If there is nothing to install, the command fails. Force does not bypass path validation or an unfinished transaction.
 

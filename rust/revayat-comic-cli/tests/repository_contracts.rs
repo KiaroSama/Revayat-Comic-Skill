@@ -41,6 +41,7 @@ fn tracked_text_and_packaged_skill_have_valid_utf8() {
                 | "csv"
                 | "ps1"
                 | "sh"
+                | "ts"
         ) || matches!(name, ".gitattributes" | ".gitignore" | ".editorconfig")
         {
             let bytes = fs::read(&path).unwrap();
@@ -94,6 +95,11 @@ fn readme_badges_and_plugin_versions_match_the_cli_release() {
         ),
     ] {
         let text = fs::read_to_string(repo.join(path)).unwrap();
+        let archive = format!("revayat-comic-v{version}-linux-x64.zip");
+        assert!(
+            text.contains(&format!("-signature {archive}.sig {archive}")),
+            "{path}"
+        );
         let badges: Vec<_> = text
             .lines()
             .filter(|line| line.starts_with("[!["))
@@ -173,6 +179,14 @@ fn readme_badges_and_plugin_versions_match_the_cli_release() {
     }
     for (path, pointer) in [
         ("plugin.json", "/version"),
+        (".copilot-plugin/plugin.json", "/version"),
+        (".devin-plugin/plugin.json", "/version"),
+        (".kimi-plugin/plugin.json", "/version"),
+        (".muse-plugin/plugin.json", "/version"),
+        (".muse-plugin/marketplace.json", "/plugins/0/version"),
+        (".github/plugin/marketplace.json", "/plugins/0/version"),
+        ("gemini-extension.json", "/version"),
+        ("package.json", "/version"),
         (".claude-plugin/plugin.json", "/version"),
         (".claude-plugin/marketplace.json", "/plugins/0/version"),
         (".cursor-plugin/plugin.json", "/version"),
@@ -216,5 +230,57 @@ fn every_qa_registry_code_has_a_documented_recovery_action() {
                 "QA code needs a meaning and recovery action: {code}"
             );
         }
+    }
+}
+
+#[test]
+fn loaders_share_the_portable_skill_without_extra_permissions() {
+    let repo = root();
+    let manifest = |path: &str| -> serde_json::Value {
+        serde_json::from_slice(&fs::read(repo.join(path)).unwrap()).unwrap()
+    };
+    let skill = fs::read_to_string(repo.join("skills/revayat-comic/SKILL.md")).unwrap();
+    let header = skill.split("\n---\n").next().unwrap();
+    let metadata: serde_json::Value = serde_json::from_str(
+        header
+            .lines()
+            .find_map(|s| s.strip_prefix("metadata: "))
+            .unwrap(),
+    )
+    .unwrap();
+    // Hermes rejects the entire skill if one metadata value is a map or a list.
+    assert!(
+        metadata
+            .as_object()
+            .unwrap()
+            .values()
+            .all(serde_json::Value::is_string)
+    );
+    assert!(header.contains("compatibility: ") && header.contains("revayat-comic"));
+    assert!(!header.contains("allowed-tools:"));
+    for file in [".kimi-plugin/plugin.json", ".copilot-plugin/plugin.json"] {
+        assert_eq!(manifest(file)["skills"], "./skills/");
+    }
+    let muse = manifest(".muse-plugin/plugin.json");
+    assert_eq!(
+        muse["capabilities"]["skills"],
+        serde_json::json!([
+            {"id":"revayat-comic", "path":"skills/revayat-comic/SKILL.md"}
+        ])
+    );
+    assert_eq!(muse["capabilities"]["hooks"], serde_json::json!([]));
+    let package = manifest("package.json");
+    assert_eq!(package["pi"]["skills"], serde_json::json!(["./skills"]));
+    assert!(package.get("scripts").is_none());
+    assert!(repo.join(package["main"].as_str().unwrap()).is_file());
+    assert_eq!(package["main"], package["exports"]["."]);
+    for name in [
+        "translate-comic",
+        "revayat-comic-resume",
+        "revayat-comic-qa",
+    ] {
+        let command = repo.join(format!("com.github.copilot/commands/{name}.md"));
+        let body = fs::read_to_string(command).unwrap();
+        assert!(body.contains("revayat-comic") && body.contains("$ARGUMENTS"));
     }
 }
