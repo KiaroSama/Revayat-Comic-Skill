@@ -378,6 +378,18 @@ mod tests {
     }
 
     #[test]
+    fn changing_weight_keeps_the_cached_persian_glyph_intact() -> Result<()> {
+        let mut shaper = Shaper::new()?;
+        let regular = shaper.draw("پ", 64., Weight::NORMAL)?.pixels;
+        let bold = shaper.draw("پ", 64., Weight::BOLD)?.pixels;
+        let ink = |image: &GrayImage| image.as_raw().iter().copied().map(u64::from).sum::<u64>();
+        assert!(ink(&regular) > 0);
+        assert!(ink(&bold) > ink(&regular));
+        assert_eq!(shaper.draw("پ", 64., Weight::NORMAL)?.pixels, regular);
+        Ok(())
+    }
+
+    #[test]
     fn persian_leading_runs_and_punctuation_reach_the_raster() -> Result<()> {
         let mut shaper = Shaper::new()?;
         for text in [

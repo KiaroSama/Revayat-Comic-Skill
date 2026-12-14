@@ -59,21 +59,21 @@ the actual approved mask and require `artwork_pixels_changed: 0` from QA.
 A site stamp in the corner of all two hundred pages. One command:
 
 ```bash
-revayat-comic watermark --doc work/comic.json --box "12 1840 300 44"
-revayat-comic mask  --doc work/comic.json     # the new boxes need masks
-revayat-comic clean --doc work/comic.json
+revayat-comic watermark --doc "$WORK/comic.json" --box "12 1840 300 44"
+revayat-comic mask  --doc "$WORK/comic.json"     # the new boxes need masks
+revayat-comic clean --doc "$WORK/comic.json"
 ```
 
 `--box` is `x y w h` in the page's own pixels.
 
-`crops/pNNNN/overview.png` is the natural place to measure one, but it is
+Open the image listed in the worksheet's `# overview:` header. This image is
 **downscaled** to fit 1600 pixels on its longest side — so on any page taller
 than that, a box measured on it is in smaller numbers than the page's own. Pass
 `--from-overview` and the command converts it page by page, using the factor
 `crops` recorded for each one:
 
 ```bash
-revayat-comic watermark --doc work/comic.json --box "12 1130 185 27" --from-overview
+revayat-comic watermark --doc "$WORK/comic.json" --box "12 1130 185 27" --from-overview
 ```
 
 Without that flag the numbers are taken as page pixels, which is right when you
@@ -99,10 +99,8 @@ page; a box over most of the page asks the inpainter to invent a panel.
 
 ### 2. A different place on each page
 
-This is the reading model's job, not a script's. It is already looking at
-`overview.png` and the crop sheets to transcribe the page — a watermark is one
-more thing it can see, and it can see it in context, which is exactly what a
-detector cannot do.
+Look for the mark as you read each overview and its crop sheets. Check its
+position against the artwork on that page.
 
 If the detector already found the mark as a region, mark that region:
 

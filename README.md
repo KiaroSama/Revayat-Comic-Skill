@@ -57,6 +57,8 @@ Prebuilt release binaries and CI cover four 64-bit targets:
 
 ## Releases and Tags
 
+In `2.1.8`, Antigravity can read all eleven steps. Keep the [procedures](skills/revayat-comic/references/) beside the skill when copying it. The [local MCP server](integrations/mcp.md) accepts batches under protocol `2025-03-26` and separates invalid requests from tool results.
+
 Version `2.1.7` checks page order, page count and any paper dimensions recorded for a PDF. PDFs and CBZs need a whole-file digest. An unchanged archived scan can prove its own orientation. If a PDF or reprocessed page lacks a matching original scan, QA warns that it could not verify orientation. The delivery can still pass the other checks. [How to recover a receipt](skills/revayat-comic/references/native-documents.md#checking-a-delivery)
 
 Version `2.1.6` honors camera rotation and mirroring when processing scans and writing PDFs. Untouched CBZ and folder pages retain their source bytes. Imported scans with a misleading raster extension use their actual format. [Scan recovery](skills/revayat-comic/references/native-documents.md#camera-scans)
@@ -86,12 +88,12 @@ openssl dgst -sha256 publisher-key.der
 
 The public key fingerprint must be `bf9c3a3c5117f4bf82749dd587657b51acb22534c2b61d11c774ba3a5a0d4415`. Compare it with `public_key_sha256` in the publisher record from a trusted repository checkout. [Publisher record](docs/signing/publisher.json)
 
-The example uses the `v2.1.7` Linux x64 filenames. Substitute the ZIP and signature names from the release you downloaded.
+The example uses the `v2.1.8` Linux x64 filenames. Substitute the ZIP and signature names from the release you downloaded.
 
 ```sh
 openssl dgst -sha256 -verify publisher-key.pem -signature SHA256SUMS.sig SHA256SUMS
-openssl dgst -sha256 -verify publisher-key.pem -signature revayat-comic-v2.1.7-linux-x64.zip.sig revayat-comic-v2.1.7-linux-x64.zip
-openssl dgst -sha256 revayat-comic-v2.1.7-linux-x64.zip
+openssl dgst -sha256 -verify publisher-key.pem -signature revayat-comic-v2.1.8-linux-x64.zip.sig revayat-comic-v2.1.8-linux-x64.zip
+openssl dgst -sha256 revayat-comic-v2.1.8-linux-x64.zip
 ```
 
 Extract the archive after both signatures verify and the ZIP's SHA-256 digest matches its entry in `SHA256SUMS`. Windows Authenticode uses the same self-signed publisher certificate and requires explicit trust in that certificate.
@@ -117,7 +119,7 @@ with the exact archive and signature filenames.
 
 For GitHub Copilot, run `copilot plugin marketplace add KiaroSama/Revayat-Comic-Skill` and then `copilot plugin install revayat-comic@revayat-comic-skill`. For Hermes, run `hermes plugins install KiaroSama/Revayat-Comic-Skill --no-enable`, review the entry and enable it with `hermes plugins enable revayat-comic`.
 
-The [installation guide](install/README.md#install-a-plugin) covers Codex, Cursor, Antigravity, Kimi, Devin, Muse, Pi, OpenCode, Gemini CLI and other hosts. It also lists all 22 names accepted by the standalone installer. Pick one method per host.
+The [installation guide](install/README.md#install-a-plugin) covers Codex, Cursor, Antigravity, Kimi, Devin, Muse, Pi, OpenCode, Gemini CLI, Mistral Vibe, OpenClaw and other hosts. It also lists all 22 names accepted by the standalone installer. Pick one method per host.
 
 In Claude Code:
 

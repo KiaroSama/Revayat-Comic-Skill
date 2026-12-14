@@ -206,6 +206,101 @@ fn readme_badges_and_plugin_versions_match_the_cli_release() {
 }
 
 #[test]
+fn complete_workflow_fits_the_smallest_host_and_ships_its_procedures() {
+    let repo = root();
+    let skill = repo.join("skills/revayat-comic");
+    let guide = fs::read_to_string(skill.join("SKILL.md")).unwrap();
+    let inventory = fs::read_to_string(repo.join("install/skill-files.txt")).unwrap();
+    let (_, body) = guide.split_once("\n---\n").unwrap();
+    assert!(
+        body.len() <= 24_000,
+        "Antigravity truncates the {}-byte body",
+        body.len()
+    );
+    let steps: Vec<_> = body
+        .lines()
+        .filter_map(|line| {
+            line.strip_prefix("## Step ")?
+                .split_once(':')?
+                .0
+                .parse::<u8>()
+                .ok()
+        })
+        .collect();
+    assert_eq!(steps, (1..=11).collect::<Vec<_>>());
+    for (path, markers) in [
+        (
+            "references/worksheet-translation.md",
+            ["## Step 5:", "### Batch work"],
+        ),
+        (
+            "references/lettering-workflow.md",
+            ["## Step 7:", "--verify-ledger"],
+        ),
+        ("references/delivery.md", ["## Step 11:", "qa package"]),
+    ] {
+        assert!(
+            body.contains(&format!("]({path})")),
+            "unlinked procedure: {path}"
+        );
+        assert!(
+            inventory.lines().any(|item| item == path),
+            "unpackaged procedure: {path}"
+        );
+        let procedure = fs::read_to_string(skill.join(path)).unwrap();
+        assert!(
+            markers.iter().all(|marker| procedure.contains(*marker)),
+            "incomplete procedure: {path}"
+        );
+    }
+}
+
+#[test]
+fn packaged_examples_keep_the_selected_chapter() -> std::io::Result<()> {
+    let repo = root();
+    let skill = repo.join("skills/revayat-comic");
+    let files = fs::read_to_string(repo.join("install/skill-files.txt"))?;
+    for path in files.lines().filter(|path| path.ends_with(".md")) {
+        let text = fs::read_to_string(skill.join(path))?;
+        for line in text.lines() {
+            for argument in line.split("--doc ").skip(1) {
+                assert!(
+                    argument.starts_with(r#""$WORK/comic.json""#),
+                    "Use the selected chapter in {path}: {line}"
+                );
+            }
+        }
+        assert!(!text.contains("overview.png"), "{path}");
+        assert!(!text.contains("sheet*.png"), "{path}");
+    }
+    Ok(())
+}
+
+#[test]
+fn translation_guides_use_current_constraints_and_evidence() -> std::io::Result<()> {
+    let refs = root().join("skills/revayat-comic/references");
+    let voice = fs::read_to_string(refs.join("voice/index.md"))?;
+    assert!(voice.contains("Persian digits by default"));
+    let policy = fs::read_to_string(refs.join("translation-policy.md"))?;
+    let lettering = fs::read_to_string(refs.join("lettering-workflow.md"))?;
+    for mode in ["--digits latin", "--digits keep"] {
+        for guide in [&voice, &policy, &lettering] {
+            assert!(guide.contains(mode), "missing numeral option {mode}");
+        }
+    }
+    assert!(!voice.contains("ASCII-digit"));
+    let worksheet = fs::read_to_string(refs.join("worksheet-translation.md"))?;
+    assert!(worksheet.contains("constraints.glossary"));
+    assert!(worksheet.contains("budget.truncated"));
+    assert!(!worksheet.contains("nearest-first"));
+    let roles = fs::read_to_string(refs.join("multi-agent-workflow.md"))?;
+    assert!(roles.contains("translation-log.md"));
+    assert!(roles.contains("references/delivery.md"));
+    assert!(!roles.contains("*.log.md"));
+    Ok(())
+}
+
+#[test]
 fn every_qa_registry_code_has_a_documented_recovery_action() {
     let guide = fs::read_to_string(root().join("skills/revayat-comic/SKILL.md")).unwrap();
     for codes in [

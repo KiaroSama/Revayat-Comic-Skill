@@ -166,7 +166,7 @@ metadata digest. When moving identical copies, keep the page count if it was
 recorded. A legacy receipt can omit the count. A null or incorrect count
 conflicts with the manifest. Restore a known matching receipt before retrying.
 
-Run `qa package --doc work/comic.json --package OUTPUT` with the chapter that produced the delivery. Match each page ID and its position, and check the declared count. A PDF must match any paper dimensions recorded in the chapter. Older chapters without paper dimensions still use the PDF export manifest.
+Run `qa package --doc "$WORK/comic.json" --package "$OUTPUT"` with the chapter that produced the delivery. Match each page ID and its position, and check the declared count. A PDF must match any paper dimensions recorded in the chapter. Older chapters without paper dimensions still use the PDF export manifest.
 
 A CBZ or PDF needs the SHA-256 of the whole file. A page folder uses the recorded hash of `ComicInfo.xml` and the hashes of its pages. If a digest is missing, recover the matching chapter backup or export to a new destination. Never compute a replacement hash from the file under review and paste it into the receipt.
 

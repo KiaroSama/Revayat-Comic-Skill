@@ -65,6 +65,8 @@
 
 ## انتشارها و برچسب‌ها
 
+‏⁧در نسخهٔ `2.1.8`، هر ۱۱ مرحله در Antigravity خوانده می‌شود. هنگام کپی کردن مهارت، پوشهٔ [راهنماها](skills/revayat-comic/references/) را هم کنار آن نگه دارید. [سرور محلی MCP](integrations/mcp.md) درخواست‌های گروهی را طبق نسخهٔ `2025-03-26` می‌پذیرد و خطای درخواست را جدا از نتیجهٔ اجرای ابزار گزارش می‌دهد.⁩
+
 ‏⁧نسخهٔ `2.1.7` ترتیب و تعداد صفحه‌ها و اندازهٔ کاغذ ثبت‌شده برای PDF را بررسی می‌کند. تأیید PDF و CBZ به هش کل فایل نیاز دارد. جهت اسکن دست‌نخورده را می‌توان از روی خود صفحه بررسی کرد. اگر اسکن اصلیِ یک PDF یا صفحهٔ پردازش‌شده در دسترس نباشد، برنامه هشدار می‌دهد که نتوانسته جهت اسکن را تأیید کند. خروجی همچنان می‌تواند از سایر بررسی‌ها بگذرد. [راهنمای بازیابی اطلاعات خروجی](skills/revayat-comic/references/native-documents.md#checking-a-delivery)⁩
 
 ‏⁧در نسخهٔ `2.1.6`، چرخش و آینه‌سازی ثبت‌شده در عکس دوربین هنگام پردازش و ساخت PDF اعمال می‌شود. در CBZ و پوشهٔ خروجی، بایت‌های صفحهٔ دست‌نخورده حفظ می‌شوند. اگر پسوند یک اسکن اشتباه باشد، برنامه قالب واقعی آن را تشخیص می‌دهد. [راهنمای اسکن و بازیابی](skills/revayat-comic/references/native-documents.md#camera-scans)⁩
@@ -94,14 +96,14 @@ openssl dgst -sha256 publisher-key.der
 
 ‏⁧اثر انگشت کلید عمومی باید `bf9c3a3c5117f4bf82749dd587657b51acb22534c2b61d11c774ba3a5a0d4415` باشد. آن را با مقدار `public_key_sha256` در پروندهٔ ناشر از نسخه‌ای مطمئن از مخزن مقایسه کنید. [پروندهٔ ناشر](docs/signing/publisher.json)⁩
 
-‏⁧در این مثال نام فایل‌های نسخهٔ `2.1.7` برای لینوکس x64 آمده است. نام فایل ZIP و امضای آن را مطابق نسخه‌ای که دانلود کرده‌اید جایگزین کنید.⁩
+‏⁧در این مثال نام فایل‌های نسخهٔ `2.1.8` برای لینوکس x64 آمده است. نام فایل ZIP و امضای آن را مطابق نسخه‌ای که دانلود کرده‌اید جایگزین کنید.⁩
 
 </div>
 
 ```sh
 openssl dgst -sha256 -verify publisher-key.pem -signature SHA256SUMS.sig SHA256SUMS
-openssl dgst -sha256 -verify publisher-key.pem -signature revayat-comic-v2.1.7-linux-x64.zip.sig revayat-comic-v2.1.7-linux-x64.zip
-openssl dgst -sha256 revayat-comic-v2.1.7-linux-x64.zip
+openssl dgst -sha256 -verify publisher-key.pem -signature revayat-comic-v2.1.8-linux-x64.zip.sig revayat-comic-v2.1.8-linux-x64.zip
+openssl dgst -sha256 revayat-comic-v2.1.8-linux-x64.zip
 ```
 
 <div dir="rtl">
@@ -125,7 +127,7 @@ openssl dgst -sha256 revayat-comic-v2.1.7-linux-x64.zip
 
 ‏⁧در هرمس، افزونه را با `hermes plugins install KiaroSama/Revayat-Comic-Skill --no-enable` نصب کنید. بعد از بررسی، با `hermes plugins enable revayat-comic` فعالش کنید.⁩
 
-‏⁧[راهنمای نصب](install/README.md#install-a-plugin) روش نصب در کدکس، کرسر، جمنای، کیمی، موس، پی و اوپن‌کد و فهرست ۲۲ نامی را که نصب‌کننده می‌شناسد توضیح می‌دهد. برای هر برنامه فقط یک روش را انتخاب کنید.⁩
+‏⁧[راهنمای نصب](install/README.md#install-a-plugin) روش نصب در کدکس، کرسر، جمنای، کیمی، موس، پی، اوپن‌کد، Mistral Vibe و OpenClaw را توضیح می‌دهد. فهرست ۲۲ نامی که نصب‌کننده می‌شناسد هم در همین راهنما آمده است. برای هر برنامه فقط یک روش را انتخاب کنید.⁩
 
 در Claude Code:
 

@@ -4,6 +4,7 @@ set -euo pipefail
 python -I -X utf8 - <<'PY'
 from hashlib import sha256
 import json
+import os
 from pathlib import Path, PurePosixPath
 import re
 import subprocess
@@ -17,11 +18,23 @@ inventory = Path("install/skill-files.txt").read_text(encoding="utf-8").splitlin
 skill = ["skills/revayat-comic/" + name for name in inventory]
 assert sorted(skill) == sorted(p for p in tracked if p.startswith("skills/revayat-comic/"))
 assert not any(p.startswith(".muse-plugin/marketplace") for p in tracked)
-assert [p for p in skill if p.count("/") == 2 and p.endswith("/SKILL.md")] == ["skills/revayat-comic/SKILL.md"]
+skill_path = "skills/revayat-comic/SKILL.md"
+assert [p for p in skill if p.count("/") == 2 and p.endswith("/SKILL.md")] == [skill_path]
 
+# Check the actual UTF-8 payload. A host may accept a package and silently drop later steps.
+body = Path(skill_path).read_bytes().replace(b"\r\n", b"\n").split(b"\n---\n", 1)[1]
+if len(body) > 24_000:
+    raise SystemExit(f"Antigravity loads 24000 bytes, but the skill body contains {len(body)}")
+budget = f"Complete skill body: {len(body)} of 24000 bytes ({24_000 - len(body)} bytes left)"
+print(budget)
+if summary := os.getenv("GITHUB_STEP_SUMMARY"):
+    with open(summary, "a", encoding="utf-8") as stream:
+        print(budget, file=stream)
 common = ["LICENSE", *skill]
 native = ".antigravity-plugin/plugin.json"
+portable_guide = "install/portable.md"
 portable = [
+    portable_guide,
     "plugin.json", "package.json", "gemini-extension.json", "dev.kiro/INSTRUCTIONS.md",
     ".agents/plugins/marketplace.json", ".github/plugin/marketplace.json",
     ".claude-plugin/marketplace.json", ".cursor-plugin/marketplace.json",
@@ -52,7 +65,11 @@ for flavor, entries in (("portable", portable), ("antigravity", [native])):
     archive = dist / f"revayat-comic-v{version}-{flavor}.zip"
     members = {}
     for name in sorted(common + entries):
-        target = "plugin.json" if flavor == "antigravity" and name == native else name
+        target = name
+        if flavor == "antigravity" and name == native:
+            target = "plugin.json"
+        elif flavor == "portable" and name == portable_guide:
+            target = "README.md"
         members["revayat-comic/" + target] = source(name)
     assert len(set(key.casefold() for key in members)) == len(common) + len(entries)
     with ZipFile(archive, "x") as output:
@@ -66,6 +83,16 @@ for flavor, entries in (("portable", portable), ("antigravity", [native])):
         for name, data in members.items():
             assert output.read(name) == data, name
         assert json.loads(output.read("revayat-comic/plugin.json")) == (strict if flavor == "antigravity" else plugin)
+        if flavor == "portable":
+            # Vibe reads the root manifest. OpenClaw prefers the Codex descriptor.
+            codex = json.loads(output.read("revayat-comic/.codex-plugin/plugin.json"))
+            assert all(codex[k] == plugin[k] for k in ("name", "version", "description"))
+            assert codex["skills"] == "./skills/"
+            readme = output.read("revayat-comic/README.md").decode("utf-8")
+            if len(readme.split()) < 40 or "revayat-comic doctor --json" not in readme:
+                raise SystemExit("The portable README must explain setup and usage in at least 40 words")
+            if skill_path not in readme or f"revayat-comic/{skill_path}" not in output.namelist():
+                raise SystemExit("The portable README must point to the packaged skill")
     digest = sha256(archive.read_bytes()).hexdigest()
     archive.with_suffix(".zip.sha256").write_bytes(f"{digest}  {archive.name}\n".encode("ascii"))
     print(archive, len(members), digest)

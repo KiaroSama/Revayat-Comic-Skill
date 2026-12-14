@@ -128,7 +128,7 @@ src: BUMP
 fa: تلپ
 ```
 
-`box:` is `x y w h` in the page's own pixels. `overview.png` is downscaled on a
+`box:` is `x y w h` in the page's own pixels. The overview is downscaled on a
 page longer than 1600 pixels, and the worksheet header prints the factor to
 divide by when it is. Add `polarity: dark` for white lettering on black, and
 re-run `mask` afterwards.
@@ -139,12 +139,13 @@ See `detection.md` for the same mechanism used to split a merged pair.
 Under `translate` the original lettering has to come off the artwork, and the
 built-in cleaners are limited: diffusion carries surrounding pixel values
 inwards and will not redraw a speed line it has erased. For effects that sit on
-real drawing, hand the whole patch to a generative cleaner instead of asking it
-to paint inside letter shapes:
+real drawing, give the cleaner the whole patch. Set `CLEAN_REPAIRS` to the
+directory of approved clean-only repairs for this chapter. Save each page
+as `<page_id>.png`.
 
 ```bash
-revayat-comic mask  --doc work/comic.json --free-lettering solid
-revayat-comic clean --doc work/comic.json --external-dir reconstructed/
+revayat-comic mask  --doc "$WORK/comic.json" --free-lettering solid
+revayat-comic clean --doc "$WORK/comic.json" --external-dir "$CLEAN_REPAIRS"
 ```
 
 `clean` refuses an unrepaired solid patch without an approved image supplied

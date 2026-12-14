@@ -11,7 +11,7 @@ before extraction. Use the complete filename in the verification command.
 | File ending | Contents and entry point |
 | --- | --- |
 | `linux-x64.zip`, `linux-arm64.zip`, `windows-x64.zip`, `windows-arm64.zip` | The CLI under `bin/`. Choose the operating system and CPU you use. |
-| `portable.zip` | Extract `revayat-comic/`. Load its root as a plugin or use its standalone installer. The skill, fonts, voice guides and licenses stay together. |
+| `portable.zip` | Extract `revayat-comic/` and open its [bundled README](portable.md). Load the directory as a plugin or use its standalone installer. The skill, fonts, voice guides and licenses stay together. |
 | `antigravity.zip` | Extract `revayat-comic/`. In that directory run `agy plugin validate .`, then `agy plugin install .`. This archive puts Antigravity's own manifest at the root. |
 | `windows-x64.mcpb`, `windows-arm64.mcpb` | [Claude Desktop extension](../integrations/mcp.md) with one matching signed Windows executable. |
 
@@ -32,12 +32,13 @@ Version pins below apply to the host checks, not to the CLI's runtime.
 
 | Client or package | Hosted environment and check | What still needs a client session |
 | --- | --- | --- |
-| Claude Code 2.1.346, Antigravity 1.5.30 | Ubuntu x64, native plugin validation on extracted files | Trust prompts and activation |
+| Claude Code 2.1.346, Antigravity 1.5.30 | Ubuntu x64, Claude directory checks and native Antigravity validation on extracted files | Trust prompts and activation |
 | Hermes 1.0.3, Pi 1.10.0 | Ubuntu x64, upstream portable loader and fresh Pi resource listing with install and removal | Interactive commands |
 | OpenCode 2.5.1 and 1.19.6 | Ubuntu x64, project API and legacy debug listing from another directory | Model invocation |
 | Kiro CLI 3.10.2, Muse Code 1.4.28-R10562.1 | Ubuntu x64, local Power and generated catalog in isolated profiles | Editor activation |
+| Gemini CLI 0.73.0 | Ubuntu x64, link a local extension, replace a customized copy with the extracted release, check the skill listing, references and fonts, roll back and unlink | Interactive trust prompts and model invocation |
 | Desktop, Gemini, Zed and Antigravity | [Protocol and client checks](../integrations/mcp.md#what-the-hosted-checks-cover) | Desktop and Zed user interfaces |
-| Standalone installer | Windows and Linux on x64 and arm64, 22 host names in both scopes. Linux x64 also exercises the portable archive and backup restoration. | Other clients' own plugin loaders |
+| Standalone installer | Windows and Linux on x64 and arm64, 22 host names in both scopes, including upgrade, rollback and removal. Linux x64 also exercises the portable archive. | Other clients' own plugin loaders |
 
 For a manual check, restart the client, confirm that it lists one main
 `revayat-comic` skill, then open `references/native-documents.md` and
@@ -107,9 +108,9 @@ using `hermes skills trust`. Keep only one installation active.
 
 | Host | How to load this repository |
 | --- | --- |
-| Claude Code | Add `KiaroSama/Revayat-Comic-Skill` with `/plugin marketplace add`, then run `/plugin install revayat-comic@revayat-comic-skill`. |
+| Claude Code | On 2.1.275 or later, run `/plugin install revayat-comic --marketplace KiaroSama/Revayat-Comic-Skill`. On earlier versions, run `/plugin marketplace add KiaroSama/Revayat-Comic-Skill`, then `/plugin install revayat-comic@revayat-comic-skill`. |
 | Codex, Cursor | Add the repository through the host's plugin manager. The Codex marketplace lives in `.agents/plugins/`. |
-| Gemini CLI | `gemini extensions install https://github.com/KiaroSama/Revayat-Comic-Skill` |
+| Gemini CLI | Run `gemini extensions install https://github.com/KiaroSama/Revayat-Comic-Skill` or [link the portable directory](#gemini-cli-with-a-local-copy). |
 | Pi | [Install or remove the root package](../.pi/extensions/INSTALL.md). Pi reads the skills entry in `package.json`. |
 | Kiro | Install the portable directory as a [Power](../dev.kiro/INSTRUCTIONS.md) with `kiro-cli powers install /absolute/path/to/revayat-comic`. Remove it with `kiro-cli powers uninstall revayat-comic`. The standalone installer also accepts `--agent kiro`. |
 | Kimi Code | Run `/plugins install https://github.com/KiaroSama/Revayat-Comic-Skill`, then `/new` and `/skill:revayat-comic:revayat-comic`. |
@@ -118,7 +119,7 @@ using `hermes skills trust`. Keep only one installation active.
 | Factory Droid | Use `droid plugin marketplace add KiaroSama/Revayat-Comic-Skill` and select `revayat-comic` from the registered marketplace. Droid reads the Claude format. |
 | Qwen Code | `qwen extensions install KiaroSama/Revayat-Comic-Skill` |
 | Grok Build | Review `grok plugin install KiaroSama/Revayat-Comic-Skill` before granting trust. |
-| OpenClaw | From a checkout, use `openclaw skills install ./skills/revayat-comic --global` or select the workspace with the installer. |
+| Mistral Vibe, OpenClaw | [Load the portable directory](#mistral-vibe-and-openclaw) in the client's plugin manager. |
 
 OpenCode v2.5 can discover the [local plugin](../.opencode/INSTALL.md)
 when you open the extracted portable directory. In another project,
@@ -129,6 +130,43 @@ On v1, use the singular `plugin` array with the local entry
 `file:///absolute/path/to/Revayat-Comic-Skill/integrations/opencode/v1.ts`.
 The v1 adapter adds the skills directory once. Neither version edits messages.
 The standalone installer also works without the adapter.
+
+### Gemini CLI with a local copy
+
+Keep the extracted folder in a permanent location. Gemini reads changes to
+that folder on startup, so link only a directory you control. Review the
+extension before accepting the prompt.
+
+```sh
+gemini extensions link "/path/to/Revayat Comic/revayat-comic"
+gemini skills list
+```
+
+Look for one `revayat-comic [Enabled]` entry and check its `Location` against
+the extracted `skills/revayat-comic/SKILL.md`. To upgrade, close Gemini, move
+the old directory aside and put the new verified copy at the same path.
+Run the listing again. To roll back, restore the saved directory and CLI.
+To stop loading the extension, run `gemini extensions uninstall revayat-comic`.
+This removes the registration and leaves the linked directory in place.
+
+### Mistral Vibe and OpenClaw
+
+These routes follow the clients' published loaders. CI checks the files
+in the portable ZIP. Confirm discovery in your own client.
+
+- [Mistral Vibe 3.2.3](https://github.com/mistralai/mistral-vibe/blob/v3.2.3/vibe/plugins/builtins/vibe/skills/create-plugin/SKILL.md)
+  reads `plugin.json` at the root. Put the extracted `revayat-comic/` folder
+  in a trusted project's `.vibe/plugins/` or in `~/.vibe/plugins/`. Run
+  `/reload`, then open `/plugins` and check for `revayat-comic:revayat-comic`.
+  To remove it, move the folder outside the plugin directory and reload.
+- [OpenClaw 2026.12.11](https://github.com/openclaw/openclaw/blob/v2026.12.11/docs/plugins/bundles.md)
+  supports the directory as a bundle. From its parent, run
+  `openclaw plugins install ./revayat-comic`, then
+  `openclaw plugins inspect revayat-comic`. Expect the `codex` bundle
+  format because OpenClaw reads `.codex-plugin/plugin.json` first.
+  For just the standalone skill, use
+  `openclaw skills install ./skills/revayat-comic --global` from a checkout
+  or select the workspace with the installer. Choose a single route.
 
 ### Local Muse marketplace
 

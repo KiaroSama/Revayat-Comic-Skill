@@ -16,8 +16,13 @@ struct Echo {
 
 #[test]
 fn initialization_reports_the_dispatching_application_version() {
-    let request = json!({"jsonrpc":"2.0", "id":1, "method":"initialize"});
+    let request = json!({
+        "jsonrpc":"2.0", "id":1, "method":"initialize",
+        "params":{"protocolVersion":"2025-06-18", "capabilities":{"future":{}},
+                  "clientInfo":{"name":"reader","version":"1.0"}}
+    });
     let reply = server::handle_rpc(&dispatcher(None), request).expect("initialize reply");
+    assert_eq!(reply["result"]["protocolVersion"], server::PROTOCOL_VERSION);
     assert_eq!(reply["result"]["serverInfo"]["version"], "2.3.4");
 }
 
@@ -278,5 +283,134 @@ fn provider_declines_incomplete_replies() -> TestResult {
         None
     );
     assert!(text_reply(&json!({"choices":[{"message":{"content":12}}]})).is_err());
+    Ok(())
+}
+
+#[test]
+fn mixed_batches_keep_request_order_and_skip_notifications() -> TestResult {
+    let engine = dispatcher(None);
+    let notification = json!({"jsonrpc":"2.0","method":"notifications/initialized"});
+    let large: Value = serde_json::from_str("10000000000000000000012345")?;
+    let requests = json!([
+        {"jsonrpc":"2.0","id":"first","method":"ping"},
+        notification,
+        {"jsonrpc":"2.0","method":"tools/call","params":{"name":"revayat_echo"}},
+        rpc(2, "line one\nline two"),
+        {"jsonrpc":"2.0","id":3,"method":"unknown"},
+        null,
+        [{"jsonrpc":"2.0","id":4,"method":"ping"}],
+        {"jsonrpc":"2.0","id":5,"method":"initialize"},
+        {"jsonrpc":"2.0","id":large,"method":"ping"}
+    ]);
+    let reply = server::handle_rpc(&engine, requests.clone()).ok_or("no batch reply")?;
+    let entries = reply.as_array().ok_or("expected an array")?;
+    assert_eq!(entries.len(), 7);
+    assert_eq!(entries[0]["id"], "first");
+    assert_eq!(entries[1]["id"], 2);
+    assert_eq!(entries[1]["result"]["isError"], false);
+    assert_eq!(entries[2]["error"]["code"], -32601);
+    for entry in &entries[3..6] {
+        assert_eq!(entry["error"]["code"], -32600);
+    }
+    assert_eq!(entries[6]["id"], large);
+    let silent = json!([notification]);
+    assert!(server::handle_rpc(&engine, silent.clone()).is_none());
+    let mut quiet = Vec::new();
+    server::run_stdio_server(&engine, Cursor::new(format!("{silent}\n")), &mut quiet)?;
+    assert!(quiet.is_empty());
+    let ping = json!({"jsonrpc":"2.0","id":-1,"method":"ping"});
+    let input = format!("{silent}\n[]\n{requests}\n{ping}\n");
+    let mut output = Vec::new();
+    assert_eq!(
+        server::run_stdio_server(&engine, Cursor::new(input), &mut output)?,
+        0
+    );
+    let actual = std::str::from_utf8(&output)?
+        .lines()
+        .map(serde_json::from_str::<Value>)
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(actual.len(), 3);
+    assert_eq!(actual[0]["error"]["code"], -32600);
+    assert_eq!(actual[1], reply);
+    assert_eq!(actual[2]["id"], -1);
+    Ok(())
+}
+
+#[test]
+fn mcp_distinguishes_invalid_requests_from_stage_results() -> TestResult {
+    let engine = dispatcher(None);
+    let call = |request| server::handle_rpc(&engine, request).ok_or("missing reply");
+    for id in [json!(0.25), Value::Null, json!(false)] {
+        let reply = call(json!({"jsonrpc":"2.0","id":id,"method":"ping"}))?;
+        assert_eq!(reply["error"]["code"], -32600);
+        assert!(reply["id"].is_null());
+    }
+    for arguments in [
+        Value::Null,
+        json!([]),
+        json!({"args":null}),
+        json!({"args":"text"}),
+        json!({"args":[false]}),
+    ] {
+        let mut request = rpc(1, "hello");
+        request["params"]["arguments"] = arguments;
+        let reply = call(request)?;
+        assert_eq!(reply["id"], 1);
+        assert_eq!(reply["error"]["code"], -32602);
+        assert!(reply.get("result").is_none());
+    }
+    for params in [Value::Null, json!([])] {
+        let reply = call(json!({"jsonrpc":"2.0","id":1,"method":"ping","params":params}))?;
+        assert_eq!(reply["error"]["code"], -32602);
+    }
+    let mut request = rpc(2, "hello");
+    request["params"]["arguments"]["args"] = json!([42]);
+    let reply = call(request)?;
+    let report: Value = serde_json::from_str(
+        reply["result"]["content"][0]["text"]
+            .as_str()
+            .ok_or("text")?,
+    )?;
+    assert_eq!(report["report"]["text"], "42");
+    let listing = call(json!({"jsonrpc":"2.0","id":3,"method":"tools/list"}))?;
+    assert_eq!(
+        listing["result"]["tools"][0]["inputSchema"]["properties"]["args"]["items"]["type"],
+        json!(["string", "number"])
+    );
+    Ok(())
+}
+
+#[test]
+fn bad_handshakes_and_cursors_do_not_break_the_next_request() -> TestResult {
+    let engine = dispatcher(None);
+    let mut request = json!({"jsonrpc":"2.0","id":1,"method":"initialize"});
+    let invalid = |msg| {
+        let reply = server::handle_rpc(&engine, msg).expect("protocol error");
+        assert_eq!(reply["id"], 1);
+        assert_eq!(reply["error"]["code"], -32602);
+        assert!(reply.get("result").is_none());
+    };
+    invalid(request.clone());
+    let params = json!({"protocolVersion":server::PROTOCOL_VERSION,"capabilities":{},
+                        "clientInfo":{"name":"reader","version":"1"}});
+    for (field, value) in [
+        ("protocolVersion", json!(false)),
+        ("capabilities", json!([])),
+        ("clientInfo", json!({"name":"reader"})),
+        ("clientInfo", json!({"name":123,"version":"1"})),
+    ] {
+        request["params"] = params.clone();
+        request["params"][field] = value;
+        invalid(request.clone());
+    }
+    let batch = json!([
+        {"jsonrpc":"2.0","id":2,"method":"tools/list","params":{"cursor":42}},
+        {"jsonrpc":"2.0","id":3,"method":"tools/list","params":{"cursor":"page"}},
+        {"jsonrpc":"2.0","id":4,"method":"ping"}
+    ]);
+    let replies = server::handle_rpc(&engine, batch).ok_or("missing replies")?;
+    assert_eq!(replies[0]["error"]["code"], -32602);
+    assert!(replies[1]["result"]["tools"].is_array());
+    assert_eq!(replies[2]["result"], json!({}));
     Ok(())
 }

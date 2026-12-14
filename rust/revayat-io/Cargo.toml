@@ -12,7 +12,7 @@ revayat-ir = { path = "../revayat-ir" }
 packcore_rs = { package = "packcore-rs", path = "../packcore-rs", default-features = false }
 pixcore_rs = { package = "pixcore-rs", path = "../pixcore-rs", default-features = false }
 lopdf = { version = "0.48", default-features = false }
-pdf-writer = "0.15"
+pdf-writer = "0.16"
 hayro = "0.10"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "tiff"] }
 zip = { version = "9.9", default-features = false, features = ["deflate"] }

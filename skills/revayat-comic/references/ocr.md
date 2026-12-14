@@ -33,8 +33,8 @@ front of you, and both go into the worksheet.
 
 ## Doing it well
 
-- Read `overview.png` first and the crops second. Understand the page, then read
-  the text.
+- Open the image named by `# overview:` in the worksheet, then each file under
+  `# sheets:`. Resolve these paths relative to `$WORK`.
 - Fill in `src:`. It is how the glossary finds recurring names, it is what
   `glossary check` compares against, and it makes a mistake reviewable later.
 - If a crop is genuinely unreadable, say so in `note:` and leave `fa:` empty.
@@ -55,11 +55,11 @@ pipeline.
 There is an optional OpenAI-compatible OCR stage, off by default:
 
 ```bash
-revayat-comic ocr --doc work/comic.json --provider openai --model MODEL
+revayat-comic ocr --doc "$WORK/comic.json" --provider openai --model MODEL
 ```
 
-Use it to cross-check a transcription, never to replace visually reading the
-crops (`overview.png` and `sheet*.png`). Where OCR and your eyes disagree,
+Use it to cross-check a transcription after reading the overview and crop
+sheets yourself. Where OCR and your eyes disagree,
 look at the crop and decide. It is not part of the default pipeline and nothing
 runs it automatically.
 

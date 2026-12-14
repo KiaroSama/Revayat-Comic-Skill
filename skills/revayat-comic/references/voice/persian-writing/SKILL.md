@@ -143,7 +143,7 @@ For standard Persian prose, check a UTF-8 draft with the native linter. Leave ex
 revayat-comic voice lint text.md --check --style --digits persian
 ```
 
-Apply accepted changes to the original prose in context. Use `--digits keep` when the draft already follows another numeral policy and check that policy by hand. A merged comic uses `revayat-comic falint check --doc comic.json`. See the [cleanup reference](references/cleanup/usage-patterns.md) for exact-token and worksheet handling.
+Apply accepted changes to the original prose in context. Use `--digits keep` when the draft already follows another numeral policy and check that policy by hand. A merged comic uses `revayat-comic falint check --doc "$WORK/comic.json"`. See the [cleanup reference](references/cleanup/usage-patterns.md) for exact-token and worksheet handling.
 
 ## Fonts
 
@@ -180,7 +180,7 @@ Format-specific recipes live in the reference files. The universal ones:
 
 Check a Word file before conversion. Open it in its intended editor, check the package and verify section, paragraph and run direction in the generated XML. The section schema puts `w:bidi` after `w:textDirection` and before `w:rtlGutter` when those elements are present. See the [DOCX and PDF checklist](references/docx-pdf.md).
 
-For typeset document PDFs, verify the expected fonts, blank pages, page count, text extraction and visual order. For raster comic PDFs, run `revayat-comic qa package --doc comic.json --package output.pdf` and inspect the pages in order. Read the final prose aloud and compare it with its source.
+For typeset document PDFs, verify the expected fonts, blank pages, page count, text extraction and visual order. For raster comic PDFs, run `revayat-comic qa package --doc "$WORK/comic.json" --package "$OUTPUT"` and inspect the pages in order. Read the final prose aloud and compare it with its source.
 
 ## Files
 
