@@ -65,7 +65,7 @@
 
 ## انتشارها و برچسب‌ها
 
-‏⁧نسخهٔ آزمایشی ۲٫۱٫۷ جهت اسکن، ترتیب و تعداد صفحه‌ها را با اطلاعات فصل تطبیق می‌دهد. برای PDF اندازهٔ کاغذ را هم بررسی می‌کند. تأیید PDF و CBZ به هش کل فایل نیاز دارد. [راهنمای بازیابی اطلاعات خروجی](skills/revayat-comic/references/native-documents.md#checking-a-delivery)⁩
+‏⁧نسخهٔ آزمایشی `2.1.7` ترتیب و تعداد صفحه‌ها و اندازهٔ کاغذ ثبت‌شده برای PDF را بررسی می‌کند. تأیید PDF و CBZ به هش کل فایل نیاز دارد. جهت اسکن دست‌نخورده را می‌توان از روی خود صفحه بررسی کرد. اگر اسکن اصلیِ یک PDF یا صفحهٔ پردازش‌شده در دسترس نباشد، برنامه هشدار می‌دهد که نتوانسته جهت اسکن را تأیید کند. خروجی همچنان می‌تواند از سایر بررسی‌ها بگذرد. [راهنمای بازیابی اطلاعات خروجی](skills/revayat-comic/references/native-documents.md#checking-a-delivery)⁩
 
 ‏⁧در نسخهٔ `2.1.6`، چرخش و آینه‌سازی ثبت‌شده در عکس دوربین هنگام پردازش و ساخت PDF اعمال می‌شود. در CBZ و پوشهٔ خروجی، بایت‌های صفحهٔ دست‌نخورده حفظ می‌شوند. اگر پسوند یک اسکن اشتباه باشد، برنامه قالب واقعی آن را تشخیص می‌دهد. [راهنمای اسکن و بازیابی](skills/revayat-comic/references/native-documents.md#camera-scans)⁩
 
@@ -94,14 +94,14 @@ openssl dgst -sha256 publisher-key.der
 
 ‏⁧اثر انگشت کلید عمومی باید `bf9c3a3c5117f4bf82749dd587657b51acb22534c2b61d11c774ba3a5a0d4415` باشد. آن را با مقدار `public_key_sha256` در پروندهٔ ناشر از نسخه‌ای مطمئن از مخزن مقایسه کنید. [پروندهٔ ناشر](docs/signing/publisher.json)⁩
 
-‏⁧دستورهای زیر فایل نسخهٔ `2.1.6` را برای لینوکس x64 بررسی می‌کنند. نام فایل‌ها را با نام ZIP و امضایی که دانلود کرده‌اید عوض کنید.⁩
+‏⁧در این مثال نام فایل‌های نسخهٔ `2.1.7` برای لینوکس x64 آمده است. نام فایل ZIP و امضای آن را مطابق نسخه‌ای که دانلود کرده‌اید جایگزین کنید.⁩
 
 </div>
 
 ```sh
 openssl dgst -sha256 -verify publisher-key.pem -signature SHA256SUMS.sig SHA256SUMS
-openssl dgst -sha256 -verify publisher-key.pem -signature revayat-comic-v2.1.6-linux-x64.zip.sig revayat-comic-v2.1.6-linux-x64.zip
-openssl dgst -sha256 revayat-comic-v2.1.6-linux-x64.zip
+openssl dgst -sha256 -verify publisher-key.pem -signature revayat-comic-v2.1.7-linux-x64.zip.sig revayat-comic-v2.1.7-linux-x64.zip
+openssl dgst -sha256 revayat-comic-v2.1.7-linux-x64.zip
 ```
 
 <div dir="rtl">
