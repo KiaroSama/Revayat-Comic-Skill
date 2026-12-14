@@ -17,11 +17,11 @@ inventory = Path("install/skill-files.txt").read_text(encoding="utf-8").splitlin
 skill = ["skills/revayat-comic/" + name for name in inventory]
 assert sorted(skill) == sorted(p for p in tracked if p.startswith("skills/revayat-comic/"))
 assert not any(p.startswith(".muse-plugin/marketplace") for p in tracked)
-assert [p for p in skill if p.count("/") == 2 and p.endswith("/SKILL.md")] == ["skills/revayat-comic/SKILL.md"]
+skill_path = "skills/revayat-comic/SKILL.md"
+assert [p for p in skill if p.count("/") == 2 and p.endswith("/SKILL.md")] == [skill_path]
 
 # Check the actual UTF-8 payload. A host may accept a package and silently drop later steps.
-entry = "skills/revayat-comic/SKILL.md"
-body = Path(entry).read_bytes().replace(b"\r\n", b"\n").split(b"\n---\n", 1)[1]
+body = Path(skill_path).read_bytes().replace(b"\r\n", b"\n").split(b"\n---\n", 1)[1]
 if len(body) > 24_000:
     raise SystemExit(f"Antigravity loads 24000 bytes, but the skill body contains {len(body)}")
 print(f"Complete skill body: {len(body)} of 24000 bytes")
@@ -82,7 +82,7 @@ for flavor, entries in (("portable", portable), ("antigravity", [native])):
             readme = output.read("revayat-comic/README.md").decode("utf-8")
             if len(readme.split()) < 40 or "revayat-comic doctor --json" not in readme:
                 raise SystemExit("The portable README must explain setup and usage in at least 40 words")
-            if entry not in readme or "revayat-comic/" + entry not in output.namelist():
+            if skill_path not in readme or f"revayat-comic/{skill_path}" not in output.namelist():
                 raise SystemExit("The portable README must point to the packaged skill")
     digest = sha256(archive.read_bytes()).hexdigest()
     archive.with_suffix(".zip.sha256").write_bytes(f"{digest}  {archive.name}\n".encode("ascii"))
