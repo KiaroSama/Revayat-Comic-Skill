@@ -3,7 +3,7 @@ name: revayat-comic
 description: Translate manga, manhwa, manhua and Western comics into Persian and produce a finished CBZ, PDF or folder of pages. Detects panels, speech balloons and sound effects, reads them with your own eyes from rendered crops, removes the original lettering without altering the artwork, and typesets real right-to-left Persian into each balloon. Use for translating a manga chapter, a webtoon, a comic, a CBZ/CBR archive or a comic PDF into Persian (فارسی).
 license: GPL-3.0-or-later
 compatibility: Requires the matching revayat-comic executable on PATH and a host that can read images and run local commands.
-metadata: {"homepage":"https://github.com/KiaroSama/Revayat-Comic-Skill","version":"2.1.6"}
+metadata: {"homepage":"https://github.com/KiaroSama/Revayat-Comic-Skill","version":"2.1.7"}
 ---
 
 # Revayat Comic: comics into Persian
@@ -613,7 +613,7 @@ it cannot waive pixel, glyph, geometry, freshness or package integrity failures.
 | `package-image-mismatch` | Decoded page pixels differ from the expected page. | Re-export the correct rendered image and recheck the package. |
 | `package-page-count` | Decoded package page count differs. | Restore every page and export in source order. |
 | `package-page-dimensions` | A decoded package page has the wrong dimensions. | Restore native page geometry before exporting again. |
-| `archive-evidence` | Export evidence is missing, ambiguous or incompatible. Older page folders can lack the metadata digest. | Select the recorded edition or export a new edition with current evidence. |
+| `archive-evidence` | The receipt is missing or conflicts with the chapter. Check the digest, page IDs, count, order, camera orientation and PDF paper size. | [Recover the matching receipt](references/native-documents.md#checking-a-delivery) or export a fresh edition. Keep the original files. |
 | `archive-image-unreadable` | An archived image cannot be decoded safely. | Restore the intact source artifact and re-export. |
 | `archive-invalid` | The package is malformed, unsafe or exceeds a read limit. | Inspect the reported cause and rebuild the package from valid current artifacts. |
 | `archive-metadata` | ComicInfo.xml is missing or its bytes changed. | Re-export with the current writer and verify ComicInfo.xml. |

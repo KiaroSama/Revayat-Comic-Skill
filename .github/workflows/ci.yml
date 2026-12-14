@@ -65,6 +65,14 @@ jobs:
         run: |
           npm ci --ignore-scripts --no-fund --no-audit
           npm test
+      - name: Validate the Claude plugin with the native CLI
+        env:
+          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
+        run: |
+          npm install --prefix "$RUNNER_TEMP/claude" --no-save --no-audit --no-fund --ignore-scripts \
+            @anthropic-ai/claude-code-linux-x64@2.1.346
+          export PATH="$RUNNER_TEMP/claude/node_modules/@anthropic-ai/claude-code-linux-x64:$PATH"
+          claude plugin validate .
       - name: Verify plugin manifests and skill-files.txt stay synchronized
         shell: bash
         run: |
@@ -80,11 +88,9 @@ jobs:
               exit 1
             fi
           done
-          mpv=$(jq -r '.plugins[0].version' .claude-plugin/marketplace.json)
-          if [ "$mpv" != "$ver" ]; then
-            echo "Version mismatch in .claude-plugin/marketplace.json: $mpv != $ver" >&2
-            exit 1
-          fi
+          for m in .claude-plugin/marketplace.json .github/plugin/marketplace.json; do
+            jq -e --arg ver "$ver" '[.plugins[] | select(.name == "revayat-comic") | .version] == [$ver]' "$m"
+          done
           cli_ver=$(grep -m1 '^version = ' rust/revayat-comic-cli/Cargo.toml | sed -E 's/^version = "([^"]+)"/\1/')
           if [ "$cli_ver" != "$ver" ]; then
             echo "CLI Cargo.toml version mismatch: $cli_ver != $ver" >&2
@@ -318,6 +324,35 @@ jobs:
                   pdf = root / "issue.pdf"
                   run("export", "--doc", doc, "--draft", "--out", pdf).check_returncode()
                   run("qa", "package", "--doc", doc, "--package", pdf).check_returncode()
+                  folder = root / "pages out"
+                  run("export", "--doc", doc, "--draft", "--out", folder).check_returncode()
+                  saved = doc.read_bytes()
+
+                  def reject_receipt(package, chapter):
+                      snapshot = json.dumps(chapter).encode("utf-8")
+                      doc.write_bytes(snapshot)
+                      result = run("qa", "package", "--doc", doc, "--package", package)
+                      assert result.returncode == 1, (package, result.stdout, result.stderr)
+                      problems = json.loads(result.stdout)["findings"]
+                      assert any(row["code"] == "archive-evidence" for row in problems), problems
+                      assert doc.read_bytes() == snapshot
+
+                  for package in (output, folder, pdf):
+                      for key, value in (("source_orientation", 8), ("index", 1)):
+                          chapter = json.loads(saved)
+                          chapter["pages"][0][key] = value
+                          reject_receipt(package, chapter)
+                      if package.is_file():
+                          chapter = json.loads(saved)
+                          for edition in chapter["stages"]["export"]["editions"].values():
+                              edition.pop("package_sha256", None)
+                          reject_receipt(package, chapter)
+                      if package == pdf:
+                          chapter = json.loads(saved)
+                          chapter["pages"][0]["pdf_points"] = [2, 3.25]
+                          reject_receipt(package, chapter)
+                      doc.write_bytes(saved)
+                      run("qa", "package", "--doc", doc, "--package", package).check_returncode()
                   bundle = root / "installer source"
                   shutil.copytree("install", bundle / "install")
                   shutil.copytree("skills/revayat-comic", bundle / "skills/revayat-comic")
