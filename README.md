@@ -119,7 +119,7 @@ with the exact archive and signature filenames.
 
 For GitHub Copilot, run `copilot plugin marketplace add KiaroSama/Revayat-Comic-Skill` and then `copilot plugin install revayat-comic@revayat-comic-skill`. For Hermes, run `hermes plugins install KiaroSama/Revayat-Comic-Skill --no-enable`, review the entry and enable it with `hermes plugins enable revayat-comic`.
 
-The [installation guide](install/README.md#install-a-plugin) covers Codex, Cursor, Antigravity, Kimi, Devin, Muse, Pi, OpenCode, Gemini CLI and other hosts. It also lists all 22 names accepted by the standalone installer. Pick one method per host.
+The [installation guide](install/README.md#install-a-plugin) covers Codex, Cursor, Antigravity, Kimi, Devin, Muse, Pi, OpenCode, Gemini CLI, Mistral Vibe, OpenClaw and other hosts. It also lists all 22 names accepted by the standalone installer. Pick one method per host.
 
 In Claude Code:
 

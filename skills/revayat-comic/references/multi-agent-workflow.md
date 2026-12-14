@@ -4,7 +4,9 @@ Every chapter translation runs through **six distinct, specialized agent roles**
 
 ## Story Continuity Memory
 
-Every chapter or book has a running `work/story.md` (or `<workdir>/story.md`).
+Use the chapter workspace `$WORK` and the installed skill folder `$SKILL_DIR`
+from the main guide. Pass those paths to every worker. Each chapter or book
+has a running `$WORK/story.md`.
 Each translation worker and shard reads it before drafting, then records their
 page beats, current scene, speakers and listeners, relationships, honorifics,
 emotional register, and any open cross-bubble or cross-page sentences. Follow
@@ -21,10 +23,10 @@ that needs an unresolved handoff waits for the prior shard's update.
 | **2** | صفحه آرایی | Layout & Typesetting Planner Agent | Draft worksheets + full page images + bubble/region geometry | Line-broken, spaced worksheets + routing tag (`typeset` vs `fullpage_edit`) per region |
 | **3** | بازبینی | Bilingual & Tone Review Agent | Original full pages + draft/planned worksheets + Persian voice guide | Reviewed, natural spoken-Persian worksheets with zero AI tells and verified meaning |
 | **4** | اعمال ترجمه | Apply Translation Agent | Approved worksheets + `comic.json` | Emptied clean speech bubbles + approved crop edits pasted back in place + Vazir RTL typeset pages |
-| **5a** | بازبینی خصمانهٔ تصویر | Adversarial Visual Recheck Agent (read-only) | Strict QA, every full-page comparison, and every 2x review crop | `work/review/ledger.tsv` with each page and crop verdict and exact defect codes |
-| **5b** | اصلاح هدفمند مشکلات | Defect Repair Agent | Every confirmed `FAIL` in `work/review/ledger.tsv` | Targeted fixes, strict QA, and a refreshed review pack |
+| **5a** | بازبینی خصمانهٔ تصویر | Adversarial Visual Recheck Agent (read-only) | Strict QA, every full-page comparison, and every 2x review crop | `$WORK/review/ledger.tsv` with each page and crop verdict and exact defect codes |
+| **5b** | اصلاح هدفمند مشکلات | Defect Repair Agent | Every confirmed `FAIL` in `$WORK/review/ledger.tsv` | Targeted fixes, strict QA, and a refreshed review pack |
 | **5c** | بازبینی مستقل اصلاحات | Independent Re-reviewer (read-only) | Refreshed pack, prior `FAIL` rows, and list of repaired pages | Verdicts on current evidence; repeat 5b -> 5c until zero `FAIL` rows remain |
-| **6** | بازبینی نهایی و تحویل | Final Review & Delivery Agent | Verified final pages + `qa check --strict` + `qa review-pack --verify-ledger` | `qa package`, lossless CBZ + lossless PDF export, translation & QA log |
+| **6** | بازبینی نهایی و تحویل | Final Review & Delivery Agent | Verified final pages + `qa check --strict` + `qa review-pack --verify-ledger` | `qa package`, requested editions, translation & QA log |
 
 ---
 
@@ -37,12 +39,12 @@ that needs an unresolved handoff waits for the prior shard's update.
 ```text
 Role: Stage 1 — Initial Translation Agent (ترجمه اولیه) for Revayat Comic.
 Input files:
-- Full original pages: <workdir>/pages/pNNNN.*
-- Crop sheets and overview: <workdir>/crops/overview.png, <workdir>/crops/sheet*.png
-- Pending worksheets: <workdir>/worksheets/pNNNN.txt
-- Story Continuity Memory: <workdir>/story.md (read before drafting)
-- Glossary: the `glossary` field in <workdir>/comic.json
-- Persian voice rules: skills/revayat-comic/references/voice/persian/SKILL.md
+- Full original pages: $WORK/pages/pNNNN.*
+- Open each page's `overview` and all `sheets` listed in $WORK/comic.json. Resolve the paths relative to $WORK.
+- Pending worksheets: $WORK/worksheets/pNNNN.txt
+- Story Continuity Memory: $WORK/story.md (read before drafting)
+- Locked terms: `constraints.glossary` from the current page's `context` output
+- Persian voice rules: $SKILL_DIR/references/voice/index.md and both linked Persian guides
 
 Instructions:
 1. Inspect EVERY full page image and crop sheet visually before translating a single line. Never guess dialogue from OCR alone.
@@ -70,9 +72,9 @@ Output: Draft worksheets (pNNNN.done.txt), story.md updates, and glossary propos
 ```text
 Role: Stage 2 — Layout & Typesetting Planner Agent (صفحه آرایی) for Revayat Comic.
 Input files:
-- Original full pages: <workdir>/pages/pNNNN.*
-- Stage 1 draft worksheets: <workdir>/worksheets/pNNNN.done.txt
-- Region geometry: <workdir>/comic.json
+- Original full pages: $WORK/pages/pNNNN.*
+- Stage 1 draft worksheets: $WORK/worksheets/pNNNN.done.txt
+- Region geometry: $WORK/comic.json
 
 Instructions:
 1. Inspect every region's shape and width on the full page:
@@ -98,9 +100,9 @@ Output: Layout-planned worksheets and per-page `fullpage_edit` region manifests.
 ```text
 Role: Stage 3 — Bilingual & Tone Review Agent (بازبینی) for Revayat Comic.
 Input files:
-- Original full pages: <workdir>/pages/pNNNN.*
-- Stage 2 worksheets: <workdir>/worksheets/pNNNN.done.txt
-- Glossary: the `glossary` field in <workdir>/comic.json
+- Original full pages: $WORK/pages/pNNNN.*
+- Stage 2 worksheets: $WORK/worksheets/pNNNN.done.txt
+- Glossary: the `glossary` field in $WORK/comic.json
 
 Instructions:
 1. Perform a line-by-line bilingual read against the original pages:
@@ -108,7 +110,7 @@ Instructions:
 2. Read every Persian line aloud mentally:
    - Rewrite any stiff, robotic, overly formal, or translationese line into natural spoken Persian that fits the character's voice and emotional beat.
    - Check comedic timing, shouts, whispers, and hesitation markers so dialogue feels like a real Persian manga edition.
-3. Run `revayat-comic voice lint <draft.md> --check --style` on each Persian draft; after merging accepted worksheets, run `revayat-comic falint check --doc <workdir>/comic.json`. Resolve mechanical and style findings against the source.
+3. Run `revayat-comic voice lint "$DRAFT" --check --style` on each Persian draft. After merging accepted worksheets, run `revayat-comic falint check --doc "$WORK/comic.json"`. Resolve mechanical and style findings against the source.
 4. On English-source editions (`source_language: en`), confirm every Japanese kana/kanji-only SFX (`ゴゴゴ`, `うわあああ`) is marked `keep` and never translated or erased.
 5. Confirm every region has an explicit terminal decision, natural spoken Persian tone, and zero unresolved glossary conflicts.
 
@@ -126,30 +128,30 @@ Clean and typeset speech balloons in bundled Vazir. Use the halftone-preserving 
 ```text
 Role: Stage 4 — Apply Translation Agent (اعمال ترجمه) for Revayat Comic.
 Input files:
-- Approved Stage 3 worksheets and `comic.json`
+- Approved Stage 3 worksheets and `$WORK/comic.json`
 - Page-level edit manifests (`revayat-comic fullpage-prompt`)
 - Gemini 3.1 Flash prompting guide (`references/gemini-flash-prompting.md`)
 
 Instructions:
 1. Merge approved worksheets (`revayat-comic worksheet merge`), run `revayat-comic falint fix`, and rebuild masks (`revayat-comic mask`) for the current source, language, geometry, and keep/erase decisions. Retain approved free-lettering mask options.
 2. Use `revayat-comic clean` for deterministic lettering, including masked halftone cleanup where needed. Use `clean --bubbles-only` when preparing a page for cropped on-art edits; it leaves the on-art lettering in place for the crop.
-3. For each `fullpage_edit` region, follow `references/fullpage-image-edit.md` and `references/gemini-flash-prompting.md`. Measure the original outline. Keep circled badges and adjacent Japanese kana outside the edit and paste masks. For Variant D, route the approved clean-only PNG through `revayat-comic clean --external-dir <approved-clean-png-directory>` without `--bubbles-only`; keep those PNGs separate from Variant C composites and `work/rendered/`.
-4. Run `revayat-comic typeset` without `--external-dir` for clean-only Variant D pages. Use `typeset --external-dir <approved-lettered-png-directory>` only for Variant C pages whose composites already have the approved Persian lettering. Rust sets the ordinary speech balloons in Vazir in both cases.
+3. For each `fullpage_edit` region, follow `references/fullpage-image-edit.md` and `references/gemini-flash-prompting.md`. Measure the original outline. Keep circled badges and adjacent Japanese kana outside the edit and paste masks. For Variant D, run `revayat-comic clean --doc "$WORK/comic.json" --external-dir "$CLEAN_REPAIRS"`. Keep clean-only PNGs separate from Variant C composites and `$WORK/rendered/`.
+4. Run `revayat-comic typeset --doc "$WORK/comic.json"` for clean-only Variant D pages. Add `--external-dir "$EDITED"` only for Variant C pages whose composites already have the approved Persian lettering. Rust sets the ordinary speech balloons in Vazir in both cases.
 
-Output: Rendered full pages at the paths recorded in each page's `rendered` field in `<workdir>/comic.json`, ready for adversarial visual inspection.
+Output: Rendered full pages at the paths recorded in each page's `rendered` field in `$WORK/comic.json`, ready for adversarial visual inspection.
 ```
 
 ---
 
 ## Stage 5a — Adversarial Visual Recheck (`بازبینی خصمانهٔ تصویر`, read-only)
 
-Stage 5a checks the current evidence and writes `work/review/ledger.tsv`. The reviewer does not edit pages, masks, or worksheets.
+Stage 5a checks the current evidence and writes `$WORK/review/ledger.tsv`. The reviewer does not edit pages, masks, or worksheets.
 
 ### Prompt Template (Stage 5a)
 
 ```text
 Role: Stage 5a, read-only adversarial visual reviewer.
-Run `revayat-comic qa check --strict --doc <workdir>/comic.json`, then `revayat-comic qa review-pack --doc <workdir>/comic.json`. Read `<workdir>/review/flags.json` and resolve each crop_path relative to that file.
+Run `revayat-comic qa check --strict --doc "$WORK/comic.json"`, then `revayat-comic qa review-pack --doc "$WORK/comic.json"`. Read `$WORK/review/flags.json` and resolve each crop_path relative to that file.
 
 Open both sets of images with Read:
 1. Every native 1:1 full-page [SOURCE | RENDERED] comparison: use the manifest row with `region_id=*` for each page. The CLI currently writes `crops/<page_id>-page-*.png`; if the manifest lists `pages/<page_id>-compare-*.png`, open that path. Scan top left, top right, bottom left, bottom right, then the margins, gutters, and SFX layers. Look for `UNTRANSLATED_TEXT`, `ERASED_GRAPHIC`, `FONT_MISMATCH`, and `UNDERSIZED_BALLOON`. Compare consecutive pages for weight and family drift. The full-page scan must include text with no region ID and text from dropped regions.
@@ -181,14 +183,14 @@ Fix only the defects Stage 5a recorded. Rebuild from the first affected stage so
 
 ```text
 Role: Stage 5b, targeted defect repairer.
-Read every `FAIL` in `<workdir>/review/ledger.tsv` and the corresponding regions in `<workdir>/comic.json`. Repair every confirmed defect without changing passing regions. Correct the worksheet, route a fitting or tilt change to Rust, or repair one approved on-art crop using `references/gemini-flash-prompting.md`. Never overwrite an unfixed `FAIL` with `PASS`. Keep the failure open and block export if the repair is blocked.
+Read every `FAIL` in `$WORK/review/ledger.tsv` and the corresponding regions in `$WORK/comic.json`. Repair every confirmed defect without changing passing regions. Correct the worksheet, route a fitting or tilt change to Rust, or repair one approved on-art crop using `references/gemini-flash-prompting.md`. Never overwrite an unfixed `FAIL` with `PASS`. Keep the failure open and block export if the repair is blocked.
 
-Run these stages in order, each against `--doc <workdir>/comic.json`:
+Run these stages in order, each against `--doc "$WORK/comic.json"`:
 - If a repair changes masking, `keep`/`drop`/`translate` or `erase` decisions, geometry, `source_text`, or source language: `mask` -> `clean` -> `typeset` -> `qa check --strict`. Retain approved mask options, and rebuild approved external crops from the fresh cleaned page where needed.
-- If the repair changes a clean-only Variant D PNG within the same mask: `clean --external-dir <approved-clean-png-directory>` -> `typeset` without `--external-dir` -> `qa check --strict`.
+- If the repair changes a clean-only Variant D PNG within the same mask: `clean --external-dir "$CLEAN_REPAIRS"` -> `typeset` without `--external-dir` -> `qa check --strict`.
 - If the repair changes only target text, style, outline, angle, or a lettered Variant C composite within the same mask: `typeset` -> `qa check --strict`. Pass `--external-dir` to `typeset` only for approved composites that already contain the lettering.
 
-When upgrading from v2.0.7 to v2.0.8, rerun `typeset` on existing rotated pages before refreshing the review pack. When strict QA passes, run `revayat-comic qa review-pack --doc <workdir>/comic.json`. Send Stage 5c the prior `FAIL` rows, repaired-page IDs, and the current template, comparisons, and crops.
+When upgrading from v2.0.7 to v2.0.8, rerun `typeset` on existing rotated pages before refreshing the review pack. When strict QA passes, run `revayat-comic qa review-pack --doc "$WORK/comic.json"`. Send Stage 5c the prior `FAIL` rows, repaired-page IDs, and the current template, comparisons, and crops.
 ```
 
 ## Stage 5c: Independent re-review
@@ -199,22 +201,23 @@ Assign a reviewer who did not make the repairs. Give them the refreshed pack and
 
 ## Stage 6 — Final Review & Delivery (`بازبینی نهایی و تحویل`)
 
-**Objective:** Require strict QA and a Stage 5 ledger with zero `FAIL` or unresolved rows, verify consecutive-page visual consistency, and deliver lossless CBZ, lossless PDF, and the translation/QA report.
+Require strict QA and a complete Stage 5 ledger with zero `FAIL` or unresolved rows.
+Follow [the delivery procedure](delivery.md) for every requested edition.
 
 ### Prompt Template (Stage 6)
 
 ```text
 Role: Stage 6 — Final Review & Delivery Agent (بازبینی نهایی و تحویل) for Revayat Comic.
 Input files:
-- Stage 5 verified pages at the `rendered` paths recorded in `<workdir>/comic.json`
-- `<workdir>/comic.json` and `<workdir>/review/ledger.tsv`
+- Stage 5 verified pages at the `rendered` paths recorded in `$WORK/comic.json`
+- `$WORK/comic.json` and `$WORK/review/ledger.tsv`
 
 Instructions:
-1. Run `revayat-comic qa check --strict --doc <workdir>/comic.json` and `revayat-comic qa review-pack --doc <workdir>/comic.json --verify-ledger`. Do NOT export if either command exits non-zero.
-2. Spot-check consecutive pages (cover -> title/spine -> TOC -> chapter opener -> early/mid/late dialogue pages) to confirm uniform Vazir-Medium speech weight, natural Persian tone, and zero leftover defects.
-3. Export lossless CBZ and lossless PDF (`revayat-comic export --doc <workdir>/comic.json --out ...`).
-4. Verify each finished archive with `revayat-comic qa package --doc <workdir>/comic.json --package <output>` and inspect page count, page order, native dimensions, and integrity findings.
-5. Write the final delivery log (`*.log.md`) recording source SHA-256, page count, region counts, `qa check --strict`, `qa review-pack --verify-ledger`, and `qa package` results.
+1. Run `revayat-comic qa check --strict --doc "$WORK/comic.json"` and `revayat-comic qa review-pack --doc "$WORK/comic.json" --verify-ledger`. Do NOT export if either command exits non-zero.
+2. Follow `references/delivery.md`. Compare every rendered page with its source and check consecutive pages for consistent lettering by role and natural Persian tone. Return defects to Stage 5b and repeat independent review.
+3. Set OUTPUT for each requested CBZ, PDF or page folder. Run `revayat-comic export --doc "$WORK/comic.json" --out "$OUTPUT"`.
+4. Run `revayat-comic qa package --doc "$WORK/comic.json" --package "$OUTPUT"` for each delivery. Check page count, page order, native dimensions and integrity. Stop on failure.
+5. Append source and output hashes, page and region counts, strict QA, ledger and package results to the activity log started before step 1. Follow `references/translation-log.md` and read back the log beside each delivered file or inside the delivered page folder.
 
-Output: Verified lossless CBZ, lossless PDF, and delivery report ready for the user.
+Output: Verified editions, activity logs and the delivery report.
 ```

@@ -132,11 +132,11 @@ on free-lettering regions; the current CLI does not emit an
 
 The CLI accepts page images made with an external editing tool. It does not
 invoke an image model from `clean`; selecting an editor and submitting artwork
-remain separate, explicit actions.
+remain separate, explicit actions. Set `CLEAN_REPAIRS` to the directory of
+approved clean-only pages for this chapter. Name each file `<page_id>.png`.
 
 ```bash
-# clean the pages with whatever you like, into cleaned/pNNNN.png
-revayat-comic clean --doc work/comic.json --external-dir cleaned/
+revayat-comic clean --doc "$WORK/comic.json" --external-dir "$CLEAN_REPAIRS"
 ```
 
 The images must be the same size as the originals; a different size is refused
@@ -146,14 +146,15 @@ tool you most want a hard boundary around.
 
 ### Full-page editing with local balloon text
 
-For titles and lettering integrated into the drawing, use the full-page prompt
-workflow:
+For titles and lettering integrated into the drawing, follow the
+[crop procedure](fullpage-image-edit.md). Set `EDITED` to a separate
+directory for this chapter's approved lettered composites.
 
 ```bash
-revayat-comic clean --doc work/comic.json --bubbles-only
-revayat-comic fullpage-prompt --doc work/comic.json --page p0001 --model MODEL
-# Submit the generated page/prompt with your editing tool and save p0001.png.
-revayat-comic typeset --doc work/comic.json --external-dir edited/
+revayat-comic clean --doc "$WORK/comic.json" --bubbles-only
+revayat-comic fullpage-prompt --doc "$WORK/comic.json" --page p0001 --model MODEL
+# Save the approved composite as "$EDITED/p0001.png".
+revayat-comic typeset --doc "$WORK/comic.json" --external-dir "$EDITED"
 ```
 
 The prompt command prepares instructions; it does not call the provider. Review
@@ -192,8 +193,8 @@ lands on a glyph edge, which is exactly where the eye goes. The result reads as
 *repaired*, not as *redrawn*, no matter how good the model is.
 
 ```bash
-revayat-comic mask  --doc work/comic.json --free-lettering solid
-revayat-comic clean --doc work/comic.json --external-dir reconstructed/
+revayat-comic mask  --doc "$WORK/comic.json" --free-lettering solid
+revayat-comic clean --doc "$WORK/comic.json" --external-dir "$CLEAN_REPAIRS"
 ```
 
 `solid` covers each region with no balloon as one filled patch, so the model gets

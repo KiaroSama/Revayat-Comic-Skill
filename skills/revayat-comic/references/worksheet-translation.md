@@ -46,10 +46,8 @@ page 2  →  merge  →  glossary scan / lock  →  build page 3 context
 ...
 ```
 
-**The invariant this protects:** when page N is translated, pages 1…N−1 are in
-`comic.json`, so page N's context carries their exact source and Persian. The
-Rust IR context and worksheet integration tests exercise this boundary; it is
-only true page by page.
+When you translate page N, pages 1…N−1 must already be in `comic.json`.
+The context command reads that document and selects recent lines for page N.
 
 After each page, run `worksheet merge` (Step 6) with `--pages` and the ID you just completed, then run `glossary scan` (Step 7). A merge without `--pages` expects replies for the whole chapter.
 
@@ -117,12 +115,15 @@ deterministic and cheap:
 revayat-comic context --doc "$WORK/comic.json" --page pNNNN
 ```
 
-It returns `constraints` (the locked glossary and the rules — not open to
-interpretation) and `context` (the previous pages' dialogue nearest-first, who
-has spoken, what the next page holds, and any scene or style notes a person
-wrote). Paste that JSON into the sub-agent's prompt. Fields nobody has filled in
-come back empty, and empty is correct — never invent a scene description or a
-character's register to fill the gap.
+Use `constraints.glossary` for all locked translations and `constraints.policy`
+for the chapter rules. The worksheet header can predate a lock or show only
+part of the glossary. Resolve any conflict with the coordinator before drafting.
+
+`context.translation_memory` lists up to 24 recent translated lines in reading
+order, oldest first, within the character budget. If `budget.truncated` is true,
+check `$WORK/story.md` and the earlier pages for continuations. The result also
+includes speakers, a preview of the next page and available scene or style notes.
+Give the assigned worker the JSON as returned. Leave unknown details open.
 
 It reads `comic.json`, so it only knows what has been **merged**. Build it
 immediately before translating that page, after the previous page's merge —
@@ -131,8 +132,8 @@ to carry.
 
 **This is enforced, not just advised.** If an earlier page has a `.done.txt`
 that has not been merged, `context` refuses and tells you to merge first.
-`--allow-unmerged` overrides it for the deliberate case and records which pages
-are missing from the package.
+Use `--allow-unmerged` only for a deliberate exception. Record any pending
+pages in the activity log. The command still reads only merged content.
 
 **Use this reading brief yourself in sequential mode. For an opted-in worker,
 replace its output path with the assigned private draft path and include the
@@ -176,8 +177,8 @@ assignment/snapshot contract from `references/parallel-workflow.md`:**
 >   are formatting. Generated commentary always begins `# ` on every line.
 >
 > Rules:
-> - The names table at the top of the worksheet is binding. Use exactly the
->   Persian it gives.
+> - Use the Persian forms in `constraints.glossary` exactly. Check the worksheet
+>   header against those locks before writing.
 > - Translate what the character is *saying*, in the register they are saying it
 >   in. A shout is short and blunt; a thought is quieter. Match the art.
 > - Persian runs longer than Japanese. Keep balloons tight — this is dialogue in

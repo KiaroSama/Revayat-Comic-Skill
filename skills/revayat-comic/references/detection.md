@@ -157,7 +157,7 @@ that is where the reader is already looking at the crop:
 The last one is the counterpart to `drop`, and a real page needs both. Free
 lettering is missed, adjacent balloons come back welded into one region, and a
 panel is sometimes taken for a balloon and swallows what is drawn inside it —
-each of those loses text that is plainly there in `overview.png`.
+each of those loses text visible in the worksheet's `# overview:` image.
 
 **Splitting a merged pair** is a drop plus two adds:
 

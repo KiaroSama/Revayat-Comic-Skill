@@ -23,7 +23,14 @@ Register the server in a client that supports MCP stdio:
 
 ### Requests and replies
 
-Send `initialize` on its own. When the server returns `2025-03-26`, send
+Start with a separate `initialize` request. Include the requested protocol,
+a capabilities object and the client name and version.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"reader","version":"1.0"}}}
+```
+
+If the client supports the returned version (`2025-03-26`), send
 `notifications/initialized`. This [protocol revision](https://modelcontextprotocol.io/specification/2025-03-26/basic#batching)
 accepts one request or a batch per UTF-8 line. For example, send this as one line.
 
@@ -34,7 +41,8 @@ accepts one request or a batch per UTF-8 line. For example, send this as one lin
 Expect one array of replies. Match them by ID. Use distinct strings or integers.
 Notifications omit the ID and get no reply, even when the whole batch consists
 of notifications. An empty batch is one invalid request (`-32600`).
-A malformed argument list produces a protocol error (`-32602`). If the tool
+Malformed initialization fields, a non-string `tools/list` cursor or an
+invalid argument list produce a protocol error (`-32602`). If the tool
 ran and reported a failure, read `result.isError` and its text report.
 
 ### Calling a tool

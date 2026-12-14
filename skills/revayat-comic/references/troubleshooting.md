@@ -206,8 +206,9 @@ Re-run the failing stage on **one page** and read its whole report:
 revayat-comic detect --doc "$WORK/comic.json" --pages p0007
 ```
 
-Then look at `work/crops/p0007/overview.png`. Most of what looks like a mystery
-in a JSON report is obvious in the picture.
+After a detection change, rerun `revayat-comic crops --doc "$WORK/comic.json"`.
+Find page `p0007` in `$WORK/comic.json` and open its current `overview` and
+`sheets` paths relative to `$WORK`. The filenames change with the image bytes.
 
 ## `export` says the chapter does not pass publication QA
 

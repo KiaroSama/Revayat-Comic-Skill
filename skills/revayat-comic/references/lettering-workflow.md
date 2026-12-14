@@ -10,14 +10,13 @@ revayat-comic glossary scan --doc "$WORK/comic.json"
 
 Open `$WORK/comic.json` and, for each entry under `glossary.entries` that has an
 empty `target`, fill in the Persian and set `"locked": true`. This is the one
-hand-edit that *is* expected. Names decided once here stay consistent for the
-rest of the chapter, and every later worksheet prints the table.
+hand-edit that *is* expected. A worksheet header can show up to 40 locked
+terms as they stood when you built it. Check `constraints.glossary` in fresh
+`context` output for the full set of locked translations.
 
-Run this **after each page**, not only at the end. A name locked on page 1
-constrains every page after it, through both the worksheet table and the
-`context` package; a name locked only at the end constrains nothing that has
-already been translated. Carry the locked entries into the next chapter's
-document too.
+Run the scan **after each page**. Locking a name on page 1 keeps it in
+the context for every later page. Carry the locked entries into the next
+chapter's document too.
 
 Run `revayat-comic voice lint "$DRAFT" --check --style` on a UTF-8 file containing the Persian draft. Review its suggestions in context. Then check and fix the merged chapter with the comic-aware linter:
 
@@ -68,7 +67,7 @@ roles in the worksheet. Copy licensed font files into the document workspace
 and pass a separate binding for each single-face TTF or OTF:
 
 ```bash
-revayat-comic typeset --doc work/comic.json \
+revayat-comic typeset --doc "$WORK/comic.json" \
   --font speech=fonts/dialogue.ttf --font thought=fonts/thought.ttf
 ```
 

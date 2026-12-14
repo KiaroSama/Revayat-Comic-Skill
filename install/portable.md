@@ -23,3 +23,12 @@ finished artwork. You can export a CBZ, a PDF or a folder of pages.
 The workflow starts in `skills/revayat-comic/SKILL.md`. Keep your scans,
 workspace and output outside the plugin directory. To roll back an upgrade,
 restore the previous verified plugin and its matching CLI together.
+
+## Install from the Claude Code marketplace
+
+For a persistent installation on Claude Code 2.1.275 or later, use this
+command in place of `--plugin-dir`. Keep only one installation active.
+
+```text
+/plugin install revayat-comic --marketplace KiaroSama/Revayat-Comic-Skill
+```

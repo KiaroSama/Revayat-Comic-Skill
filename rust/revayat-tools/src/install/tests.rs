@@ -163,8 +163,10 @@ fn every_loader_receives_the_complete_skill_in_both_scopes() -> Result<()> {
         assert!(powershell.contains(&format!("'{agent}'")));
         assert!(guide.contains(&format!("`{agent}`")));
         for (user_scope, folder) in [(false, project), (true, user)] {
-            let dir = tempfile::tempdir()?;
+            let dir = Builder::new().prefix("کتاب مصور ").tempdir()?;
             let base = unlinked_base(dir.path())?;
+            let chapter = base.join("فصل اول.txt");
+            fs::write(&chapter, "Keep this chapter.")?;
             let paths = safe_install_scoped(&repo, &base, agent, user_scope, false, false)?;
             let target = base.join(folder).join("skills/revayat-comic");
             assert_eq!(
@@ -175,6 +177,31 @@ fn every_loader_receives_the_complete_skill_in_both_scopes() -> Result<()> {
             for (name, _) in &inventory {
                 assert_eq!(fs::read(target.join(name))?, fs::read(source.join(name))?);
             }
+
+            let entry = target.join("SKILL.md");
+            fs::write(&entry, "Earlier local edits")?;
+            let edited = digest(&target)?;
+            let upgrade =
+                |force| safe_install_scoped(&repo, &base, agent, user_scope, force, false);
+            assert!(upgrade(false).is_err());
+            assert_eq!(digest(&target)?, edited);
+            assert_eq!(upgrade(true)?, paths);
+            assert_eq!(fs::read(&entry)?, fs::read(source.join("SKILL.md"))?);
+            let mut backups = Vec::new();
+            for tx in fs::read_dir(base.join(CONTROL))? {
+                let backup = tx?.path().join("backup-0");
+                if backup.is_dir() {
+                    backups.push(backup);
+                }
+            }
+            assert_eq!(backups.len(), 1, "{agent}, user={user_scope}");
+            assert_eq!(digest(&backups[0])?, edited);
+            fs::rename(&target, base.join("upgrade"))?;
+            fs::rename(&backups[0], &target)?;
+            assert_eq!(digest(&target)?, edited);
+            fs::rename(&target, base.join("removed"))?;
+            assert!(!target.try_exists()?);
+            assert_eq!(fs::read_to_string(&chapter)?, "Keep this chapter.");
         }
     }
     Ok(())

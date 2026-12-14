@@ -94,6 +94,15 @@ runs:
             print(f"MCP comparison {label} on {platform}: {json.dumps(checks, sort_keys=True)}", flush=True)
             if required:
                 assert all(checks.values()), checks
+                invalid_cursor, pong = session(
+                    request("tools/list", id=7, params={"cursor": 7}), ping)
+                assert invalid_cursor["id"] == 7 and error(invalid_cursor, -32602) and pong == after
+                bad_hello, = exchange(command, args, work, [
+                    request("initialize", id=8, params={"protocolVersion": "2025-03-26",
+                            "capabilities": {}, "clientInfo": {"name":"reader"}}),
+                ])
+                assert bad_hello["id"] == 8 and error(bad_hello, -32602)
+                print(f"Rejected malformed initialize and tools/list parameters for {label}", flush=True)
 
         def probe(label, command, args, work):
             fixture = work / "متن آزمایشی.txt"

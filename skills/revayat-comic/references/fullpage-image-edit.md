@@ -1,6 +1,6 @@
 # Crop edits for lettering on artwork
 
-Use this workflow when lettering over artwork needs a cropped model edit. Read the overview, crop sheets, and `work/story.md` before writing replacements. Use Persian digits (`۰–۹`) for translated numbers.
+Use this workflow when lettering over artwork needs a cropped model edit. Read the overview, crop sheets, and `$WORK/story.md` before writing replacements. Use Persian digits (`۰–۹`) for translated numbers.
 
 **Graphic badge preservation.** Never erase or redraw circled volume numbers such as `⑮`, adjacent Japanese katakana SFX, or other standalone numeric art such as map pins and watch displays. Mark them `keep: true` (`keep: yes` in the worksheet) and exclude their pixels from the edit and paste masks. Name them in the prompt and verify they are pixel-identical in the composite. On RTL Persian covers, title pages, and tables of contents, the circled volume badge belongs on the left of the Persian title (`⑮ سکیری`, shown in visual order). Position the title to the right of the kept badge without moving or overlapping it.
 

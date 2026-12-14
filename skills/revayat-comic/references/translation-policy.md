@@ -13,13 +13,14 @@ You can see the page. An OCR-then-translate pipeline cannot, and every weakness
 of those tools comes from that: a bare string has no speaker, no tone, no face
 above it and no balloon answering it back.
 
-So look at both images the worksheet names, in this order:
+Resolve the paths in the worksheet header relative to `$WORK`. Open the files
+in this order.
 
-1. **`overview.png`** — the whole page, every region numbered in reading order.
+1. **`# overview:`** shows the whole page, every region numbered in reading order.
    Read the page as a page first. Who is in it, what is happening, who is
    talking to whom, which balloon is an answer to which.
-2. **`sheet*.png`** — the crops, enlarged and labelled with region ids. Read the
-   text from these; the overview is too small to read from.
+2. **`# sheets:`** lists the enlarged crops labelled with region IDs. Open
+   every sheet to read the text.
 
 Then write the worksheet. `src:` is what the balloon says. `fa:` is the Persian.
 
@@ -37,7 +38,7 @@ benchmark is repository-only, not copied into the standalone installed skill;
 
 ## Story Continuity Memory
 
-Create `work/story.md` (or `$WORK/story.md`) before the first draft of every
+Create `$WORK/story.md` before the first draft of every
 chapter or book. Every translator or shard reads the current file before
 writing. After each page, update the running plot summary and active scene:
 what happened, who's speaking and listening, their relationships and
@@ -213,12 +214,12 @@ word.
 Before translating any chapter, look up official character names, pronunciations,
 honorifics, and relationships on the web. Use publisher or creator material and
 licensed editions where possible. Record the URLs, verified facts, unresolved
-points, and agreed Persian forms in the chapter's `comic.json` glossary. Carry the
-agreed forms into the locked worksheet glossary before drafting.
+points, and agreed Persian forms in `$WORK/glossary.json`. Lock the agreed
+forms in `glossary.entries` in `$WORK/comic.json` before drafting.
 
-The table at the top of the worksheet is binding. Use exactly the Persian it
-gives, every time. If a name is not in the table, choose a rendering, use it
-consistently, and get it into the table for later pages:
+Check `constraints.glossary` in fresh `context` output for every locked name.
+Use exactly the Persian it gives. If a name is new, agree on a rendering and
+record it for later pages.
 
 - `speaker:` — **who is saying this balloon.** It also feeds voice consistency,
   so it has to be true.
@@ -259,9 +260,9 @@ decision about honorifics once per title in `meta.title_policy` in `comic.json`:
 }
 ```
 
-Every non-empty entry is handed to the translator under `constraints`, beside
-the locked glossary, and printed at the top of every worksheet. When an entry
-is absent, use the defaults above.
+Read `constraints.policy` in the current page's `context` output. The worksheet
+header shows only selected settings and up to 40 locked terms at build time.
+Use the defaults above when the title has no rule for a choice.
 
 ## Reference lettering and clearance
 
@@ -315,8 +316,8 @@ reading scale.
 - Put U+2067 (RLI) before and U+2069 (PDI) after any Persian sentence starting
   with an English word, including after opening quotes or brackets. Leave
   Persian-leading and pure-English sentences unwrapped. Run the bundled
-  `revayat-comic voice lint draft.md --check --style` on the drafted Persian,
-  then run `revayat-comic falint fix --doc work/comic.json` on the merged comic.
+  `revayat-comic voice lint "$DRAFT" --check --style` on the drafted Persian,
+  then run `revayat-comic falint fix --doc "$WORK/comic.json"` on the merged comic.
   Both check or add the same directional isolation.
 - Do not reverse anything, and do not paste text that already looks right-to-left
   in your editor. Write ordinary Persian in ordinary order.

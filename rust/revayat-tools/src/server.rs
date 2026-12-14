@@ -244,17 +244,35 @@ fn handle_request(
     if id.is_null() {
         return fail(-32600, "a request needs a non-null id");
     }
+    if batched && method == "initialize" {
+        return fail(-32600, "initialize must be sent on its own");
+    }
     let params = request.get("params").unwrap_or(&Value::Null);
     if request.contains_key("params") && !params.is_object() {
         return fail(-32602, "params must be an object");
     }
     let result = match method {
-        "initialize" if batched => return fail(-32600, "initialize must be sent on its own"),
         "initialize" => {
+            let client = &params["clientInfo"];
+            if !params["protocolVersion"].is_string()
+                || !params["capabilities"].is_object()
+                || !client["name"].is_string()
+                || !client["version"].is_string()
+            {
+                return fail(
+                    -32602,
+                    "invalid protocolVersion, capabilities or clientInfo",
+                );
+            }
             json!({"protocolVersion":PROTOCOL_VERSION,"capabilities":{"tools":{}},"serverInfo":{"name":"revayat-comic","version":dispatcher.server_version()}})
         }
         "ping" => json!({}),
-        "tools/list" => json!({"tools":tools(dispatcher)}),
+        "tools/list" => {
+            if params.get("cursor").is_some_and(|v| !v.is_string()) {
+                return fail(-32602, "cursor must be a string");
+            }
+            json!({"tools":tools(dispatcher)})
+        }
         "tools/call" => {
             let arguments = params.get("arguments");
             if arguments.is_some_and(|a| !a.is_object()) {

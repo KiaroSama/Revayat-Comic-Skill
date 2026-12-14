@@ -9,7 +9,9 @@ if you also want the workflow instructions, fonts and references.
 ## Protocol
 
 The server negotiates [MCP 2025-03-26](https://modelcontextprotocol.io/specification/2025-03-26/basic).
-Send `initialize` on its own, then `notifications/initialized`. Use a separate
+Send `initialize` on its own with `protocolVersion`, `capabilities` and
+`clientInfo`. Check the negotiated version before sending
+`notifications/initialized`. Use a separate
 line for each message or batch. [Batch examples and error handling](../skills/revayat-comic/references/serving.md#requests-and-replies)
 apply to that protocol revision. Clients that negotiate a later revision must
 follow its framing rules.

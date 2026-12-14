@@ -256,6 +256,44 @@ fn complete_workflow_fits_the_smallest_host_and_ships_its_procedures() {
 }
 
 #[test]
+fn packaged_examples_keep_the_selected_chapter() -> std::io::Result<()> {
+    let repo = root();
+    let skill = repo.join("skills/revayat-comic");
+    let files = fs::read_to_string(repo.join("install/skill-files.txt"))?;
+    for path in files.lines().filter(|path| path.ends_with(".md")) {
+        let text = fs::read_to_string(skill.join(path))?;
+        for line in text.lines() {
+            for argument in line.split("--doc ").skip(1) {
+                assert!(
+                    argument.starts_with(r#""$WORK/comic.json""#),
+                    "Use the selected chapter in {path}: {line}"
+                );
+            }
+        }
+        assert!(!text.contains("overview.png"), "{path}");
+        assert!(!text.contains("sheet*.png"), "{path}");
+    }
+    Ok(())
+}
+
+#[test]
+fn translation_guides_use_current_constraints_and_evidence() -> std::io::Result<()> {
+    let refs = root().join("skills/revayat-comic/references");
+    let voice = fs::read_to_string(refs.join("voice/index.md"))?;
+    assert!(voice.contains("Persian digits"));
+    assert!(!voice.contains("ASCII-digit"));
+    let worksheet = fs::read_to_string(refs.join("worksheet-translation.md"))?;
+    assert!(worksheet.contains("constraints.glossary"));
+    assert!(worksheet.contains("budget.truncated"));
+    assert!(!worksheet.contains("nearest-first"));
+    let roles = fs::read_to_string(refs.join("multi-agent-workflow.md"))?;
+    assert!(roles.contains("translation-log.md"));
+    assert!(roles.contains("references/delivery.md"));
+    assert!(!roles.contains("*.log.md"));
+    Ok(())
+}
+
+#[test]
 fn every_qa_registry_code_has_a_documented_recovery_action() {
     let guide = fs::read_to_string(root().join("skills/revayat-comic/SKILL.md")).unwrap();
     for codes in [

@@ -16,8 +16,10 @@ No download or system installation is needed.
 
 Use `persian` for source fidelity, dialogue and review. Use `persian-writing`
 with its writing-style and orthography references to choose the register for
-dialogue, thought, narration, captions and effects. The comic's ASCII-digit
-and glossary rules take precedence. Use the other guides for prose written in
+dialogue, thought, narration, captions and effects. Follow the locked glossary
+and the [comic's numeral policy](../../SKILL.md). Use Persian digits in translated
+text. Preserve exact URLs, emails, filenames, version strings and worksheet IDs.
+Keep standalone numeric artwork untouched. Use the other guides for prose written in
 their languages. Keep source transcription as read.
 
 Use the guidance on drafts. Compare any revision with the source and keep the

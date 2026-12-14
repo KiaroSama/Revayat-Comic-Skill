@@ -4,6 +4,7 @@ set -euo pipefail
 python -I -X utf8 - <<'PY'
 from hashlib import sha256
 import json
+import os
 from pathlib import Path, PurePosixPath
 import re
 import subprocess
@@ -24,7 +25,11 @@ assert [p for p in skill if p.count("/") == 2 and p.endswith("/SKILL.md")] == [s
 body = Path(skill_path).read_bytes().replace(b"\r\n", b"\n").split(b"\n---\n", 1)[1]
 if len(body) > 24_000:
     raise SystemExit(f"Antigravity loads 24000 bytes, but the skill body contains {len(body)}")
-print(f"Complete skill body: {len(body)} of 24000 bytes")
+budget = f"Complete skill body: {len(body)} of 24000 bytes ({24_000 - len(body)} bytes left)"
+print(budget)
+if summary := os.getenv("GITHUB_STEP_SUMMARY"):
+    with open(summary, "a", encoding="utf-8") as stream:
+        print(budget, file=stream)
 common = ["LICENSE", *skill]
 native = ".antigravity-plugin/plugin.json"
 portable_guide = "install/portable.md"
@@ -79,6 +84,10 @@ for flavor, entries in (("portable", portable), ("antigravity", [native])):
             assert output.read(name) == data, name
         assert json.loads(output.read("revayat-comic/plugin.json")) == (strict if flavor == "antigravity" else plugin)
         if flavor == "portable":
+            # Vibe reads the root manifest. OpenClaw prefers the Codex descriptor.
+            codex = json.loads(output.read("revayat-comic/.codex-plugin/plugin.json"))
+            assert all(codex[k] == plugin[k] for k in ("name", "version", "description"))
+            assert codex["skills"] == "./skills/"
             readme = output.read("revayat-comic/README.md").decode("utf-8")
             if len(readme.split()) < 40 or "revayat-comic doctor --json" not in readme:
                 raise SystemExit("The portable README must explain setup and usage in at least 40 words")

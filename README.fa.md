@@ -127,7 +127,7 @@ openssl dgst -sha256 revayat-comic-v2.1.8-linux-x64.zip
 
 ‏⁧در هرمس، افزونه را با `hermes plugins install KiaroSama/Revayat-Comic-Skill --no-enable` نصب کنید. بعد از بررسی، با `hermes plugins enable revayat-comic` فعالش کنید.⁩
 
-‏⁧[راهنمای نصب](install/README.md#install-a-plugin) روش نصب در کدکس، کرسر، جمنای، کیمی، موس، پی و اوپن‌کد و فهرست ۲۲ نامی را که نصب‌کننده می‌شناسد توضیح می‌دهد. برای هر برنامه فقط یک روش را انتخاب کنید.⁩
+‏⁧[راهنمای نصب](install/README.md#install-a-plugin) روش نصب در کدکس، کرسر، جمنای، کیمی، موس، پی، اوپن‌کد، Mistral Vibe و OpenClaw را توضیح می‌دهد. فهرست ۲۲ نامی که نصب‌کننده می‌شناسد هم در همین راهنما آمده است. برای هر برنامه فقط یک روش را انتخاب کنید.⁩
 
 در Claude Code:
 

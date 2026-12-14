@@ -16,8 +16,13 @@ struct Echo {
 
 #[test]
 fn initialization_reports_the_dispatching_application_version() {
-    let request = json!({"jsonrpc":"2.0", "id":1, "method":"initialize"});
+    let request = json!({
+        "jsonrpc":"2.0", "id":1, "method":"initialize",
+        "params":{"protocolVersion":"2025-06-18", "capabilities":{"future":{}},
+                  "clientInfo":{"name":"reader","version":"1.0"}}
+    });
     let reply = server::handle_rpc(&dispatcher(None), request).expect("initialize reply");
+    assert_eq!(reply["result"]["protocolVersion"], server::PROTOCOL_VERSION);
     assert_eq!(reply["result"]["serverInfo"]["version"], "2.3.4");
 }
 
@@ -310,6 +315,9 @@ fn mixed_batches_keep_request_order_and_skip_notifications() -> TestResult {
     assert_eq!(entries[6]["id"], large);
     let silent = json!([notification]);
     assert!(server::handle_rpc(&engine, silent.clone()).is_none());
+    let mut quiet = Vec::new();
+    server::run_stdio_server(&engine, Cursor::new(format!("{silent}\n")), &mut quiet)?;
+    assert!(quiet.is_empty());
     let ping = json!({"jsonrpc":"2.0","id":-1,"method":"ping"});
     let input = format!("{silent}\n[]\n{requests}\n{ping}\n");
     let mut output = Vec::new();
@@ -369,5 +377,40 @@ fn mcp_distinguishes_invalid_requests_from_stage_results() -> TestResult {
         listing["result"]["tools"][0]["inputSchema"]["properties"]["args"]["items"]["type"],
         json!(["string", "number"])
     );
+    Ok(())
+}
+
+#[test]
+fn bad_handshakes_and_cursors_do_not_break_the_next_request() -> TestResult {
+    let engine = dispatcher(None);
+    let mut request = json!({"jsonrpc":"2.0","id":1,"method":"initialize"});
+    let invalid = |msg| {
+        let reply = server::handle_rpc(&engine, msg).expect("protocol error");
+        assert_eq!(reply["id"], 1);
+        assert_eq!(reply["error"]["code"], -32602);
+        assert!(reply.get("result").is_none());
+    };
+    invalid(request.clone());
+    let params = json!({"protocolVersion":server::PROTOCOL_VERSION,"capabilities":{},
+                        "clientInfo":{"name":"reader","version":"1"}});
+    for (field, value) in [
+        ("protocolVersion", json!(false)),
+        ("capabilities", json!([])),
+        ("clientInfo", json!({"name":"reader"})),
+        ("clientInfo", json!({"name":123,"version":"1"})),
+    ] {
+        request["params"] = params.clone();
+        request["params"][field] = value;
+        invalid(request.clone());
+    }
+    let batch = json!([
+        {"jsonrpc":"2.0","id":2,"method":"tools/list","params":{"cursor":42}},
+        {"jsonrpc":"2.0","id":3,"method":"tools/list","params":{"cursor":"page"}},
+        {"jsonrpc":"2.0","id":4,"method":"ping"}
+    ]);
+    let replies = server::handle_rpc(&engine, batch).ok_or("missing replies")?;
+    assert_eq!(replies[0]["error"]["code"], -32602);
+    assert!(replies[1]["result"]["tools"].is_array());
+    assert_eq!(replies[2]["result"], json!({}));
     Ok(())
 }
