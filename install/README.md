@@ -165,11 +165,43 @@ files and size limits. It does not start these applications or upload a comic.
   accepts the directory at `templates/comics/revayat-comic/`. Check
   `ncl templates list` for `comics/revayat-comic`. A template is copied into
   a group when that group is created. Replacing the template leaves existing
-  groups alone.
+  groups alone. [Make the CLI available inside the group](#nanoclaw-group-cli).
 - [Perplexity Computer](https://www.perplexity.ai/help-center/en/articles/2026100802-create-or-upload-a-custom-plugin)
   accepts a custom plugin ZIP. Select the signed portable ZIP after local
   verification. Keep chapters and credentials out of the upload. Running
   the workflow still requires access to the matching CLI and the images.
+
+### NanoClaw group CLI
+
+The template supplies the skill. The group runs in a Linux container with
+its own `PATH`. Checking the host CLI alone tells you nothing about the
+container. If the agent image already includes the matching CLI, skip the
+mount and run the in-group check below.
+
+Otherwise, on the host, extract the verified Linux ZIP for the container's
+CPU to a dedicated location such as `/srv/revayat`. Check that
+`/srv/revayat/bin/revayat-comic` is executable. Follow the
+[NanoClaw mount policy](https://docs.nanoclaw.dev/operate/hardening) to
+allow only this binary directory, read-only. NanoClaw blocks `~/.local/bin`
+by default. Once the group exists, set `GROUP_ID` to its ID and run these
+commands **on the host**.
+
+```sh
+ncl groups config add-mount --id "$GROUP_ID" --host /srv/revayat/bin --container revayat-cli --ro
+ncl groups restart --id "$GROUP_ID"
+```
+
+In the **group's shell**, add the mount to the command environment. Keep
+that path in the agent's environment for subsequent commands.
+
+```sh
+export PATH="/workspace/extra/revayat-cli:$PATH"
+revayat-comic doctor --json
+```
+
+Require `"ok": true` before importing a chapter. A read-only installation
+can send diagnostics to stderr when it cannot create a log beside the CLI.
+Keep the writable chapter directory separate from the mounted binaries.
 
 ### Gemini CLI with a local copy
 
