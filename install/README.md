@@ -32,7 +32,8 @@ Version pins below apply to the host checks, not to the CLI's runtime.
 
 | Client or package | Hosted environment and check | What still needs a client session |
 | --- | --- | --- |
-| Claude Code 2.1.346, Antigravity 1.5.30 | Ubuntu x64, Claude directory checks and native Antigravity validation on extracted files | Trust prompts and activation |
+| Claude Code 2.1.347, Antigravity 1.5.30 | Ubuntu x64, Claude directory validation, marketplace install and removal, native Antigravity validation | Trust prompts and activation |
+| Cline Core 0.2.2 | Ubuntu x64, SDK discovery, full instructions, resources, upgrade, disable, restore and removal | IDE activation |
 | Hermes 1.0.4, Pi 1.10.0 | Ubuntu x64, upstream portable loader and fresh Pi resource listing with install and removal | Interactive commands |
 | OpenCode 2.5.1 and 1.19.6 | Ubuntu x64, project API and legacy debug listing from another directory | Model invocation |
 | Kiro CLI 3.10.2, Muse Code 1.4.28-R10562.1 | Ubuntu x64, local Power and generated catalog in isolated profiles | Editor activation |
@@ -130,6 +131,45 @@ On v1, use the singular `plugin` array with the local entry
 `file:///absolute/path/to/Revayat-Comic-Skill/integrations/opencode/v1.ts`.
 The v1 adapter adds the skills directory once. Neither version edits messages.
 The standalone installer also works without the adapter.
+
+### Shared Agent Plugins directory
+
+The portable archive includes the [Agent Plugins 1.0 manifest](../plugin.json).
+After verification, place the whole extracted directory at
+`~/.agents/plugins/revayat-comic/`. The next file down must be
+`plugin.json`. A user-level installation can be visible to several clients.
+Review the folder before placing it there and avoid a second standalone copy.
+
+| Client | Discovery and scope |
+| --- | --- |
+| [Cline Core](https://github.com/cline/cline/blob/v4.1.28/sdk/packages/core/src/extensions/agent-plugin/loader.ts) | The SDK scans the user directory. Expect one plugin and one main skill. The separate `--agent cline` installer writes a standalone skill. |
+| [OpenHands SDK](https://github.com/OpenHands/software-agent-sdk/blob/v1.70.0/openhands-sdk/openhands/sdk/plugin/discovery.py) | For a project-only install, use `<project>/.agents/plugins/revayat-comic/` instead. Start a new conversation from that project. |
+| [Goose](https://github.com/block/goose/blob/v1.63.0/documentation/docs/guides/context-engineering/plugins.md#plugin-locations) | The project directory works here too. Update manually copied folders yourself. A recursive listing may also show the voice guides. |
+| [Command Code](https://commandcode.ai/docs/plugins) | Run `cmd plugins list`. For a private copy outside the shared directory, use `cmd plugins add ./revayat-comic` from the extracted directory's parent. Remove that copy with `cmd plugins remove revayat-comic`. |
+
+Close the clients before upgrading. Move the old folder **outside** the
+search path, put the verified replacement at the same path and reopen.
+Check that the main skill reaches step 11 and opens `references/delivery.md`
+and `assets/fonts/Vazir-Regular.ttf`. To restore, swap the saved directory
+back. To remove a manual copy, move it outside the search path and restart.
+
+### Other Agent Plugins workflows
+
+These instructions follow the client documentation. CI checks the portable
+files and size limits. It does not start these applications or upload a comic.
+
+- [Nanobot](https://github.com/HKUDS/nanobot/blob/v0.5.1/nanobot/agent/plugins.py)
+  discovers `<workspace>/plugins/revayat-comic/`. Review and enable it in
+  Apps. A changed package needs fresh approval. Disable it before removal.
+- [NanoClaw](https://github.com/nanocoai/nanoclaw/blob/v2026.11.0/docs/templates.md#the-template-ref)
+  accepts the directory at `templates/comics/revayat-comic/`. Check
+  `ncl templates list` for `comics/revayat-comic`. A template is copied into
+  a group when that group is created. Replacing the template leaves existing
+  groups alone.
+- [Perplexity Computer](https://www.perplexity.ai/help-center/en/articles/2026100802-create-or-upload-a-custom-plugin)
+  accepts a custom plugin ZIP. Select the signed portable ZIP after local
+  verification. Keep chapters and credentials out of the upload. Running
+  the workflow still requires access to the matching CLI and the images.
 
 ### Gemini CLI with a local copy
 

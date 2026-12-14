@@ -28,6 +28,80 @@ check_resources() {
 }
 
 case "${2:?Select one host}" in
+claude)
+# Register the extracted marketplace in a disposable profile.
+export CLAUDE_CONFIG_DIR="$HOME/.claude"
+id=revayat-comic@revayat-comic-skill
+claude plugin marketplace add "$portable"
+claude plugin install "$id" --scope user
+claude plugin list --json > installed.json
+installed=$(jq -er --arg id "$id" '
+    map(select(.id == $id)) | select(length == 1) | .[0]
+    | select(.enabled and .scope == "user" and ((.errors // []) | length == 0))
+    | .readFromFolder // .installPath' installed.json)
+[[ $(jq -er .version "$installed/.claude-plugin/plugin.json") == "$version" ]]
+check_resources "$installed/skills/revayat-comic"
+claude plugin uninstall "$id" --scope user
+claude plugin list --json | jq -e --arg id "$id" 'all(.[]; .id != $id)'
+claude plugin marketplace remove revayat-comic-skill
+;;
+cline)
+# Use Cline's Agent Plugins search path, separate from its executable plugins.
+echo "Cline Core 0.2.2 / Agent Plugins discovery and rollback"
+npm install --prefix "$scratch" --ignore-scripts --no-save --no-fund --no-audit @cline/core@0.2.2
+cat > "$scratch/discover.mts" <<'CLINE'
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { loadAgentPluginPackages, parseAgentSkillMarkdown } from "@cline/core";
+
+const [root, version, original, state] = process.argv.slice(2);
+const name = "revayat-comic";
+const { plugins, skills, mcpServers, diagnostics } = await loadAgentPluginPackages(
+    state === "disabled" ? { disabledPluginNames: [name] } : {},
+);
+assert.deepEqual(diagnostics, []);
+assert.deepEqual(mcpServers, []);
+if (state === "removed" || state === "disabled") {
+    assert.deepEqual(plugins, []);
+    assert.deepEqual(skills, []);
+} else {
+    assert.deepEqual(plugins.map(p => p.manifest.name), [name]);
+    assert.equal(plugins[0].manifest.version, version);
+    assert.deepEqual(skills.map(s => s.metadata.name), [name]);
+    const [skill] = skills;
+    assert.equal(skill.filePath, join(root, "skills", name, "SKILL.md"));
+    assert.equal(skill.metadata.metadata?.version, version);
+    const parsed = parseAgentSkillMarkdown(readFileSync(skill.filePath, "utf8"), name);
+    const body = readFileSync(original, "utf8").replace(/^---\n[\s\S]*?\n---\n/, "").trim();
+    assert(body.includes("## Step 11: Export and report"));
+    assert.equal(parsed.instructions, state === "custom" ? body + "\nLocal customization." : body);
+}
+console.log("Cline", state, skills.map(skill => skill.filePath));
+CLINE
+tools="$repo/integrations/opencode/node_modules"
+"$tools/.bin/tsc" --noEmit --strict --target ES2023 --module preserve --skipLibCheck \
+    --typeRoots "$tools/@types" --types node "$scratch/discover.mts"
+active="$HOME/.agents/plugins/revayat-comic"
+entry=skills/revayat-comic/SKILL.md
+cline_listing() {
+    timeout -k 5s 60s node "$scratch/discover.mts" "$active" "$version" "$repo/$entry" "$1"
+}
+mkdir -p "$(dirname "$active")"
+cp -R "$portable" "$active"
+sed -i '$aLocal customization.' "$active/$entry"
+cline_listing custom
+mv "$active" "$scratch/backup"
+cp -R "$portable" "$active"
+cline_listing current
+check_resources "$active/skills/revayat-comic"
+cline_listing disabled
+mv "$active" "$scratch/upgrade"
+mv "$scratch/backup" "$active"
+cline_listing custom
+mv "$active" "$scratch/removed"
+cline_listing removed
+;;
 hermes)
 # Load the official Hermes compatibility module without starting a model session.
 echo "Hermes Agent 1.0.4 / Agent Plugins loader"

@@ -121,7 +121,7 @@ with the exact archive and signature filenames.
 
 For GitHub Copilot, run `copilot plugin marketplace add KiaroSama/Revayat-Comic-Skill` and then `copilot plugin install revayat-comic@revayat-comic-skill`. For Hermes, run `hermes plugins install KiaroSama/Revayat-Comic-Skill --no-enable`, review the entry and enable it with `hermes plugins enable revayat-comic`.
 
-The [installation guide](install/README.md#install-a-plugin) covers Codex, Cursor, Antigravity, Kimi, Devin, Muse, Pi, OpenCode, Gemini CLI, Mistral Vibe, OpenClaw and other hosts. It also lists all 22 names accepted by the standalone installer. Pick one method per host.
+The [installation guide](install/README.md#install-a-plugin) covers Codex, Cursor, Antigravity, Kimi, Devin, Muse, Pi, OpenCode, Gemini CLI, Mistral Vibe, OpenClaw and other hosts. Cline Core, OpenHands, Goose and Command Code can use [one shared plugin directory](install/README.md#shared-agent-plugins-directory). The [standalone installer](install/README.md#standalone-destinations) accepts 22 names. Pick one method per host.
 
 In Claude Code:
 
@@ -242,7 +242,10 @@ gh workflow run ci.yml --ref main
 
 Tests generate synthetic fixtures. CI verifies all four 64-bit Linux and Windows targets and checks plugin manifest versions. Separate workflows run CodeQL, Gitleaks, Semgrep and dependency review.
 
-The [dependency audit](.github/workflows/dependency-audit.yml) runs `cargo audit --deny yanked` against `Cargo.lock`. It reports `ttf-parser 0.25.1` as unmaintained. The locked `cosmic-text 0.19.0` requires `fontdb 0.23`, which still uses it. `fontdb 0.24.0` removed that dependency. [RustSec advisory RUSTSEC-2026-0192](https://rustsec.org/advisories/RUSTSEC-2026-0192.html)
+The [dependency audit](.github/workflows/dependency-audit.yml) runs `cargo audit --deny yanked` against `Cargo.lock`. Two unmaintained dependencies remain. Neither advisory lists a patched version.
+
+- On Windows, `rars 0.13.4` needs `chrono ^0.4.45` even with default features off. The lockfile resolves [`chrono 0.4.46`](https://rustsec.org/advisories/RUSTSEC-2026-0543.html). Check RAR import before replacing the reader.
+- Persian text layout still brings in `ttf-parser 0.25.1`. The locked `cosmic-text 0.19.0` requires `fontdb 0.23`, which still uses it. `fontdb 0.24.0` removed that dependency. [RustSec advisory RUSTSEC-2026-0192](https://rustsec.org/advisories/RUSTSEC-2026-0192.html)
 
 ## Author
 

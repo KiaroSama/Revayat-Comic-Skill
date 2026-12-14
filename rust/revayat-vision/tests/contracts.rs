@@ -187,12 +187,12 @@ fn worksheet_output_is_consumable_by_the_translation_reader()
         kind: "speech".into(),
         orientation: "horizontal".into(),
         source: "First\r\n# margin\r@@ +extra".into(),
-        persian: "سلام\n\nkeep: yes\n\\دوباره".into(),
-        notes: "Ask the editor\nfa: literal\n# scheme: 0".into(),
+        persian: "  سلام  \n\nkeep: yes\nnotes: literal dialogue\n\\دوباره  ".into(),
+        notes: "  Ask the editor\nfa: literal\n# scheme: 0\n  \\draft  ".into(),
     };
     fn render(regions: &[sheet::WorksheetRegion]) -> Result<String> {
         sheet::page_worksheet(&sheet::Worksheet {
-            title: "Test",
+            title: "content-fingerprint: Day 1",
             page_id: "p0001",
             page_number: 1,
             page_count: 1,
@@ -206,11 +206,14 @@ fn worksheet_output_is_consumable_by_the_translation_reader()
     }
     let text = render(std::slice::from_ref(&region))?;
     let parsed = revayat_ir::worksheet::parse(&text)?;
+    assert!(text.contains("# title: content-fingerprint: Day 1, page p0001 (1 of 1)"));
+    assert!(parsed.content_fingerprint.is_none());
     assert_eq!(parsed.fingerprint.as_deref(), Some("original"));
     assert_eq!(parsed.scheme.as_deref(), Some("2"));
     assert_eq!(parsed.blocks.len(), 1);
     let block = &parsed.blocks[0];
     revayat_ir::replies::validate(block)?;
+    assert_eq!(block.value("box"), None);
     assert_eq!(block.value("fa"), Some(region.persian.as_str()));
     assert_eq!(block.value("src"), Some("First\n# margin\n@@ +extra"));
     assert_eq!(block.notes, [region.notes.as_str()]);
@@ -224,7 +227,15 @@ fn worksheet_output_is_consumable_by_the_translation_reader()
     region.id = "+missed".into();
     let added = revayat_ir::worksheet::parse(&render(std::slice::from_ref(&region))?)?;
     assert_eq!(added.blocks[0].value("box"), Some("3 4 20 30"));
-    region.id = "page:unsupported".into();
-    assert!(render(std::slice::from_ref(&region)).is_err());
+    for (id, kind, orientation) in [
+        ("page:unsupported", "speech", "horizontal"),
+        ("p0001_r001", "unsupported", "horizontal"),
+        ("p0001_r001", "speech", "diagonal"),
+    ] {
+        region.id = id.into();
+        region.kind = kind.into();
+        region.orientation = orientation.into();
+        assert!(render(std::slice::from_ref(&region)).is_err());
+    }
     Ok(())
 }

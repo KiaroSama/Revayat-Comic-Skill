@@ -47,6 +47,16 @@ fn status_validates_the_selection_before_reading_any_reply() -> Result<(), IrErr
         "unknown_pages"
     );
     assert!(worksheet::status(&path, Some(&dir)).is_err());
+    assert_eq!(
+        fs::read_to_string(dir.join("p0001.done.txt"))?,
+        reply(&doc.pages[0])
+    );
+    assert_eq!(fs::read(dir.join("p0002.done.txt"))?, [0xff]);
+    fs::remove_file(dir.join("p0002.done.txt"))?;
+    fs::remove_file(dir.join("p0001.done.txt"))?;
+    let reversed = status(&["p0002".into(), "p0001".into(), "p0002".into()])?;
+    assert_eq!(reversed.pending, ["p0001", "p0002"]);
+    assert_eq!(worksheet::status(&path, Some(&dir))?, reversed);
     assert_eq!(fs::read(&path)?, before);
     Ok(())
 }
@@ -173,5 +183,101 @@ fn generated_fields_preserve_literal_spacing_and_escape_markers() -> Result<(), 
         assert_eq!(parsed.blocks[0].value("fa"), Some(text));
         assert!(!parsed.blocks[0].affirmative("keep"));
     }
+    Ok(())
+}
+
+#[test]
+fn removing_metadata_keeps_the_blank_line_between_two_persian_lines() -> Result<(), IrError> {
+    for before in ["\r", "\n", "\r\n"] {
+        for after in ["\r", "\n", "\r\n"] {
+            let tmp = tempfile::tempdir()?;
+            let doc = chapter(tmp.path())?;
+            let path = tmp.path().join("comic.json");
+            let file = tmp.path().join("worksheets/p0001.done.txt");
+            let raw = format!(
+                "@@ +new speech horizontal\nbox: 1 2 30 24\nfa: سلام{before}# fingerprint: {}\n{after}دوباره\nnote: retain this",
+                ir::page_fingerprint(&doc.pages[0])
+            );
+            let parsed = worksheet::parse(&raw)?;
+            assert_eq!(parsed.blocks[0].value("fa"), Some("سلام\n\nدوباره"));
+            ir::write_text(&file, &raw)?;
+            let merge = || worksheet::merge_document(&path, None, Some(&page_one()), false);
+            assert_eq!(merge()?, ["p0001"]);
+            let stamped = fs::read_to_string(&file)?;
+            assert_eq!(worksheet::parse(&stamped)?.blocks, parsed.blocks);
+            let saved = fs::read(&path)?;
+            let chapter = ir::load_doc(&path)?;
+            let region = &chapter.pages[0].regions[0];
+            assert_eq!(region.target_text, "سلام\n\nدوباره");
+            assert_eq!(region.review, ["retain this"]);
+            assert_eq!(worksheet::status(&path, None)?.merged, ["p0001"]);
+            assert!(merge()?.is_empty());
+            assert_eq!(fs::read_to_string(&file)?, stamped);
+            ir::write_text(&file, &raw)?;
+            worksheet::reconcile_document(&path, None, &page_one())?;
+            assert_eq!(fs::read_to_string(&file)?, stamped);
+            assert_eq!(fs::read(&path)?, saved);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn stamp_like_titles_stay_in_the_reply() -> Result<(), IrError> {
+    let tmp = tempfile::tempdir()?;
+    let mut doc = chapter(tmp.path())?;
+    doc.meta.insert("title".into(), "scheme: Day 1".into());
+    let path = tmp.path().join("comic.json");
+    ir::save_doc(&doc, &path)?;
+    let file = tmp.path().join("worksheets/p0001.done.txt");
+    let mut raw = worksheet::page_worksheet(&doc, &doc.pages[0]);
+    raw.push_str("@@ +new speech horizontal\nbox: 1 2 30 24\nfa: سلام");
+    ir::write_text(&file, &raw)?;
+    worksheet::merge_document(&path, None, Some(&page_one()), false)?;
+    let stamped = fs::read_to_string(&file)?;
+    assert!(stamped.contains("# title: scheme: Day 1 | page p0001"));
+    worksheet::reconcile_document(&path, None, &page_one())?;
+    assert_eq!(fs::read_to_string(file)?, stamped);
+    Ok(())
+}
+
+#[test]
+fn dialogue_only_legacy_retry_requires_the_original_bytes_and_location() -> Result<(), IrError> {
+    let tmp = tempfile::tempdir()?;
+    let mut doc = chapter(tmp.path())?;
+    doc.pages[0].regions.push(revayat_ir::RegionRecord {
+        id: "p0001_r001".into(),
+        kind: "speech".into(),
+        orientation: "horizontal".into(),
+        bbox: [1, 2, 30, 24],
+        ..Default::default()
+    });
+    let path = tmp.path().join("comic.json");
+    ir::save_doc(&doc, &path)?;
+    let raw = format!(
+        "# fingerprint: {}\r# scheme: 2\r@@ p0001_r001 speech horizontal\rfa: سلام",
+        ir::page_fingerprint(&doc.pages[0])
+    );
+    let folder = tmp.path().join("worksheets");
+    let file = folder.join("p0001.done.txt");
+    let merge = |dir: &Path| worksheet::merge_document(&path, Some(dir), Some(&page_one()), false);
+    ir::write_text(&file, &raw)?;
+    assert_eq!(merge(&folder)?, ["p0001"]);
+    let saved = fs::read(&path)?;
+    let stamped = fs::read_to_string(&file)?;
+    assert!(stamped.contains("# content-fingerprint: "));
+    ir::write_text(&file, &format!("{raw}\r# new comment"))?;
+    assert_eq!(merge(&folder).unwrap_err().code(), "stale-worksheets");
+    ir::write_text(&file, &raw)?;
+    let moved = tmp.path().join("new location");
+    fs::rename(&folder, &moved)?;
+    assert_eq!(merge(&moved).unwrap_err().code(), "stale-worksheets");
+    fs::rename(&moved, &folder)?;
+    assert_eq!(fs::read_to_string(&file)?, raw);
+    assert_eq!(worksheet::status(&path, None)?.stale, ["p0001"]);
+    assert!(merge(&folder)?.is_empty());
+    assert_eq!(fs::read_to_string(&file)?, stamped);
+    assert_eq!(worksheet::status(&path, None)?.merged, ["p0001"]);
+    assert_eq!(fs::read(&path)?, saved);
     Ok(())
 }

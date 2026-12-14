@@ -24,6 +24,17 @@ The workflow starts in `skills/revayat-comic/SKILL.md`. Keep your scans,
 workspace and output outside the plugin directory. To roll back an upgrade,
 restore the previous verified plugin and its matching CLI together.
 
+## Use the Agent Plugins directory
+
+Cline Core, OpenHands, Goose and Command Code can read this folder from
+`~/.agents/plugins/revayat-comic/`. Check that `plugin.json` is directly
+inside it. This location can expose the plugin to several clients. Choose
+one installation per client. Keep backups outside the discovery directory.
+
+Nanobot uses `<workspace>/plugins/revayat-comic/` and needs explicit
+approval. For project-only options, NanoClaw templates and custom ZIP
+imports, see the [client guide](https://github.com/KiaroSama/Revayat-Comic-Skill/blob/main/install/README.md#shared-agent-plugins-directory).
+
 ## Install from the Claude Code marketplace
 
 For a persistent installation on Claude Code 2.1.275 or later, use this

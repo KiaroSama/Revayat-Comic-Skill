@@ -48,6 +48,10 @@ Retry the ordinary `worksheet merge` after resolving the IO failure. Accepted
 text and its receipt commit together in the document. The receipt binds the
 consumed reply to its verified old/new page mapping, so retry can finish a failed
 header update without reapplying the Persian or undoing normalization.
+Even if only the dialogue changed, a missing content stamp can leave an
+accepted reply marked `stale`. Retry with the exact original bytes at the
+recorded location before editing comments or moving the folder. A failed
+validation on another selected page leaves the queued repair untouched.
 
 Context progress compares a well-formed accepted receipt's page identity separately
 from today's glossary/header constraints. Normal terminology, title-policy or language
@@ -66,7 +70,9 @@ the worksheet directory first. A copy left in place still blocks the build.
 Keep a backup of the chapter too. If an older merge left only a header, the
 accepted text may still be in `comic.json`. Build a fresh worksheet from that
 document and compare its text with the original reply, overview and crop sheets.
-A rebuild cannot recover uncommitted edits without another copy.
+Compare each accepted region and its notes with your backups. Restore missing
+comments from the original reply when available. A header repair cannot
+reconstruct discarded comments or unsaved edits.
 
 ```bash
 revayat-comic worksheet build --doc "$WORK/comic.json" --worksheets "$WORK/worksheets" --pages p0003

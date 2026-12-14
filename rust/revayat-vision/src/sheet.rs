@@ -58,7 +58,7 @@ pub fn page_worksheet(sheet: &Worksheet<'_>) -> Result<String> {
     };
     let scheme = revayat_ir::worksheet::STAMP_SCHEME;
     let mut text = format!(
-        "# {title}, page {} ({} of {})\n# fingerprint: {}\n# scheme: {scheme}\n# Page size: {w} × {h} px. Reading direction: {}.\n# Overview scale: {:.6}. Divide overview coordinates by this scale.\n# Read the overview and crop sheets before translating.\n# Put OCR in src:, exact logical Persian in fa:, and context in note:.\n# Use @@ +slug kind orientation and box: x y w h for a missed region.\n",
+        "# title: {title}, page {} ({} of {})\n# fingerprint: {}\n# scheme: {scheme}\n# Page size: {w} × {h} px. Reading direction: {}.\n# Overview scale: {:.6}. Divide overview coordinates by this scale.\n# Read the overview and crop sheets before translating.\n# Put OCR in src:, exact logical Persian in fa:, and context in note:.\n# Use @@ +slug kind orientation and box: x y w h for a missed region.\n",
         sheet.page_id,
         sheet.page_number,
         sheet.page_count,

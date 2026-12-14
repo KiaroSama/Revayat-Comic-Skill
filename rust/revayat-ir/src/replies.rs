@@ -118,6 +118,11 @@ pub(crate) fn restamp(raw: &str, stamp: &str, content: &str) -> String {
     );
     for (line, suffix) in lines {
         if stamp_field(line).is_none() {
+            // Removing a stamp between a bare CR and an LF-only blank would
+            // turn two separators into one CRLF. Keep a comment at the join.
+            if line.is_empty() && suffix == "\n" && output.ends_with('\r') {
+                output.push_str("#\n");
+            }
             output.push_str(line);
             output.push_str(suffix);
         }

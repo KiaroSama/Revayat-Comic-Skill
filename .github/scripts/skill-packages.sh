@@ -84,6 +84,20 @@ for flavor, entries in (("portable", portable), ("antigravity", [native])):
             assert output.read(name) == data, name
         assert json.loads(output.read("revayat-comic/plugin.json")) == (strict if flavor == "antigravity" else plugin)
         if flavor == "portable":
+            # Check the four catalogs in the archive that users actually install.
+            assert len(members) <= 1000 and sum(map(len, members.values())) <= 20_000_000
+            assert sum(name.endswith("/SKILL.md") for name in members) <= 32
+            for directory in (".agents/plugins", ".github/plugin", ".claude-plugin", ".cursor-plugin"):
+                catalog = json.loads(output.read(f"revayat-comic/{directory}/marketplace.json"))
+                assert catalog["name"] == "revayat-comic-skill", directory
+                entry, = catalog["plugins"]
+                assert entry["name"] == plugin["name"], directory
+                if directory == ".agents/plugins":
+                    assert entry["source"] == {"source": "url", "url": plugin["repository"] + ".git"}
+                else:
+                    assert entry["source"] == "./" and entry["description"] == plugin["description"]
+                if directory in (".claude-plugin", ".github/plugin"):
+                    assert entry["version"] == version, directory
             # Vibe reads the root manifest. OpenClaw prefers the Codex descriptor.
             codex = json.loads(output.read("revayat-comic/.codex-plugin/plugin.json"))
             assert all(codex[k] == plugin[k] for k in ("name", "version", "description"))

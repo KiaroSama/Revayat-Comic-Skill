@@ -129,7 +129,7 @@ openssl dgst -sha256 revayat-comic-v2.1.9-linux-x64.zip
 
 ‏⁧در هرمس، افزونه را با `hermes plugins install KiaroSama/Revayat-Comic-Skill --no-enable` نصب کنید. بعد از بررسی، با `hermes plugins enable revayat-comic` فعالش کنید.⁩
 
-‏⁧[راهنمای نصب](install/README.md#install-a-plugin) روش نصب در کدکس، کرسر، جمنای، کیمی، موس، پی، اوپن‌کد، Mistral Vibe و OpenClaw را توضیح می‌دهد. فهرست ۲۲ نامی که نصب‌کننده می‌شناسد هم در همین راهنما آمده است. برای هر برنامه فقط یک روش را انتخاب کنید.⁩
+‏⁧[راهنمای نصب](install/README.md#install-a-plugin) روش نصب در کدکس، کرسر، جمنای، کیمی، موس، پی، اوپن‌کد، Mistral Vibe و OpenClaw را توضیح می‌دهد. برای Cline Core، OpenHands، Goose و Command Code می‌توانید از [یک پوشهٔ مشترک](install/README.md#shared-agent-plugins-directory) استفاده کنید. [نصب‌کنندهٔ مستقل](install/README.md#standalone-destinations) ۲۲ نام را می‌شناسد. برای هر برنامه فقط یک روش را انتخاب کنید.⁩
 
 در Claude Code:
 
@@ -265,7 +265,11 @@ gh workflow run ci.yml --ref main
 
 ‏⁧آزمون‌ها از نمونه‌های ساختگی استفاده می‌کنند. گردش‌کار CI هر چهار هدف ۶۴ بیتی لینوکس و ویندوز را می‌سنجد و نسخهٔ مانیفست‌های افزونه را بررسی می‌کند. گردش‌کارهای جداگانه CodeQL، Gitleaks، Semgrep و بررسی وابستگی‌ها را اجرا می‌کنند.⁩
 
-‏⁧گردش‌کار [ممیزی وابستگی‌ها](.github/workflows/dependency-audit.yml) فرمان `cargo audit --deny yanked` را روی `Cargo.lock` اجرا می‌کند و در صورت وجود نسخهٔ پس‌گرفته‌شده خطا می‌دهد. هشدار نگهداری `ttf-parser 0.25.1` همچنان گزارش می‌شود. این وابستگی از `fontdb 0.23` می‌آید که `cosmic-text 0.19.0` به آن نیاز دارد. نسخهٔ `fontdb 0.24.0` این وابستگی را حذف کرده است. [هشدار RustSec](https://rustsec.org/advisories/RUSTSEC-2026-0192.html)⁩
+‏⁧گردش‌کار [ممیزی وابستگی‌ها](.github/workflows/dependency-audit.yml) فرمان `cargo audit --deny yanked` را روی `Cargo.lock` اجرا می‌کند و در صورت وجود نسخهٔ پس‌گرفته‌شده خطا می‌دهد. دو وابستگی دیگر نگهداری نمی‌شوند و برای هیچ‌کدام نسخهٔ اصلاح‌شده‌ای معرفی نشده است.⁩
+
+‏⁧در ویندوز، `rars 0.13.4` حتی با غیرفعال بودن امکانات پیش‌فرض به `chrono ^0.4.45` نیاز دارد. نسخهٔ ثبت‌شده در `Cargo.lock` همان [`chrono 0.4.46`](https://rustsec.org/advisories/RUSTSEC-2026-0543.html) است. پیش از جایگزینی این کتابخانه باید خواندن فایل‌های RAR را بررسی کرد.⁩
+
+‏⁧برای حروف‌چینی فارسی هنوز از `ttf-parser 0.25.1` استفاده می‌شود. این وابستگی از `fontdb 0.23` می‌آید که `cosmic-text 0.19.0` به آن نیاز دارد. نسخهٔ `fontdb 0.24.0` این وابستگی را حذف کرده است. [هشدار RustSec](https://rustsec.org/advisories/RUSTSEC-2026-0192.html)⁩
 
 ## نویسنده
 

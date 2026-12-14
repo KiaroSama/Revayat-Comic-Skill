@@ -81,7 +81,7 @@ jobs:
           CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
         run: |
           npm install --prefix "$RUNNER_TEMP/claude" --no-save --no-audit --no-fund --ignore-scripts \
-            @anthropic-ai/claude-code-linux-x64@2.1.346
+            @anthropic-ai/claude-code-linux-x64@2.1.347
           export PATH="$RUNNER_TEMP/claude/node_modules/@anthropic-ai/claude-code-linux-x64:$PATH"
           claude plugin validate .
           echo "$RUNNER_TEMP/claude/node_modules/@anthropic-ai/claude-code-linux-x64" >> "$GITHUB_PATH"
@@ -155,6 +155,14 @@ jobs:
       - name: Validate the extracted Antigravity plugin
         if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
         run: bash .github/scripts/check-antigravity.sh
+      - name: Install and remove the local Claude marketplace
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
+        env:
+          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
+        run: bash .github/scripts/check-hosts.sh "$PORTABLE" claude
+      - name: Verify the Cline Agent Plugins loader
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
+        run: bash .github/scripts/check-hosts.sh "$PORTABLE" cline
       - name: Verify the Hermes portable loader
         if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
         run: bash .github/scripts/check-hosts.sh "$PORTABLE" hermes

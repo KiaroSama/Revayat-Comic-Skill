@@ -53,12 +53,14 @@ check_skill() {
   local path
   path=$(jq -er '(if type == "array" then . else .data end)
     | map(select(.name == "revayat-comic"))
-    | select(length == 1) | .[0] | select(.content | contains("# Revayat Comic"))
+    | select(length == 1) | .[0] | select(.content | contains("# Revayat Comic")
+      and contains("## Step 11: Export and report") and contains("references/recovery.md"))
     | .path // .location' "$1") ||
     { echo "Expected one Revayat skill with its full content in $1" >&2; exit 1; }
   [[ $(realpath -e -- "$path") == "$root/$main/SKILL.md" ]] ||
     { echo "Unexpected skill location in $1" >&2; exit 1; }
   cmp "$(dirname "$path")/$reference" "$source_root/$main/$reference"
+  cmp "$(dirname "$path")/references/delivery.md" "$source_root/$main/references/delivery.md"
   cmp "$(dirname "$path")/$font" "$source_root/$main/$font"
 }
 
