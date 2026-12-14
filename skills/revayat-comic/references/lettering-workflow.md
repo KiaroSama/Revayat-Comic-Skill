@@ -26,7 +26,19 @@ revayat-comic falint fix --doc "$WORK/comic.json"
 
 Both commands use Persian digits by default. If the title calls for
 `--digits latin` or `--digits keep`, append that option to every check and fix.
-Compare the worksheet and rendered page against the selected policy. If a Persian sentence
+Compare the worksheet and rendered page against the selected policy.
+
+Strict QA runs independently of the lint options. With `--digits keep`, an
+approved Arabic-Indic number such as `١٥` can still trigger `arabic-forms`.
+Check every digit and letter in the flagged region against the approved text.
+Fix unintended Arabic letter forms first. If the digits are intentional and
+the rest of the region is correct, enter `reviewed: arabic-forms` in that
+region of the current reply worksheet. Retain other valid codes on the same
+line, separated by commas. Merge the reply and rerun strict QA. Review any
+changed source or target again. An acknowledgement never waives the layout,
+glyph or artwork checks.
+
+If a Persian sentence
 starts with an English word, put U+2067 (RLI) before the sentence and U+2069
 (PDI) after it. Both linters add only missing isolation; keep pure English and
 Persian-leading sentences unwrapped.

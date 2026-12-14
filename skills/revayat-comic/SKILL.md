@@ -218,7 +218,7 @@ it cannot waive pixel, glyph, geometry, freshness or package integrity failures.
 | `text-not-rendered` | Text has no valid visible rendered placement. | Resolve fit or missing placement evidence and rerun typeset. |
 | `tight-line-spacing` | Line spacing is below the required readability floor. | Reflow with the required spacing; review a full/short variant if necessary. |
 | `low-contrast` | Text and its background lack sufficient contrast. | Match the balloon polarity and use a readable approved style. |
-| `arabic-forms` | Arabic letter variants or digits outside the selected style remain. | Run `falint fix`, then review intentional quotations before a named acknowledgement. |
+| `arabic-forms` | Arabic letter variants or Arabic-Indic digits remain. | Correct unintended forms. For approved digits under `--digits keep`, follow the [step 7 review](references/lettering-workflow.md) before recording `reviewed: arabic-forms`. |
 | `double-punctuation` | Repeated punctuation needs correction. | Correct it in the worksheet and rerun the linter. |
 | `guillemets` | Persian quotation marks are unbalanced. | Restore paired quotes and check logical order. |
 | `latin-quotes` | Latin quotes remain in Persian dialogue. | Use Persian quotes unless the exact quotation was intentionally reviewed. |

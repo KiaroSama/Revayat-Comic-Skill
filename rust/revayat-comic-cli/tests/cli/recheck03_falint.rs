@@ -350,3 +350,46 @@ fn public_text_editors_preserve_unicode_paths_and_complete_scientific_quantities
         assert_eq!(fs::read_to_string(voice).unwrap(), *expected);
     }
 }
+
+#[test]
+fn keeping_arabic_indic_digits_requires_review_of_the_exact_worksheet_text() {
+    let fixture = imported();
+    let mut doc = document(&fixture);
+    let page = doc["pages"][0]["id"].as_str().unwrap().to_owned();
+    let approved = "عدد ١٥";
+    doc["pages"][0]["regions"] = json!([{
+        "id":format!("{page}r001"), "kind":"caption", "bbox":[30,30,220,120],
+        "source_text":"Number 15", "target_text":approved, "locked":true
+    }]);
+    write_document(&fixture, &doc);
+    success(&fixture.run(&["falint", "fix", "--doc", DOC, "--digits", "keep"], b""));
+    for stage in ["mask", "crops", "clean", "typeset"] {
+        success(&fixture.run(&[stage, "--doc", DOC], b""));
+    }
+    let check = || fixture.run(&["qa", "check", "--doc", DOC, "--strict"], b"");
+    let requires_review = || {
+        let result = check();
+        assert_eq!(result.status.code(), Some(1));
+        assert!(String::from_utf8_lossy(&result.stdout).contains("arabic-forms"));
+    };
+    requires_review();
+    let built = fixture.run(&["worksheet", "build", "--doc", DOC, "--force"], b"");
+    success(&built);
+    let draft = PathBuf::from(json_stdout(&built)["built"][0].as_str().unwrap());
+    let text = fs::read_to_string(&draft).unwrap();
+    assert!(text.contains(approved));
+    fs::write(
+        draft.with_file_name(format!("{page}.done.txt")),
+        format!("{text}reviewed: arabic-forms\n"),
+    )
+    .unwrap();
+    success(&fixture.run(&["worksheet", "merge", "--doc", DOC], b""));
+    success(&check());
+    success(&fixture.run(&["export", "--doc", DOC, "--out", "approved.cbz"], b""));
+    let mut doc = document(&fixture);
+    assert_eq!(doc["pages"][0]["regions"][0]["target_text"], approved);
+    doc["pages"][0]["regions"][0]["target_text"] = json!("عدد ١٦");
+    write_document(&fixture, &doc);
+    success(&fixture.run(&["typeset", "--doc", DOC], b""));
+    requires_review();
+}
