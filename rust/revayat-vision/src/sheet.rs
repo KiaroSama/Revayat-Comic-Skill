@@ -1,5 +1,7 @@
 use crate::{Rect, Result, VisionError};
+use revayat_ir::replies::field_lines;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -54,8 +56,9 @@ pub fn page_worksheet(sheet: &Worksheet<'_>) -> Result<String> {
     } else {
         sheet.title
     };
+    let scheme = revayat_ir::worksheet::STAMP_SCHEME;
     let mut text = format!(
-        "# {title}, page {} ({} of {})\n# fingerprint: {}\n# scheme: 2\n# Page size: {w} × {h} px. Reading direction: {}.\n# Overview scale: {:.6}. Divide overview coordinates by this scale.\n# Read overview.png and the crop sheets before translating.\n# Put OCR in src:, exact logical Persian in fa:, and context in notes:.\n# Use @@ +slug kind orientation and box: x y w h for a missed region.\n",
+        "# title: {title}, page {} ({} of {})\n# fingerprint: {}\n# scheme: {scheme}\n# Page size: {w} × {h} px. Reading direction: {}.\n# Overview scale: {:.6}. Divide overview coordinates by this scale.\n# Read the overview and crop sheets before translating.\n# Put OCR in src:, exact logical Persian in fa:, and context in note:.\n# Use @@ +slug kind orientation and box: x y w h for a missed region.\n",
         sheet.page_id,
         sheet.page_number,
         sheet.page_count,
@@ -70,37 +73,33 @@ pub fn page_worksheet(sheet: &Worksheet<'_>) -> Result<String> {
             if !single(source) || !single(persian) {
                 return Err(VisionError::invalid("glossary cells must use one line"));
             }
-            writeln!(text, "# {source} | {persian}").map_err(fmt)?;
+            writeln!(text, "# glossary: {source} | {persian}").map_err(fmt)?;
         }
     }
+    let mut seen = BTreeSet::new();
     for region in sheet.regions {
         region.bounds.checked((w, h))?;
-        if [&region.id, &region.kind, &region.orientation]
-            .into_iter()
-            .any(|s| s.is_empty() || s.chars().any(char::is_whitespace))
+        if !revayat_ir::replies::valid_region_id(&region.id)
+            || !seen.insert(region.id.as_str())
+            || !revayat_ir::ir::REGION_KINDS.contains(&region.kind.as_str())
+            || !revayat_ir::ir::ORIENTATIONS.contains(&region.orientation.as_str())
         {
             return Err(VisionError::invalid(
-                "worksheet region header contains an invalid token",
+                "invalid or duplicate worksheet region header",
             ));
         }
         let [x, y, w, h] = region.bounds.0;
+        let prefix = if region.id.starts_with('+') { "" } else { "# " };
         writeln!(
             text,
-            "\n@@ {} {} {}\n# box: {x} {y} {w} {h}",
+            "\n@@ {} {} {}\n{prefix}box: {x} {y} {w} {h}",
             region.id, region.kind, region.orientation
         )
         .map_err(fmt)?;
-        for (key, value) in [
-            ("src", &region.source),
-            ("fa", &region.persian),
-            ("notes", &region.notes),
-        ] {
-            let normalized = value.replace("\r\n", "\n");
-            let mut lines = normalized.split(['\r', '\n']);
-            writeln!(text, "{key}: {}", lines.next().unwrap_or_default()).map_err(fmt)?;
-            for line in lines {
-                writeln!(text, "  {line}").map_err(fmt)?;
-            }
+        text.push_str(&field_lines("src", &region.source));
+        text.push_str(&field_lines("fa", &region.persian));
+        if !region.notes.is_empty() {
+            text.push_str(&field_lines("note", &region.notes));
         }
     }
     Ok(text)

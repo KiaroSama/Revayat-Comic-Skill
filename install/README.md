@@ -32,8 +32,9 @@ Version pins below apply to the host checks, not to the CLI's runtime.
 
 | Client or package | Hosted environment and check | What still needs a client session |
 | --- | --- | --- |
-| Claude Code 2.1.346, Antigravity 1.5.30 | Ubuntu x64, Claude directory checks and native Antigravity validation on extracted files | Trust prompts and activation |
-| Hermes 1.0.3, Pi 1.10.0 | Ubuntu x64, upstream portable loader and fresh Pi resource listing with install and removal | Interactive commands |
+| Claude Code 2.1.347, Antigravity 1.5.30 | Ubuntu x64, Claude directory validation, marketplace install and removal, native Antigravity validation | Trust prompts and activation |
+| Cline Core 0.2.2 | Ubuntu x64, SDK discovery, full instructions, resources, upgrade, disable, restore and removal | IDE activation |
+| Hermes 1.0.4, Pi 1.10.0 | Ubuntu x64, upstream portable loader and fresh Pi resource listing with install and removal | Interactive commands |
 | OpenCode 2.5.1 and 1.19.6 | Ubuntu x64, project API and legacy debug listing from another directory | Model invocation |
 | Kiro CLI 3.10.2, Muse Code 1.4.28-R10562.1 | Ubuntu x64, local Power and generated catalog in isolated profiles | Editor activation |
 | Gemini CLI 0.73.0 | Ubuntu x64, link a local extension, replace a customized copy with the extracted release, check the skill listing, references and fonts, roll back and unlink | Interactive trust prompts and model invocation |
@@ -97,7 +98,7 @@ hermes plugins enable revayat-comic
 ```
 
 See [installation and removal in Hermes](../.hermes-plugin/INSTALL.md).
-Hermes v1.0.3 loads the [Agent Plugins manifest](../plugin.json) directly.
+Hermes v1.0.4 loads the [Agent Plugins manifest](../plugin.json) directly.
 Its loader reads the top-level skill and requires string values in
 `metadata`. In a new session, check `skills_list` and open
 `skill_view("revayat-comic:revayat-comic")`. The plugin registers no hooks
@@ -130,6 +131,93 @@ On v1, use the singular `plugin` array with the local entry
 `file:///absolute/path/to/Revayat-Comic-Skill/integrations/opencode/v1.ts`.
 The v1 adapter adds the skills directory once. Neither version edits messages.
 The standalone installer also works without the adapter.
+
+### Shared Agent Plugins directory
+
+The portable archive includes the [Agent Plugins 1.0 manifest](../plugin.json).
+After verification, place the whole extracted directory at
+`~/.agents/plugins/revayat-comic/`. The next file down must be
+`plugin.json`. A user-level installation can be visible to several clients.
+Review the folder before placing it there and avoid a second standalone copy.
+
+| Client | Discovery and scope |
+| --- | --- |
+| [Cline Core](https://github.com/cline/cline/blob/v4.1.28/sdk/packages/core/src/extensions/agent-plugin/loader.ts) | The SDK scans the user directory. Expect one plugin and one main skill. The separate `--agent cline` installer writes a standalone skill. |
+| [OpenHands SDK](https://github.com/OpenHands/software-agent-sdk/blob/v1.70.0/openhands-sdk/openhands/sdk/plugin/discovery.py) | For a project-only install, use `<project>/.agents/plugins/revayat-comic/` instead. Start a new conversation from that project. |
+| [Goose](https://github.com/block/goose/blob/v1.63.0/documentation/docs/guides/context-engineering/plugins.md#plugin-locations) | The project directory works here too. Update manually copied folders yourself. A recursive listing may also show the voice guides. |
+| [Command Code](https://commandcode.ai/docs/plugins) | Run `cmd plugins list`. For a private copy outside the shared directory, use `cmd plugins add ./revayat-comic` from the extracted directory's parent. Remove that copy with `cmd plugins remove revayat-comic`. |
+
+Close the clients before upgrading. Move the old folder **outside** the
+search path, put the verified replacement at the same path and reopen.
+Check that the main skill reaches step 11 and opens `references/delivery.md`
+and `assets/fonts/Vazir-Regular.ttf`. To restore, swap the saved directory
+back. To remove a manual copy, move it outside the search path and restart.
+
+### Other Agent Plugins workflows
+
+These instructions follow the client documentation. CI checks the portable
+files and size limits. It does not start these applications or upload a comic.
+
+- [Nanobot](https://github.com/HKUDS/nanobot/blob/v0.5.1/nanobot/agent/plugins.py)
+  discovers `<workspace>/plugins/revayat-comic/`. Review and enable it in
+  Apps. A changed package needs fresh approval. Disable it before removal.
+- [NanoClaw](https://github.com/nanocoai/nanoclaw/blob/v2026.11.0/docs/templates.md#the-template-ref)
+  accepts the directory at `templates/comics/revayat-comic/`. Check
+  `ncl templates list` for `comics/revayat-comic`. A template is copied into
+  a group when that group is created. Replacing the template leaves existing
+  groups alone. [Make the CLI available inside the group](#nanoclaw-group-cli).
+- [Perplexity Computer](https://www.perplexity.ai/help-center/en/articles/2026100802-create-or-upload-a-custom-plugin)
+  accepts a custom plugin ZIP. Select the signed portable ZIP after local
+  verification. Keep chapters and credentials out of the upload. Running
+  the workflow still requires access to the matching CLI and the images.
+
+### NanoClaw group CLI
+
+The template supplies the skill. The group runs in a Linux container with
+its own `PATH`. A host installation or a shell export disappears from view
+when the group starts a new container. If the group's image already includes
+the matching CLI, go straight to the fresh-session check below.
+
+For a Docker group that allows custom images, extend the NanoClaw agent
+image approved for that group. Keep the previous image reference for
+rollback. In a clean build context, extract just `bin/revayat-comic` from
+the verified Linux ZIP for the group's CPU. Use this Dockerfile with
+`AGENT_IMAGE` set to the approved base image pinned by digest.
+
+```dockerfile
+ARG AGENT_IMAGE
+FROM ${AGENT_IMAGE}
+ARG AGENT_IMAGE
+COPY --chmod=0755 bin/revayat-comic /opt/revayat/bin/revayat-comic
+ENV PATH="/opt/revayat/bin:${PATH}"
+LABEL dev.nanoclaw.image-source="derived" dev.nanoclaw.derived-from="${AGENT_IMAGE}"
+```
+
+Use your image pipeline to build and deliver the derived image to the
+group's Docker runtime. Use a distinct tag for each revision. On the host,
+set `GROUP_ID` to the group ID and `REVAYAT_IMAGE` to the delivered image
+tag. [Pin the image](https://github.com/nanocoai/nanoclaw/blob/v2026.11.0/src/cli/resources/groups.ts#L430-L470)
+and restart the group without `--rebuild`, which can replace the custom image.
+
+```sh
+ncl groups config update --id "$GROUP_ID" --image-tag "$REVAYAT_IMAGE"
+ncl groups restart --id "$GROUP_ID"
+```
+
+In a **fresh group session** after the restart, run these checks without
+changing `PATH`. Confirm that the first command finds the intended binary
+and that the second reports `"ok": true` before importing a chapter.
+
+```sh
+command -v revayat-comic
+revayat-comic doctor --json
+```
+
+Keep the chapter in the writable group workspace. When the image directory
+is read-only, the CLI sends diagnostics to stderr if it cannot create its
+log. To roll back, pin the saved image reference, restart and repeat the
+fresh-session check. This route needs no host mount or access to the
+[blocked host directory](https://docs.nanoclaw.dev/operate/hardening) `~/.local/bin`.
 
 ### Gemini CLI with a local copy
 

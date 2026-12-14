@@ -48,6 +48,10 @@ Retry the ordinary `worksheet merge` after resolving the IO failure. Accepted
 text and its receipt commit together in the document. The receipt binds the
 consumed reply to its verified old/new page mapping, so retry can finish a failed
 header update without reapplying the Persian or undoing normalization.
+Even if only the dialogue changed, a missing content stamp can leave an
+accepted reply marked `stale`. Retry with the exact original bytes at the
+recorded location before editing comments or moving the folder. A failed
+validation on another selected page leaves the queued repair untouched.
 
 Context progress compares a well-formed accepted receipt's page identity separately
 from today's glossary/header constraints. Normal terminology, title-policy or language
@@ -55,7 +59,20 @@ updates do not falsely report moved regions. Actual box/kind/orientation/source-
 changes remain blocking, including with `--allow-unmerged`. Older or malformed
 receipts keep the conservative stage guard; edited replies still need merging.
 
-For a stale reply, first save the existing `.done.txt` outside the worksheet directory. Build a fresh worksheet and open the current page's overview and crop sheets:
+If you moved a folder of already stamped replies, point `worksheet merge` at
+its new location with `--worksheets` and select one verified page. Even an
+empty `merged` list can mean the chapter now remembers the new folder.
+The read-only `worksheet status` command never changes that setting. If the
+header update was interrupted, recover at the recorded path before moving it.
+
+When the reply is stale, **move** its `.done.txt` to a safe location outside
+the worksheet directory first. A copy left in place still blocks the build.
+Keep a backup of the chapter too. If an older merge left only a header, the
+accepted text may still be in `comic.json`. Build a fresh worksheet from that
+document and compare its text with the original reply, overview and crop sheets.
+Compare each accepted region and its notes with your backups. Restore missing
+comments from the original reply when available. A header repair cannot
+reconstruct discarded comments or unsaved edits.
 
 ```bash
 revayat-comic worksheet build --doc "$WORK/comic.json" --worksheets "$WORK/worksheets" --pages p0003
@@ -66,6 +83,11 @@ Use the fresh worksheet's header and map each retained Persian line to its verif
 ```bash
 revayat-comic worksheet merge --doc "$WORK/comic.json" --worksheets "$WORK/worksheets" --pages p0003
 ```
+
+Run `revayat-comic worksheet status --doc "$WORK/comic.json" --pages p0003`
+and confirm that the page appears under `merged`. Include several comma-separated
+IDs for a range of work. The command returns each ID once in chapter order
+within its status group. An unknown ID is an error.
 
 The merge still checks for duplicate and missing regions. It rejects invalid kind or orientation values before changing a region. Correct the named header rather than
 forcing it through. Field CR/LF/CRLF endings normalize to logical LF; action-like

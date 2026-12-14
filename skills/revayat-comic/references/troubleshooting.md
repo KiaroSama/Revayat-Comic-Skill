@@ -130,18 +130,22 @@ widen the gate.
 | `empty_translation` | `src:` filled, `fa:` empty | fill it, or `drop: yes` |
 | `bad_kind` | `kind:` is not an accepted region kind | fix the value |
 | `bad_added_regions` | an `@@ +<name>` block has no usable `box: x y w h` | add one; there is no default for *where* |
-| `stale_worksheets` | the reply cannot prove the current region mapping | preserve its Persian and review/reconcile only the affected pages; see `recovery.md` |
+| `stale-worksheets` | the reply cannot prove the current region mapping | preserve its Persian and review/reconcile only the affected pages; see `recovery.md` |
 | `invalid_fields` | a `keep`, `drop`, `erase` or `polarity` value is not understood | correct the exact field spelling before merge; do not guess a decision |
-| worksheet status finds no external replies after changing working directory | an old recorded relative folder may have meant a different invocation directory | pass the actual folder once with `--worksheets`; preserve existing reply files and see `recovery.md` |
+| worksheet status finds no external replies after changing working directory | an old recorded relative folder may have meant a different invocation directory | inspect with `status --worksheets` and use `merge --worksheets` on a verified page to remember the location. See `recovery.md` |
 
-`added` in the report lists regions you created with `@@ +<name>`. They have no
-mask yet, so run `mask` again before `clean`. Merging the same sheet twice
-updates those regions rather than making more, and re-drawing a `box:` moves the
-one that is already there.
+The `merged` list contains changed page IDs. Look for `added_as` in each
+page's regions to find additions from `@@ +<name>`. Run `mask` again before
+`clean`. Reusing a name updates its existing region. Changing `box:` moves it.
 
 `refused: stale-worksheets` from `worksheet build` means the same thing earlier:
 finished worksheets no longer prove the current mapping. Use the explicit
 page reconciliation described in `recovery.md` after reviewing the current crops.
+
+Use `note:` for a reviewer comment. A line beginning with `notes:` can become
+part of the preceding field. If that happened in an older reply, compare it
+with the source before separating the note. Prefix a literal continuation
+that looks like an action, comment or region header with a backslash.
 
 **A field that swallowed the wrong text.** Fields continue onto the next line
 until the next field or the next `@@`. If a `speaker:` came out as

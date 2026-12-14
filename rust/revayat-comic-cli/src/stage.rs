@@ -484,7 +484,14 @@ fn stage_output(stage: Stage, output: &mut dyn Write) -> Result<i32, StageError>
                     json!({"merged":worksheet::merge_document(&doc.doc, worksheets.as_deref(), pages.as_deref(), force).map_err(failed)?})
                 }
                 WorksheetAction::Status => {
-                    json!(worksheet::status(&doc.doc, worksheets.as_deref()).map_err(failed)?)
+                    json!(
+                        worksheet::status_selected(
+                            &doc.doc,
+                            worksheets.as_deref(),
+                            pages.as_deref()
+                        )
+                        .map_err(failed)?
+                    )
                 }
             }
         }

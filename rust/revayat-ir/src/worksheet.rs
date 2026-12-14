@@ -1,9 +1,11 @@
 pub use crate::replies::{Block, Reply, parse_worksheet as parse};
 use crate::replies::{apply, field_lines, reply_digest};
+mod reply_files;
 use crate::worksheet_paths::worksheet_folder;
 use crate::{
     ComicDocument, IrError, PageRecord, RegionRecord, ir, regions, review, stages, workspace,
 };
+use reply_files::ReplyFiles;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -55,7 +57,7 @@ pub fn page_worksheet(doc: &ComicDocument, page: &PageRecord) -> String {
         .filter(|s| !s.is_empty())
         .unwrap_or("comic");
     let mut text = format!(
-        "# {title} | page {} ({} of {})\n# fingerprint: {}\n# content-fingerprint: {}\n# scheme: {STAMP_SCHEME}\n# Add Persian after fa: and keep the region IDs.\n",
+        "# title: {title} | page {} ({} of {})\n# fingerprint: {}\n# content-fingerprint: {}\n# scheme: {STAMP_SCHEME}\n# Add Persian after fa: and keep the region IDs.\n",
         page.id,
         page.index.saturating_add(1),
         doc.pages.len(),
@@ -332,6 +334,17 @@ fn already_applied(page: &PageRecord, reply: &Reply, digest: &str) -> bool {
             )
 }
 
+// A legacy reply may have changed only the dialogue. Its geometry stamp
+// still matches after a crash, even though its content stamp was never written.
+fn missing_saved_stamp(page: &PageRecord, reply: &Reply) -> bool {
+    reply.content_fingerprint.is_none()
+        && page
+            .extra
+            .get("worksheet_receipt")
+            .and_then(|receipt| receipt.get("content_after"))
+            .is_some()
+}
+
 fn protected_japanese_error(id: &str) -> IrError {
     IrError::refused(
         "protected_japanese_artwork",
@@ -364,20 +377,31 @@ fn check_protected_japanese(
 }
 
 pub fn status(doc_path: &Path, worksheets: Option<&Path>) -> Result<WorksheetStatus, IrError> {
+    status_selected(doc_path, worksheets, None)
+}
+
+pub fn status_selected(
+    doc_path: &Path,
+    worksheets: Option<&Path>,
+    selection: Option<&[String]>,
+) -> Result<WorksheetStatus, IrError> {
     let doc = ir::load_doc(doc_path)?;
     let folder = worksheet_folder(doc_path, &doc, worksheets);
     let mut result = WorksheetStatus::default();
     let stamp = ir::fingerprint(&doc);
-    for page in &doc.pages {
+    for page in workspace::selected_pages(&doc, selection)? {
         let path = reply_path(&folder, &page.id, "done.txt")?;
         if !path.is_file() {
             result.pending.push(page.id.clone());
             continue;
         }
         let reply = parse(&fs::read_to_string(path)?)?;
-        if check_stamp(&reply, page, Some(&stamp)).is_err() {
+        let accepted = already_applied(page, &reply, &reply_digest(&reply)?);
+        if check_stamp(&reply, page, Some(&stamp)).is_err()
+            || (accepted && missing_saved_stamp(page, &reply))
+        {
             result.stale.push(page.id.clone());
-        } else if already_applied(page, &reply, &reply_digest(&reply)?) {
+        } else if accepted {
             result.merged.push(page.id.clone());
         } else {
             result.completed.push(page.id.clone());
@@ -450,7 +474,8 @@ pub fn merge_document(
         .unwrap_or("rtl")
         .to_owned();
     let stamp = ir::fingerprint(doc);
-    let mut receipts = Vec::new();
+    let mut files = ReplyFiles::default();
+    let mut changed = Vec::new();
     for page in &mut doc.pages {
         if !selected.contains(&page.id) {
             continue;
@@ -489,7 +514,8 @@ pub fn merge_document(
         let content_before = content_fingerprint(page);
         if already_applied(page, &reply, &digest) {
             check_protected_japanese(page, source_lang.as_deref(), &policy)?;
-            if check_stamp(&reply, page, Some(&stamp)).is_err() {
+            if check_stamp(&reply, page, Some(&stamp)).is_err() || missing_saved_stamp(page, &reply)
+            {
                 let receipt = page
                     .extra
                     .get("worksheet_receipt")
@@ -508,11 +534,13 @@ pub fn merge_document(
                         != reply.fingerprint.as_deref()
                     || receipt.get("accepted_content").and_then(Value::as_str)
                         != reply.content_fingerprint.as_deref()
-                    || fs::read_to_string(&path)? != raw
                 {
                     return Err(IrError::refused("stale-worksheets", &page.id));
                 }
-                ir::write_text(&path, &restamp(&raw, &before, &content_before))?;
+                // A later page can still fail validation. Do not repair this file yet.
+                files.queue(path, raw, Some((before, content_before)));
+            } else {
+                files.queue(path, raw, None);
             }
             continue;
         }
@@ -545,52 +573,26 @@ pub fn merge_document(
                 "content_after":content_after, "accepted_content":reply.content_fingerprint,
             }),
         );
-        receipts.push((page.id.clone(), path, raw, after, content_after));
+        changed.push(page.id.clone());
+        files.queue(path, raw, Some((after, content_after)));
     }
-    let changed: Vec<_> = receipts.iter().map(|(id, _, _, _, _)| id.clone()).collect();
-    if changed.is_empty() {
-        return Ok(changed);
-    }
-    if worksheets.is_some() {
-        doc.meta
-            .insert("worksheets".into(), json!(std::path::absolute(&folder)?));
-    }
-    stages::stamp_stage(doc, "worksheet", Default::default(), None, Some(&changed))?;
-    for (_, path, raw, _, _) in &receipts {
-        if fs::read_to_string(path)? != *raw {
-            return Err(IrError::refused(
-                "worksheet_changed",
-                path.display().to_string(),
-            ));
+    let mut save = !changed.is_empty();
+    if worksheets.is_some() && !selected.is_empty() {
+        let recorded = json!(std::path::absolute(&folder)?);
+        if doc.meta.get("worksheets") != Some(&recorded) {
+            doc.meta.insert("worksheets".into(), recorded);
+            save = true;
         }
     }
-    loaded.save_claimed(&claim)?;
-    for (_, path, raw, after, content_after) in receipts {
-        if fs::read_to_string(&path)? != raw {
-            return Err(IrError::refused(
-                "worksheet_changed",
-                path.display().to_string(),
-            ));
-        }
-        let stamped = restamp(&raw, &after, &content_after);
-        if stamped != raw {
-            ir::write_text(path, &stamped)?;
-        }
+    if !changed.is_empty() {
+        stages::stamp_stage(doc, "worksheet", Default::default(), None, Some(&changed))?;
     }
+    files.verify()?;
+    if save {
+        loaded.save_claimed(&claim)?;
+    }
+    files.write_headers()?;
     Ok(changed)
-}
-fn restamp(raw: &str, stamp: &str, content: &str) -> String {
-    let body = raw
-        .split_inclusive('\n')
-        .filter(|line| {
-            !line.starts_with("# fingerprint:")
-                && !line.starts_with("# content-fingerprint:")
-                && !line.starts_with("# scheme:")
-        })
-        .collect::<String>();
-    format!(
-        "# fingerprint: {stamp}\n# content-fingerprint: {content}\n# scheme: {STAMP_SCHEME}\n{body}"
-    )
 }
 pub fn reconcile_document(
     doc_path: &Path,
@@ -606,7 +608,8 @@ pub fn reconcile_document(
     let _claim = workspace::workspace_lock(ir::doc_dir(doc_path), "reconcile")?;
     let doc = ir::load_doc(doc_path)?;
     let folder = worksheet_folder(doc_path, &doc, worksheets);
-    let mut changes = Vec::new();
+    let mut ids = Vec::new();
+    let mut files = ReplyFiles::default();
     for page in workspace::selected_pages(&doc, Some(pages))? {
         let path = reply_path(&folder, &page.id, "done.txt")?;
         let raw = fs::read_to_string(&path)?;
@@ -615,27 +618,15 @@ pub fn reconcile_document(
         for block in &reply.blocks {
             crate::replies::validate(block)?;
         }
-        changes.push((
-            page.id.clone(),
+        ids.push(page.id.clone());
+        files.queue(
             path,
             raw,
-            ir::page_fingerprint(page),
-            content_fingerprint(page),
-        ));
+            Some((ir::page_fingerprint(page), content_fingerprint(page))),
+        );
     }
-    let ids = changes.iter().map(|(id, _, _, _, _)| id.clone()).collect();
-    for (_, path, raw, stamp, content) in changes {
-        if fs::read_to_string(&path)? != raw {
-            return Err(IrError::refused(
-                "worksheet_changed",
-                path.display().to_string(),
-            ));
-        }
-        let output = restamp(&raw, &stamp, &content);
-        if output != raw {
-            ir::write_text(path, &output)?;
-        }
-    }
+    files.verify()?;
+    files.write_headers()?;
     Ok(ids)
 }
 
