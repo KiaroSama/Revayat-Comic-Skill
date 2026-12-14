@@ -3,14 +3,16 @@ name: revayat-comic
 description: Translate manga, manhwa, manhua and Western comics into Persian and produce a finished CBZ, PDF or folder of pages. Detects panels, speech balloons and sound effects, reads them with your own eyes from rendered crops, removes the original lettering without altering the artwork, and typesets real right-to-left Persian into each balloon. Use for translating a manga chapter, a webtoon, a comic, a CBZ/CBR archive or a comic PDF into Persian (فارسی).
 license: GPL-3.0-or-later
 compatibility: Requires the matching revayat-comic executable on PATH and a host that can read images and run local commands.
-metadata: {"homepage":"https://github.com/KiaroSama/Revayat-Comic-Skill","version":"2.1.7"}
+metadata: {"homepage":"https://github.com/KiaroSama/Revayat-Comic-Skill","version":"2.1.8"}
 ---
 
 # Revayat Comic: comics into Persian
 
 Run the eleven steps below **in order**. Each is a command plus a rule for what
 to do with its output. Do not improvise a different order, and do not skip a
-step because the previous one looked fine.
+step because the previous one looked fine. Read the linked procedure before each
+step that names one. If a procedure is missing, restore the complete skill package
+before continuing.
 
 Set `WORK` to the chapter workspace and `OUTPUT` to the final CBZ, PDF or page folder. Create the activity log beside `OUTPUT` before step 1; see `references/translation-log.md`. Resolve `SKILL_DIR` to the folder holding this file (`${CLAUDE_PLUGIN_ROOT}/skills/revayat-comic` in a Claude Code plugin).
 
@@ -146,259 +148,11 @@ Each page gets a worksheet at `$WORK/worksheets/pNNNN.txt`. If a reply no longer
 
 ## Step 5: Read the page and translate it
 
-**This is the step that makes the result good, and it is yours, not a
-script's.** For each `$WORK/worksheets/pNNNN.txt`, write
-`$WORK/worksheets/pNNNN.done.txt`.
-
-**One page at a time, merged before the next one starts.** This is the default
-and it is the only order that keeps the guarantee below true.
-Read `references/voice/index.md` and both Persian guides before drafting or
-reviewing prose. Use their references on register, idioms and orthography.
-Write every speech balloon in natural spoken Persian. Match the character's
-voice, their listener, and the scene's tension. Use contractions and colloquial
-verbs the speaker would say, such as `می‌خوام` or `گفتم که`, and let connected
-balloons follow the same spoken rhythm. Reserve elevated wording for characters
-who actually speak that way. Read the exchange aloud against the source. For stilted
-Persian or ambiguous replies, follow `references/persian-review.md`.
-
-Keep Japanese honorifics in Persian script. Retain the hyphen in `-سان`,
-`-چان`, `-تان`, and `-ساما`, as in `میناتو-سان`, so tall, narrow balloons
-can wrap after the hyphen instead of shrinking the whole word. Only `-کون`
-takes a ZWNJ in place of the hyphen (`ساهاشی‌کون`); keep it on the same line
-as the name. Keep `-سنپای` and `-سنسی` in Persian script too. Do not drop
-honorifics or replace them with `آقای`, `خانم`, `ارباب`, or `بانو` unless the
-user explicitly asks to localize them for that book. Follow the other naming
-rules in `references/translation-policy.md`.
-
-Before translating any chapter, look up official character names, pronunciations,
-honorifics, and relationships on the web. Check publisher or creator material and
-licensed editions. Record source URLs, verified facts, unresolved points, and
-agreed Persian forms in `$WORK/glossary.json`. Apply the agreed forms to the
-locked `glossary.entries` in `comic.json` before giving worksheets to readers.
-
-A page's context is the pages before it — the dialogue they settled, the register
-each character was given, the names that were locked. On a fresh chapter none of
-that exists in `comic.json` until a merge puts it there, so a page translated
-before its predecessor is merged gets an *empty* context and produces exactly the
-drift the context was added to prevent.
-
-```
-page 1  →  merge  →  glossary scan / lock  →  build page 2 context
-page 2  →  merge  →  glossary scan / lock  →  build page 3 context
-...
-```
-
-**The invariant this protects:** when page N is translated, pages 1…N−1 are in
-`comic.json`, so page N's context carries their exact source and Persian. The
-Rust IR context and worksheet integration tests exercise this boundary; it is
-only true page by page.
-
-After each page, run `worksheet merge` (Step 6) with `--pages` and the ID you just completed, then run `glossary scan` (Step 7). A merge without `--pages` expects replies for the whole chapter.
-
-<details>
-<summary>Optional parallel mode and its context boundary</summary>
-
-Pages translated together cannot see each other — they all read the same
-pre-merge snapshot. So a batch of four is four pages of lost continuity between
-themselves, and the more a chapter introduces (a new character, a place, a term
-of address) the more that shows.
-
-With the user's explicit opt-in, follow `references/parallel-workflow.md`:
-workers read `story.md`, draft independent assignments, and cross-review
-completed drafts in separate files. Each worker prepares a page-keyed story
-update. The coordinator gives each worker a turn to update `story.md`, resolves
-terms and voices, and merges in source order. Workers never write the shared
-story file, canonical worksheets, glossary, or stage state concurrently.
-Dependent pages remain ordered. Rebuild context after acceptance and re-review
-pending work affected by changes. When independence is absent, parallel reading
-preparation/review can help while translation remains sequential.
-
-</details>
-
-### Batch work on independent page ranges
-
-Use shards only when page ranges can proceed independently. Finish the chapter
-prep and verify and lock the cast glossary before splitting it. Give one agent
-exclusive ownership of each shard, with any scene context it needs. Keep pages
-ordered inside each shard. Before drafting, each shard reads the current canonical
-`$WORK/story.md` and keeps its page beats in `story.md` in its own shard directory.
-After the shard review, update the canonical file one shard at a time in source
-order and resolve open handoffs before translating a dependent range. Dependent
-ranges use the sequential workflow above.
-
-```bash
-revayat-comic batch plan --doc "$WORK/comic.json" --shards 3 --out "$BATCH"
-revayat-comic batch status --batch "$BATCH"
-revayat-comic batch merge --doc "$WORK/comic.json" --batch "$BATCH"
-```
-
-Read `batch-manifest.json` for each shard's `workdir`, relative to `$BATCH`, and its page range. Agents edit and merge worksheets only in their own shard. Keep the original chapter unchanged and wait for all writers to finish before running `batch merge`. Then run chapter-wide QA and review every final page in reading order.
-
-The plan records a frozen digest of the chapter, shared glossary/policy and
-chapter assets. A merge refuses changed canonical files or changed shared
-worker decisions before writing anything; it never silently drops a worker's
-glossary edit. Only an exact repeat of the already merged result is accepted.
-If the snapshot is missing (an older plan) or inputs changed, retain all worker
-drafts, reconcile the changed terms/decisions with the coordinator, create a
-fresh plan and reapply the reviewed drafts against that plan. Do not edit the
-snapshot digest to force a stale merge. New terminology discovered in a shard
-is a coordinator decision before a replacement plan is issued.
-
-**Lock what you already know before page 1.** If this is chapter 12 of a series
-you have already translated, copy the locked `glossary.entries` from the previous
-chapter's `comic.json` into this one and run `glossary scan` *before* translating
-anything. Names decided in chapter 3 should constrain page 1 of chapter 12, not
-be rediscovered.
-
-**First, build the page's chapter context.** A sub-agent that sees only its own
-page translates it correctly and inconsistently: a character who was `شما` on
-page 4 becomes `تو` on page 5, and a settled term drifts. This is bounded,
-deterministic and cheap:
-
-```bash
-revayat-comic context --doc "$WORK/comic.json" --page pNNNN
-```
-
-It returns `constraints` (the locked glossary and the rules — not open to
-interpretation) and `context` (the previous pages' dialogue nearest-first, who
-has spoken, what the next page holds, and any scene or style notes a person
-wrote). Paste that JSON into the sub-agent's prompt. Fields nobody has filled in
-come back empty, and empty is correct — never invent a scene description or a
-character's register to fill the gap.
-
-It reads `comic.json`, so it only knows what has been **merged**. Build it
-immediately before translating that page, after the previous page's merge —
-building it earlier gets you a snapshot missing exactly the pages it was supposed
-to carry.
-
-**This is enforced, not just advised.** If an earlier page has a `.done.txt`
-that has not been merged, `context` refuses and tells you to merge first.
-`--allow-unmerged` overrides it for the deliberate case and records which pages
-are missing from the package.
-
-**Use this reading brief yourself in sequential mode. For an opted-in worker,
-replace its output path with the assigned private draft path and include the
-assignment/snapshot contract from `references/parallel-workflow.md`:**
-
-> Read `$WORK/worksheets/pNNNN.txt` and write `$WORK/worksheets/pNNNN.done.txt`.
->
-> **Open the overview and every crop sheet named in the worksheet with `Read` before writing.** The overview shows the whole page in reading order. Use it to identify the speakers and connect replies. The sheets show enlarged crops labelled with their region IDs.
->
-> Before drafting, read `$WORK/story.md` and check the open continuations.
-> After finishing the page, update it with the confirmed story beats and the
-> continuation status. Use an assigned private update if working in parallel.
-> Read `$SKILL_DIR/references/translation-policy.md` first and follow it.
-> Read the common pass and matching section in `references/source-languages.md`.
-> For sound effects, use `references/sfx-glossary.md`. Verify unfamiliar readings
-> against the scene and record recurring choices in `$WORK/glossary.json`.
-> Translate directly into Persian; retain the book's established voices and
-> glossary. Report reading/revision events to the coordinator for the mandatory
-> output-side activity log described in `references/translation-log.md`.
->
-> The chapter context below is bounded and already filtered. Everything under
-> `constraints` is settled — use the locked glossary terms exactly as written.
-> Everything under `context` is there to keep you consistent with the pages
-> before this one: match the register the same characters were given, and keep
-> a sentence that continues from the previous page reading as one sentence.
->
-> ```json
-> <paste the context package here>
-> ```
->
-> Output format — this is mechanical, get it exactly right:
-> - Preserve the `# fingerprint:`, `# content-fingerprint:` and `# scheme:` headers from the worksheet. They bind geometry and current editable content; never edit a stamp to force an old reply through.
-> - Copy each `@@ <id> …` line **unchanged**, in the same order.
-> - Under it, `src:` is what the balloon says in the original, and `fa:` is the
->   Persian.
-> - A field continues on the following lines until the next field or the next
->   `@@`. Output nothing else: no preamble, no commentary, no summary.
-> - Prefix literal backslashes and protocol-looking value lines (`# `, `fa:`,
->   `@@`) with a backslash, including the first value line. A lone backslash
->   preserves an explicit blank paragraph; ordinary blank lines between blocks
->   are formatting. Generated commentary always begins `# ` on every line.
->
-> Rules:
-> - The names table at the top of the worksheet is binding. Use exactly the
->   Persian it gives.
-> - Translate what the character is *saying*, in the register they are saying it
->   in. A shout is short and blunt; a thought is quieter. Match the art.
-> - Persian runs longer than Japanese. Keep balloons tight — this is dialogue in
->   a small space, not prose.
-> - Never summarise, never skip a balloon, never merge two.
-> - If a crop shows the detector was wrong, correct it:
->   - `drop: yes` when there is no text there at all
->   - `keep: yes` when there **is** text and it should stay in the artwork — a
->     background shop sign, a logo, an effect you do not want replaced. Do not
->     reach for `drop` here: it means "no text", and using it makes the terminal
->     census count real lettering as a false detection. `kind:`, `speaker:` and
->     `note:` still apply beside it, and a `keep` counts as a review: it locks
->     the region, so a later `detect` run leaves the decision alone.
->   - `erase: yes` when the ink should be **removed with nothing put back** — a
->     watermark, a site stamp, a scan credit. `drop` would claim there is no ink
->     there and leave it printed; `keep` leaves it on purpose. Only for marks
->     the user has the right to remove: `references/watermarks.md`.
->   - `kind: sfx` / `sign` / `narration` / `thought` when it is misclassified
->   - `style: bold` / `italic` / `bold-italic` / `outline` / `no-outline` / `shadow` / `shout`
->     (comma-separated combinations such as `bold,outline` are supported) to match
->     shouts, inner thoughts, titles, or SFX over artwork. The skill ships
->     official SIL OFL-1.1 **Vazir** fonts (`assets/fonts/Vazir-{Regular,Medium,Bold}.ttf`)
->     and selects them by default.
->   - `speaker: <short stable name>` — the same name every time, on every page
->   - `fa_full: <the full-meaning Persian>` — when `fa:` above is a
->     shortened variant that had to fit the balloon. Both are kept, and
->     `qa` raises `compressed-variant` so somebody reads the pair.
->   - `reviewed: <lint code>` — a lint you have looked at and settled, so
->     the gate stops asking. `reviewed: zwnj-review` on a line where `می`
->     is wine and not the verb prefix. It records **which words** you
->     settled, so a later edit that introduces a different ambiguity is
->     still raised rather than covered by the old decision.
->     Rebuilt lint and compression approvals carry `code@<fingerprint>` as
->     prior evidence, not a fresh decision. Changed source/revision or displayed
->     wording reopens lint review. Compare the edited pair before replacing a
->     stamp with its bare code to explicitly approve it again. Compression also
->     binds the full rendering and layout; old decisions remain in history.
->   - `propose: <name>, <name>` — a name or term this balloon *mentions*
->     but does not say. It reaches the glossary without claiming somebody
->     else is talking.
->   - `note: <anything a person should read>` — the one field that may
->     appear more than once in a block. A rebuilt worksheet prints every
->     note the region carries, and the merge takes the sheet as the whole
->     truth: a note you edit is edited, a note you delete is deleted.
->     Lines beginning `# ` are what the pipeline itself recorded — that
->     `clean` refused a patch, that an effect was left as drawn — and they
->     are read back as comments, never as your answer.
-> - **Check every crop for two balloons in one box.** This is the commonest way
->   the page loses text, it happens several times a volume, and the detector
->   cannot see it — four different measurements were tried and none separates a
->   touching pair from one balloon with a tail. **You can see it instantly**: the
->   crop shows two outlines and two blocks of text. When it does, `drop: yes` the
->   region and add each balloon back with its own `box:`.
-> - **If the overview shows text with no region on it, add one.** Free lettering
->   is the weak case, and a whole panel is occasionally taken for a balloon and
->   swallows what is drawn inside it — so a full worksheet is not the same as a
->   full page. Translate chapter titles, map/diagram callouts, and standalone
->   English SFX glosses (as `kind: sign` with `style: bold,outline` or `italic`
->   where appropriate) while leaving drawn Japanese kana SFX art intact unless
->   requested.
->
->   ```
->   @@ +bump sfx horizontal
->   box: 742 436 58 24
->   src: BUMP
->   fa: تلپ
->   ```
->
->   `box:` is `x y w h` in the page's own pixels. The overview image is drawn at
->   most 1600 pixels on its longest side, so on a longer page a box measured on
->   it is NOT in the page's pixels — the worksheet header prints the factor to
->   divide by whenever that applies. Add `polarity: dark` for white lettering on
->   black. Merging allocates the real region id.
-
-Check what is left at any time:
-
-```bash
-revayat-comic worksheet status --doc "$WORK/comic.json"
-```
+Read [the worksheet procedure](references/worksheet-translation.md) in full.
+Open every overview and sheet. Check the source against each crop, update
+`story.md` and write `pNNNN.done.txt` with the exact region IDs. Work one
+page at a time and merge it before starting the next. Use the batch procedure
+only when the user has chosen parallel work.
 
 ## Step 6: Merge
 
@@ -410,164 +164,27 @@ Use the ID from the reply's worksheet. The command lists changed pages in `merge
 
 ## Step 7: Names and typography
 
-```bash
-revayat-comic glossary scan --doc "$WORK/comic.json"
-```
-
-Open `$WORK/comic.json` and, for each entry under `glossary.entries` that has an
-empty `target`, fill in the Persian and set `"locked": true`. This is the one
-hand-edit that *is* expected. Names decided once here stay consistent for the
-rest of the chapter, and every later worksheet prints the table.
-
-Run this **after each page**, not only at the end. A name locked on page 1
-constrains every page after it, through both the worksheet table and the
-`context` package; a name locked only at the end constrains nothing that has
-already been translated. Carry the locked entries into the next chapter's
-document too.
-
-Run `revayat-comic voice lint "$DRAFT" --check --style` on a UTF-8 file containing the Persian draft. Review its suggestions in context. Then check and fix the merged chapter with the comic-aware linter:
-
-```bash
-revayat-comic falint fix --doc "$WORK/comic.json"
-```
-
-Review numeral choices in the worksheet and compare them with the rendered page. If a Persian sentence
-starts with an English word, put U+2067 (RLI) before the sentence and U+2069
-(PDI) after it. Both linters add only missing isolation; keep pure English and
-Persian-leading sentences unwrapped.
+Follow [the lettering and review procedure](references/lettering-workflow.md)
+for steps 7 through 10. Resolve the glossary, lock approved names and check
+Persian wording and punctuation before fitting the text.
 
 ## Step 8: Clean the artwork
 
-Refresh masks after merging worksheets: source text, language, geometry, or keep/erase decisions may have changed. Retain any approved free-lettering mask option when rebuilding.
-
-```bash
-revayat-comic mask --doc "$WORK/comic.json"
-revayat-comic clean --doc "$WORK/comic.json"
-```
-
-When delivering separate cleanup PDFs, set `OUT_DIR` to the delivery folder.
-Capture and inspect the balloon edition before clearing on-art lettering.
-Keep both PDFs beside the translated edition with distinct filenames.
-
-```bash
-revayat-comic clean --doc "$WORK/comic.json" --capture-editions --bubbles-only
-revayat-comic export --doc "$WORK/comic.json" --cleanup-edition balloons --out "$OUT_DIR/01-balloons.pdf"
-revayat-comic clean --doc "$WORK/comic.json" --capture-editions
-revayat-comic export --doc "$WORK/comic.json" --cleanup-edition all-lettering --out "$OUT_DIR/02-all-lettering.pdf"
-revayat-comic qa package --doc "$WORK/comic.json" --package "$OUT_DIR/01-balloons.pdf"
-revayat-comic qa package --doc "$WORK/comic.json" --package "$OUT_DIR/02-all-lettering.pdf"
-```
-
-Use approved external repairs with the relevant `clean` call when required.
-For a line interrupted by source lettering, record both visible source endpoints
-on the same straight stroke. In the region record, add a `restored_lines` array
-with up to 16 segments. Use native page coordinates and choose the stroke
-polarity. For example, `"restored_lines": [{"start": [110, 142], "end": [252, 310], "tolerance_px": 2}]`.
-Use `"light": true` for light ink on a dark background. Run `qa check --strict`
-and inspect the cleaned page with its new lettering hidden. Compare it with the
-original at the same zoom. Verify adjacent artwork, halftone phase and both
-connections visually.
-
-To match a supplied reference, compare recognizable repeated words across its
-dialogue, thought, captions, and effects. Bind the verified typefaces to those
-roles in the worksheet. Copy licensed font files into the document workspace
-and pass a separate binding for each single-face TTF or OTF:
-
-```bash
-revayat-comic typeset --doc work/comic.json \
-  --font speech=fonts/dialogue.ttf --font thought=fonts/thought.ttf
-```
-
-A worksheet entry such as `style: font:thought, outline` requests that exact
-face. The path is relative to the document folder. QA reopens the pinned bytes
-and checks the recorded face before accepting the render. Use a valid bundled
-face when the licensed local face lacks a required glyph. The native fitter
-reserves 8% of the shorter balloon dimension up to 28 px in larger
-balloons. It preserves room for text in balloons narrower than 96 px and separates
-joined lobes. QA recognizes pages rendered under the earlier margin policy. Rerun
-typeset to apply the wider clearance to an older render. Inspect narrow and shared balloons at reading scale before delivery.
-
-The cleanup PDFs preserve native samples and paper geometry. Continue to
-typesetting and strict review before exporting the final translation.
-
-Inspect the cleaned pages before setting new text. For masked on-art lettering over halftone or screentone, Rust uses nearby texture to fill the cleared strokes. Check the dots at 2x. Reject white wipe boxes and smeared texture. If an on-art region needs a cropped model edit, follow `references/fullpage-image-edit.md` and start with `clean --bubbles-only` for that page. Keep every page at its original dimensions and leave unapproved effects untouched.
-
-To mark an authorized watermark at the same coordinates on every page, read `references/watermarks.md`, then run:
-
-```bash
-revayat-comic watermark --doc "$WORK/comic.json" --box "12 1840 300 44"
-revayat-comic mask --doc "$WORK/comic.json"
-```
-
-Mark a watermark that moves from page to page in the worksheet for each page instead.
+Choose the sound-effect policy below. Refresh the masks after merging, clean
+only approved regions and inspect the result. Capture separate cleanup editions
+in the order specified in the procedure.
 
 ## Step 9: Set the Persian
 
-```bash
-revayat-comic typeset --doc "$WORK/comic.json"
-```
-
-The CLI uses the bundled Vazir fonts. Its page-wide balloon size cap uses speech balloons only: tiny SFX, captions, and signs must not shrink dialogue. Compare the lettering with the usable interior of each roomy balloon. If a line does not fit, reflow it before shortening it; keep the full wording in `fa_full` and review the shorter `fa` before merging again.
-
-Set numeric rendering overrides and `drop_reason` on the matching region in the IR (`comic.json` stores `extra` keys directly on the region). Keep translation edits in the worksheet.
-
-| Setting | When to use it |
-| --- | --- |
-| `extra.angle` | Match a slanted caption or crisp tilted SFX, in degrees from `-45` to `45`. Manual angles with magnitude at least `0.5°` rotate and are flagged for review; smaller angles render level. Automatic tilt detection starts at `2°`. Positive rotates clockwise; negative tilts up to the right. |
-| `style: font:alias` | Select a licensed local font previously registered with `typeset --font alias=fonts/face.ttf`. |
-| `extra.outline_px` | Match the original outline with an integer radius of `1` to `12` native pixels. |
-| `extra.outline_alpha` | Match opacity on a scale of `1` to `255`; `255` is opaque. Use a lower value for a faint original halo. |
-| `no-outline` in `extra.style` | Suppress automatic outlining when the source has no outline and the replacement remains legible. In a worksheet, use `style: no-outline`. |
-| `extra.drop_reason` | Explain why a dropped detection containing source text should stay excluded, such as a duplicate region already covered elsewhere. Never use it to excuse missed lettering. |
-
-Dropped source lettering is checked in every script, including a single letter or ideograph. Numeric-only labels and punctuation do not trigger this text check; the English-source Japanese protection policy remains separate. Automatic duplicate coverage requires the complete dropped rectangle inside an active translated rectangle and its complete source token sequence, in order, within the active source. A shared word, omitted negation, repeated-word mismatch, or partial overlap is insufficient. Inspect ambiguous OCR boxes or differently normalized text and record a truthful `drop_reason` only for a confirmed exclusion; restore and translate actual omissions.
-
-Use `keep: yes` with empty `fa:` and `fa_full:` for protected Japanese lettering. Leave circled volume numbers and adjacent kept SFX outside the masks.
-
-Protection requires alphabetic kana, including Japanese iteration and prolonged-sound
-marks. A common punctuation character or a
-standalone voicing mark from a kana Unicode block does not make a Han-only label
-Japanese; inspect that region and resolve its translation or exclusion explicitly.
+Typeset in logical order. Keep protected lettering and number badges intact.
+Inspect the fit, outline and contrast of each line against the original artwork.
 
 ## Step 10: Check the rendered pages
 
-```bash
-revayat-comic qa check --doc "$WORK/comic.json" --strict
-revayat-comic qa review-pack --doc "$WORK/comic.json"
-```
-
-Stop if `ok` is false. Fix the findings and rerun the affected stages. Then give the read-only Stage 5a reviewer `$WORK/review/flags.json`, the full-page `[SOURCE | RENDERED]` comparisons (`region_id=*`), and every 2x review crop, including high-risk regions, on-art lettering, titles, and SFX. Scan all four quadrants, margins, and SFX layers of every page, then inspect each crop. Use the Stage 5a checklist in `references/multi-agent-workflow.md` for the seven required defect classes: `UNTRANSLATED_TEXT`, `OUTLINE_MISMATCH`, `FONT_MISMATCH`, `ERASED_GRAPHIC`, `UNDERSIZED_BALLOON`, `HALFTONE_SMEAR`, and `MISSING_TILT`.
-
-A visible defect is a `FAIL`. Record its exact codes in `$WORK/review/ledger.tsv` and never overwrite an unfixed `FAIL` with `PASS`. Stage 5b repairs every confirmed Stage 5a `FAIL`, reruns strict QA, and refreshes the pack. In Stage 5c, an independent reviewer who did not make the repairs opens every repaired page and its crops in the refreshed pack, then fills the current ledger template. Repeat 5b -> 5c until no `FAIL` or unresolved row remains. Before export, run:
-
-```bash
-revayat-comic qa review-pack --doc "$WORK/comic.json" --verify-ledger
-```
-
-Start `ledger.tsv` from the generated `ledger.template.tsv`. Preserve its seven-column header, every row, and each `review_id`; the reviewer fills verdicts, defect codes, and notes after opening the current images. Every page has a required `region_id=*` full-page row in addition to its flagged region crops. Resolve each manifest `crop_path` relative to the directory containing `flags.json`.
-
-Review comparisons preserve exact spatial `1:1` in RGB8. Region crops use exact integer `2x` by default (`--scale 1` gives native `1:1`); full pages stay native at either setting. Each comparison panel has an `80,000,000`-pixel limit. If a `2x` crop exceeds it, regenerate with `--scale 1` and inspect its native pixels at `2x` viewer zoom. Older packs may contain downsized images; regenerate a rejected pack and review its current evidence.
-
-A vision viewer may downscale the comparison even when the PNG is native. The Claude vision API rejects images over 8000 px on either axis; a 4500 px page produces a 9004 px side-by-side. If the viewer downscales or rejects it, inspect native `1:1` region crops and split matching source and rendered pages into tiles that display at native resolution. Cover the whole page and record findings for unlisted regions in its `region_id=*` row.
-
-The review ID binds approvals to the current document context, source and rendered hashes, and exact crop bytes. Keep the previous ledger as repair history. A changed ID requires a fresh review of every current row, including pages outside the repair set. Use the current seven-column template and keep `stage=5a` on Stage 5c verdicts too; that is the verifier's ledger format. Legacy six-column ledgers also require regeneration and fresh review. An unchanged regeneration keeps the same review ID. Strict QA remains a separate requirement.
-
-If the artwork changed outside the approved edit areas, compare the original with the cleaned and rendered pages before trying again. Check `artwork_pixels_changed` and reopen the rendered pages after every repair.
-
-QA checks original integer color samples and alpha, including 16-bit precision,
-as well as the RGB lettering proof. Normal export also requires current cleaning,
-rendering and compression-review evidence. After a masking, geometry, action,
-source-text, or source-language change, run `mask` -> `clean` -> `typeset` ->
-`qa check --strict`. After a change limited to target text, target language,
-style, outline, or angle, start at `typeset` and run strict QA again. If an
-approved clean-only repair PNG changes, rerun `clean --external-dir`, then
-`typeset` without that directory and run strict QA again. Open any
-new linguistic or compression findings, then regenerate the review pack for
-Stage 5. If v2.0.7 rendered any rotated pages, rerun `typeset` with v2.0.8 to
-pick up the rotation sampler before refreshing their review pack. Older
-workspaces may need a one-time rebuild from the first stale stage; detection
-does not need to run again.
-An export's own old stamp does not prevent producing a new edition.
+Run strict QA and create the review pack. Complete stages 5a, 5b and 5c in
+the lettering procedure. Fix every confirmed failure, independently review
+the repaired pages and verify the ledger with `qa review-pack --verify-ledger`.
+Use the table below to identify the required repair.
 
 ### QA findings and recovery
 
@@ -627,53 +244,10 @@ it cannot waive pixel, glyph, geometry, freshness or package integrity failures.
 
 ## Step 11: Export and report
 
-If a paired export stops, keep the chapter, staging files and journal together.
-Retry the same export to finish the pair or roll it back. Use `qa package`
-with the original chapter after moving a delivery. It compares file hashes or
-the folder's metadata and ordered pages. Restore changed bytes or re-export
-when evidence conflicts. A missing original scan limits PDF orientation checks.
-
-Before packaging, open **every** rendered page listed in `comic.json` and compare it with its
-original. Check white boxes over outlines or hair, leftover English, overlapping
-text, text crossing balloon outlines, and untranslated balloons. Confirm the
-original pixel dimensions on each page. A spot-check or a green automated QA
-report does not count. Repair defects, rerender and recheck affected pages, and
-package only after the full page-by-page audit is complete.
-
-```bash
-revayat-comic export --doc "$WORK/comic.json" \
-  --out "$OUTPUT"
-revayat-comic qa package --doc "$WORK/comic.json" \
-  --package "$OUTPUT"
-```
-
-`--out` decides the format: `.cbz`, `.pdf`, or a folder.
-
-When an editable Word translation/review companion is requested, read
-`references/native-documents.md` and run the shipped `review-docx` stage. Use `export --review-docx` when both deliverables must come from the same snapshot.
-It keeps source/region identity and review notes; it is separate from the
-primary book and does not bypass its QA. The same guide owns PDF intake,
-optional OCR evidence and delivered-PDF validation. No separate Docx or PDF
-Processing Pro installation is needed by agents using this skill.
-
-To archive a floating-point TIFF without changing its samples, use `export --draft` to a CBZ or page folder at quality zero on a page with no rendered or cleaned artifact. Cleaning, lettering and certified delivery require 8-bit or 16-bit integer samples. Keep the original and import a separate integer working copy for edits.
-
-Interrupted publication, an orphaned claim, changed input files or an old PDF
-reference: read `references/recovery.md` before retrying or removing anything.
-Native PDF hashes and exact visible-pixel comparisons provide integrity evidence;
-coarse similarity and OCR do not. External originals and worksheets are protected.
-
-**Do not tell the user the file is ready while `qa package` reports
-`"ok": false`.**
-Read back the activity log beside `OUTPUT`, append the actual final result and
-artifact hash, and include its path with the delivery. An absent, empty or
-out-of-date activity log means the workflow is incomplete.
-
-Report the output path, page and balloon counts, sound-effect policy, and any QA findings you left unresolved. Explain the sound-effect policy if it affects the delivery:
-
-> Sound effects drawn into the artwork are kept as drawn unless you asked for
-> them to be replaced. Redrawing hand-lettered art is a lettering job, not a
-> translation job, and doing it badly damages the page.
+Follow [the delivery procedure](references/delivery.md). Compare every rendered
+page with the original, export the requested editions and run `qa package` on
+each one. Stop on any failed check. Verify the activity log beside the delivery
+and report the paths, counts, hashes and remaining warnings.
 
 ---
 

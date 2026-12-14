@@ -38,6 +38,63 @@ runs:
         assert (os.name == "nt") == platform.startswith("windows-")
         assert not release or os.name == "nt"
 
+        def exchange(command, args, work, frames):
+            data = "".join(json.dumps(frame) + "\n" for frame in frames)
+            run = subprocess.run([command, *args], cwd=work, input=data.encode("utf-8"),
+                                 stdout=subprocess.PIPE, check=True, timeout=20)
+            return [json.loads(line) for line in run.stdout.decode("utf-8").splitlines()]
+
+        def compatibility(label, command, args, work, *, required=True):
+            fixture = work / "متن آزمایشی.txt"
+            original = "صفحه 12".encode("utf-8")
+            fixture.write_bytes(original)
+
+            def request(method, **fields):
+                return {"jsonrpc": "2.0", "method": method, **fields}
+
+            def lint(ident, *values):
+                return request("tools/call", id=ident, params={
+                    "name": "revayat_voice", "arguments": {"args": ["lint", *values]}})
+
+            def session(*frames):
+                hello, *rows = exchange(command, args, work, [
+                    request("initialize", id=1, params={"protocolVersion": "2025-03-26",
+                            "capabilities": {}, "clientInfo": {"name": "revayat-check", "version": "1.0"}}),
+                    request("notifications/initialized"), *frames,
+                ])
+                assert hello["id"] == 1 and hello["result"]["protocolVersion"] == "2025-03-26"
+                version = hello["result"]["serverInfo"]["version"]
+                if required:
+                    assert version == plugin["version"]
+                else:
+                    assert label == f"revayat-comic-v{version}-linux-x64.zip"
+                return rows
+
+            def error(row, code):
+                return row.get("error", {}).get("code") == code and "result" not in row
+
+            ping = request("ping", id="next")
+            notice = request("notifications/cancelled", params={"requestId": "finished"})
+            mixed, = session([request("ping", id="a"), notice, lint(3, str(fixture)), request("unknown", id=4)])
+            quiet = session([notice, notice], ping)
+            fraction, invalid, checked, after = session(
+                request("ping", id=1.25), lint(5, False), lint(6, str(fixture), "--check"), ping)
+            checks = {
+                "mixed_batch": isinstance(mixed, list) and [m["id"] for m in mixed] == ["a", 3, 4]
+                               and mixed[0]["result"] == {} and mixed[1]["result"]["isError"] is False
+                               and error(mixed[2], -32601),
+                "silent_notifications": quiet == [after],
+                "fractional_id_rejected": fraction["id"] is None and error(fraction, -32600),
+                "invalid_arguments": invalid["id"] == 5 and error(invalid, -32602),
+                "stage_exit": checked["id"] == 6 and checked["result"]["isError"] is True
+                              and json.loads(checked["result"]["content"][0]["text"])["exit"] == 1,
+                "next_ping": after == {"jsonrpc": "2.0", "id": "next", "result": {}},
+                "unchanged_file": fixture.read_bytes() == original,
+            }
+            print(f"MCP comparison {label} on {platform}: {json.dumps(checks, sort_keys=True)}", flush=True)
+            if required:
+                assert all(checks.values()), checks
+
         def probe(label, command, args, work):
             fixture = work / "متن آزمایشی.txt"
             original = "صفحه 12".encode("utf-8")
@@ -51,11 +108,8 @@ runs:
                 {"id": 3, "method": "tools/call", "params": {"name": "revayat_voice",
                  "arguments": {"args": ["lint", str(fixture)]}}},
             ]
-            frames = "".join(json.dumps({"jsonrpc": "2.0", **r}) + "\n" for r in requests)
             # Closing stdin after the last request must stop the process with exit code zero.
-            run = subprocess.run([command, *args], cwd=work, input=frames.encode("utf-8"),
-                                 stdout=subprocess.PIPE, check=True, timeout=20)
-            replies = [json.loads(line) for line in run.stdout.decode("utf-8").splitlines()]
+            replies = exchange(command, args, work, [{"jsonrpc": "2.0", **r} for r in requests])
             assert [r["id"] for r in replies] == [1, 2, 3], label
             assert all(r["jsonrpc"] == "2.0" and "error" not in r for r in replies), label
             hello, listing, call = (r["result"] for r in replies)
@@ -118,12 +172,21 @@ runs:
             executable = Path(config["command"].replace("${__dirname}", str(extension)))
             assert executable == extension / entry and executable.read_bytes() == pe
             probe(archive.name, executable, config["args"], work)
+            compatibility(archive.name, executable, config["args"], work)
             if release:
                 digest = hashlib.sha256(archive.read_bytes()).hexdigest()
                 archive.with_suffix(".mcpb.sha256").write_bytes(f"{digest}  {archive.name}\n".encode("ascii"))
 
         with tempfile.TemporaryDirectory(prefix="Revayat آزمون ") as directory:
             work = Path(directory)
+            if comparison := os.environ.get("MCP_COMPARISON_ZIP"):
+                baseline = work / "release/bin/revayat-comic"
+                baseline.parent.mkdir(parents=True)
+                with ZipFile(comparison) as bundle:
+                    baseline.write_bytes(bundle.read("bin/revayat-comic"))
+                baseline.chmod(0o755)
+                compatibility(Path(comparison).name, baseline, arguments, work, required=False)
+            compatibility(plugin["version"], binary, arguments, work)
             for example, key in [
                 ("claude-desktop/claude_desktop_config.example.json", "mcpServers"),
                 ("antigravity/mcp_config.example.json", "mcpServers"),

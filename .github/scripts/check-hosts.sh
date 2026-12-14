@@ -21,7 +21,8 @@ cd "$scratch/فصل اول"
 printf '%s\n' 'Keep this chapter.' > chapter.txt
 
 check_resources() {
-    for file in SKILL.md references/native-documents.md assets/fonts/Vazir-Regular.ttf; do
+    for file in SKILL.md references/native-documents.md references/worksheet-translation.md \
+        references/lettering-workflow.md references/delivery.md assets/fonts/Vazir-Regular.ttf; do
         cmp "$repo/skills/revayat-comic/$file" "$1/$file"
     done
 }

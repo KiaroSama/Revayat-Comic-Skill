@@ -21,7 +21,25 @@ Register the server in a client that supports MCP stdio:
 }
 ```
 
-Call `tools/list` to see available tools. Each tool takes the stage's CLI arguments as an `args` array. For example, the `revayat_worksheet` tool accepts:
+### Requests and replies
+
+Send `initialize` on its own. When the server returns `2025-03-26`, send
+`notifications/initialized`. This [protocol revision](https://modelcontextprotocol.io/specification/2025-03-26/basic#batching)
+accepts one request or a batch per UTF-8 line. For example, send this as one line.
+
+```json
+[{"jsonrpc":"2.0","id":"ready","method":"ping"},{"jsonrpc":"2.0","id":2,"method":"tools/list"}]
+```
+
+Expect one array of replies. Match them by ID. Use distinct strings or integers.
+Notifications omit the ID and get no reply, even when the whole batch consists
+of notifications. An empty batch is one invalid request (`-32600`).
+A malformed argument list produces a protocol error (`-32602`). If the tool
+ran and reported a failure, read `result.isError` and its text report.
+
+### Calling a tool
+
+Call `tools/list` to see available tools. Each tool takes the stage's CLI arguments as an `args` array of strings or numbers. For example, the `revayat_worksheet` tool accepts:
 
 ```json
 {"args":["build","--doc","/path/to/work/comic.json","--worksheets","/path/to/work/worksheets"]}

@@ -206,6 +206,56 @@ fn readme_badges_and_plugin_versions_match_the_cli_release() {
 }
 
 #[test]
+fn complete_workflow_fits_the_smallest_host_and_ships_its_procedures() {
+    let repo = root();
+    let skill = repo.join("skills/revayat-comic");
+    let guide = fs::read_to_string(skill.join("SKILL.md")).unwrap();
+    let inventory = fs::read_to_string(repo.join("install/skill-files.txt")).unwrap();
+    let (_, body) = guide.split_once("\n---\n").unwrap();
+    assert!(
+        body.len() <= 24_000,
+        "Antigravity truncates the {}-byte body",
+        body.len()
+    );
+    let steps: Vec<_> = body
+        .lines()
+        .filter_map(|line| {
+            line.strip_prefix("## Step ")?
+                .split_once(':')?
+                .0
+                .parse::<u8>()
+                .ok()
+        })
+        .collect();
+    assert_eq!(steps, (1..=11).collect::<Vec<_>>());
+    for (path, markers) in [
+        (
+            "references/worksheet-translation.md",
+            ["## Step 5:", "### Batch work"],
+        ),
+        (
+            "references/lettering-workflow.md",
+            ["## Step 7:", "--verify-ledger"],
+        ),
+        ("references/delivery.md", ["## Step 11:", "qa package"]),
+    ] {
+        assert!(
+            body.contains(&format!("]({path})")),
+            "unlinked procedure: {path}"
+        );
+        assert!(
+            inventory.lines().any(|item| item == path),
+            "unpackaged procedure: {path}"
+        );
+        let procedure = fs::read_to_string(skill.join(path)).unwrap();
+        assert!(
+            markers.iter().all(|marker| procedure.contains(*marker)),
+            "incomplete procedure: {path}"
+        );
+    }
+}
+
+#[test]
 fn every_qa_registry_code_has_a_documented_recovery_action() {
     let guide = fs::read_to_string(root().join("skills/revayat-comic/SKILL.md")).unwrap();
     for codes in [

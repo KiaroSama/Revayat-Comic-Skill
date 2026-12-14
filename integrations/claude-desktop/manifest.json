@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "revayat-comic",
   "display_name": "Revayat Comic",
-  "version": "2.1.7",
+  "version": "2.1.8",
   "description": "Translate comics into Persian, fit right-to-left dialogue to speech balloons and check the artwork before exporting a CBZ, PDF or folder of pages.",
   "author": {
     "name": "Kiaro Sama",

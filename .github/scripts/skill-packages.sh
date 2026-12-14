@@ -19,6 +19,12 @@ assert sorted(skill) == sorted(p for p in tracked if p.startswith("skills/revaya
 assert not any(p.startswith(".muse-plugin/marketplace") for p in tracked)
 assert [p for p in skill if p.count("/") == 2 and p.endswith("/SKILL.md")] == ["skills/revayat-comic/SKILL.md"]
 
+# Check the actual UTF-8 payload. A host may accept a package and silently drop later steps.
+entry = "skills/revayat-comic/SKILL.md"
+body = Path(entry).read_bytes().replace(b"\r\n", b"\n").split(b"\n---\n", 1)[1]
+if len(body) > 24_000:
+    raise SystemExit(f"Antigravity loads 24000 bytes, but the skill body contains {len(body)}")
+print(f"Complete skill body: {len(body)} of 24000 bytes")
 common = ["LICENSE", *skill]
 native = ".antigravity-plugin/plugin.json"
 portable = [

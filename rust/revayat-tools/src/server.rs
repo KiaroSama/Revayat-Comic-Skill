@@ -32,7 +32,7 @@ impl StageDescriptor {
         Self {
             name: name.into(),
             description: description.into(),
-            input_schema: json!({"type":"object","properties":{"args":{"type":"array","items":{"type":"string"}}}}),
+            input_schema: json!({"type":"object","properties":{"args":{"type":"array","items":{"type":["string","number"]}}}}),
         }
     }
 }
@@ -120,7 +120,12 @@ pub fn run_stage(dispatcher: &dyn StageDispatcher, stage: &str, args: Option<&Va
             };
             args
         }
-        _ => return failure("invalid-arguments", "args must be an array of strings"),
+        _ => {
+            return failure(
+                "invalid-arguments",
+                "args must be an array of strings or numbers",
+            );
+        }
     };
     let mut output = Vec::new();
     match dispatcher.dispatch(stage, &args, &mut output) {
@@ -179,7 +184,32 @@ fn rpc_error(id: &Value, code: i32, message: &str) -> Value {
     json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":message}})
 }
 
+// The advertised March 2025 protocol requires receiving batches. An empty
+// array is one invalid request. A notification-only batch has no response.
 pub fn handle_rpc(dispatcher: &dyn StageDispatcher, request: Value) -> Option<Value> {
+    match request {
+        Value::Array(items) if !items.is_empty() => {
+            let replies: Vec<_> = batch_replies(dispatcher, items).collect();
+            (!replies.is_empty()).then_some(Value::Array(replies))
+        }
+        other => handle_request(dispatcher, other, false),
+    }
+}
+
+fn batch_replies(
+    dispatcher: &dyn StageDispatcher,
+    items: Vec<Value>,
+) -> impl Iterator<Item = Value> + '_ {
+    items
+        .into_iter()
+        .filter_map(move |item| handle_request(dispatcher, item, true))
+}
+
+fn handle_request(
+    dispatcher: &dyn StageDispatcher,
+    request: Value,
+    batched: bool,
+) -> Option<Value> {
     let Some(request) = request.as_object() else {
         return Some(rpc_error(
             &Value::Null,
@@ -188,11 +218,13 @@ pub fn handle_rpc(dispatcher: &dyn StageDispatcher, request: Value) -> Option<Va
         ));
     };
     let id = request.get("id").unwrap_or(&Value::Null);
-    if !(id.is_null() || id.is_string() || id.is_number()) {
+    // Do not narrow an arbitrary-precision integer ID to u64 or f64.
+    let integer = matches!(id, Value::Number(n) if !n.as_str().contains(['.', 'e', 'E']));
+    if !(id.is_null() || id.is_string() || integer) {
         return Some(rpc_error(
             &Value::Null,
             -32600,
-            "a JSON-RPC id must be a string or number",
+            "an MCP request id must be a string or integer",
         ));
     }
     let fail = |code, text: &str| Some(rpc_error(id, code, text));
@@ -213,18 +245,19 @@ pub fn handle_rpc(dispatcher: &dyn StageDispatcher, request: Value) -> Option<Va
         return fail(-32600, "a request needs a non-null id");
     }
     let params = request.get("params").unwrap_or(&Value::Null);
-    if !params.is_null() && !params.is_object() {
+    if request.contains_key("params") && !params.is_object() {
         return fail(-32602, "params must be an object");
     }
     let result = match method {
+        "initialize" if batched => return fail(-32600, "initialize must be sent on its own"),
         "initialize" => {
             json!({"protocolVersion":PROTOCOL_VERSION,"capabilities":{"tools":{}},"serverInfo":{"name":"revayat-comic","version":dispatcher.server_version()}})
         }
         "ping" => json!({}),
         "tools/list" => json!({"tools":tools(dispatcher)}),
         "tools/call" => {
-            let arguments = &params["arguments"];
-            if !arguments.is_null() && !arguments.is_object() {
+            let arguments = params.get("arguments");
+            if arguments.is_some_and(|a| !a.is_object()) {
                 return fail(-32602, "arguments must be an object");
             }
             let Some(stage) = params["name"]
@@ -234,7 +267,19 @@ pub fn handle_rpc(dispatcher: &dyn StageDispatcher, request: Value) -> Option<Va
             else {
                 return fail(-32602, "unknown tool name");
             };
-            let outcome = run_stage(dispatcher, stage, arguments.get("args"));
+            let args = arguments.and_then(|a| a.get("args"));
+            if args.is_some_and(Value::is_null) {
+                return fail(-32602, "args must be an array of strings or numbers");
+            }
+            let outcome = run_stage(dispatcher, stage, args);
+            if outcome["kind"] == "invalid-arguments" {
+                return fail(
+                    -32602,
+                    outcome["error"]
+                        .as_str()
+                        .unwrap_or("invalid tool arguments"),
+                );
+            }
             json!({"content":[{"type":"text","text":outcome.to_string()}],"isError":outcome["ok"] != true})
         }
         _ => return fail(-32601, "unknown method"),
@@ -288,6 +333,21 @@ pub fn run_stdio_server(
             None
         } else {
             match wire_json(&bytes) {
+                Some(Value::Array(items)) if !items.is_empty() => {
+                    // Stream one physical line without retaining every stage's output.
+                    let mut replies = batch_replies(dispatcher, items);
+                    if let Some(first) = replies.next() {
+                        output.write_all(b"[")?;
+                        serde_json::to_writer(&mut output, &first)?;
+                        for reply in replies {
+                            output.write_all(b",")?;
+                            serde_json::to_writer(&mut output, &reply)?;
+                        }
+                        output.write_all(b"]\n")?;
+                        output.flush()?;
+                    }
+                    None
+                }
                 Some(request) => handle_rpc(dispatcher, request),
                 None => Some(rpc_error(&Value::Null, -32700, "invalid JSON")),
             }

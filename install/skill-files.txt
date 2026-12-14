@@ -9,10 +9,12 @@ assets/fonts/Vazir-Bold.ttf
 assets/fonts/Vazir-Medium.ttf
 assets/fonts/Vazir-Regular.ttf
 references/artwork-preservation.md
+references/delivery.md
 references/detection.md
 references/evaluation.md
 references/fullpage-image-edit.md
 references/gemini-flash-prompting.md
+references/lettering-workflow.md
 references/multi-agent-workflow.md
 references/native-documents.md
 references/ocr.md
@@ -67,3 +69,4 @@ references/voice/persian/references/typography-and-rtl.md
 references/voice/persian/scripts/data/glossary.tsv
 references/voice/persian/scripts/data/idioms.tsv
 references/watermarks.md
+references/worksheet-translation.md
