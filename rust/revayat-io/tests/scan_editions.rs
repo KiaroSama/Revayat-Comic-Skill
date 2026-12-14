@@ -362,7 +362,9 @@ fn mirror_marker_and_source_aliases_must_agree_with_the_receipt() -> Result {
     let mut data: Value = serde_json::from_slice(&fs::read(&doc)?)?;
     data["pages"][0]["source_orientation"] = json!(1);
     fs::write(&doc, serde_json::to_vec(&data)?)?;
-    assert!(!check_package(&outputs[0], &doc)?.ok);
+    for out in &outputs {
+        assert!(!check_package(out, &doc)?.ok);
+    }
     data["pages"][0]["source_orientation"] = json!(2);
     data["pages"][0]["source_path"] = json!("pages/another.png");
     fs::write(&doc, serde_json::to_vec(&data)?)?;
@@ -371,5 +373,52 @@ fn mirror_marker_and_source_aliases_must_agree_with_the_receipt() -> Result {
     }
     assert!(revayat_io::reviewdocx::export_review_document(&doc, &word).is_err());
     assert_eq!(fs::read(word)?, b"approved");
+    Ok(())
+}
+
+#[test]
+fn archived_scans_and_normalized_copies_use_the_right_orientation_evidence() -> Result {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    let source = root.join("turned.png");
+    scanned_png(&source, 6)?;
+    let work = root.join("work");
+    let doc = import_input(&source, &work, &ImportOptions::default())?.document;
+    let originals = [root.join("raw.cbz"), root.join("raw")];
+    let normalized = [root.join("small.cbz"), root.join("small")];
+    for out in &originals {
+        export_document(&doc, out, None, &ExportOptions::default())?;
+    }
+    for out in &normalized {
+        let options = ExportOptions {
+            quality: 85,
+            ..Default::default()
+        };
+        export_document(&doc, out, None, &options)?;
+    }
+    let good = fs::read(&doc)?;
+    let mut changed: Value = serde_json::from_slice(&good)?;
+    changed["pages"][0]["source_orientation"] = json!(8);
+    for out in originals.iter().chain(&normalized) {
+        assert!(check_package(out, &doc)?.ok);
+    }
+    fs::write(&doc, serde_json::to_vec(&changed)?)?;
+    for out in originals.iter().chain(&normalized) {
+        let report = check_package(out, &doc)?;
+        assert!(!report.ok && report.findings[0].code == "archive-evidence");
+    }
+    fs::rename(work.join("pages"), root.join("retained"))?;
+    for out in &originals {
+        assert!(!check_package(out, &doc)?.ok);
+    }
+    fs::write(&doc, good)?;
+    for out in &originals {
+        let report = check_package(out, &doc)?;
+        assert!(report.ok && report.warnings.is_empty());
+    }
+    for out in &normalized {
+        let report = check_package(out, &doc)?;
+        assert!(report.ok && report.warnings.len() == 1);
+    }
     Ok(())
 }

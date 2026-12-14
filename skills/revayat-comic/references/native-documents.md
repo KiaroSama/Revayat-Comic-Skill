@@ -158,3 +158,11 @@ New imports use the display orientation written by the camera. Bounding boxes, m
 If a chapter created before 2.1.6 contains a rotated or mirrored scan, keep the chapter and its deliveries. Import the original into a separate workspace, reopen the source and displayed page side by side, and transfer text by region after checking each box. Recreate masks and renders in the new coordinates. Old chapters containing only ordinary upright images can continue in place. Package QA reports a warning when a legacy PDF receipt can verify the delivery bytes but its matching original scan is unavailable. Restore the original to check its display orientation. An invalid orientation marker or a known mismatch produces an error.
 
 Receipts using the earlier `schema_version` and `source_path` field names can be checked in place. Standalone `review-docx` records the SHA-256 digest of the file it reads, including the original field names and whitespace. With `export --review-docx`, the companion records the digest of the serialized chapter snapshot committed with that delivery. Compare it with the chapter saved after export. Earlier bytes can differ even if the dialogue stayed the same.
+
+## Checking a delivery
+
+Run `qa package --doc work/comic.json --package OUTPUT` with the chapter that produced the delivery. Match each page ID and its position, and check the declared count. A PDF must match any paper dimensions recorded in the chapter. Older chapters without paper dimensions still use the PDF export manifest.
+
+A CBZ or PDF needs the SHA-256 of the whole file. A page folder uses the recorded hash of `ComicInfo.xml` and the hashes of its pages. If a digest is missing, recover the matching chapter backup or export to a new destination. Never compute a replacement hash from the file under review and paste it into the receipt.
+
+An unchanged archived scan can prove its own display orientation. Rendered pages and JPEG copies may have the rotation baked into their pixels. Restore the matching scan to check the original orientation if QA warns that the scan is unavailable. For an orientation conflict, keep both copies and follow [Camera scans](#camera-scans) before transferring edits.

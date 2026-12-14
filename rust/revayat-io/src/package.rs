@@ -13,6 +13,7 @@ use crate::{
     archive::{zip_pages, zip_read},
     export::{ExportFormat, ManifestPage},
     fsutil::{canonical_destination, digest, file_digest, read_file},
+    geometry::pdf_points,
     images::{decode_scan, image_extension, native_pixel_digest, pixel_digest},
     inputs::{MAX_MEMBER_BYTES, MAX_PAGE_PIXELS, MAX_TOTAL_BYTES},
     invalid,
@@ -99,15 +100,24 @@ impl PackageReport {
                 );
             }
             let hash = digest(data);
+            // The member itself proves orientation even after the workspace is moved.
+            // A rendered or re-encoded copy can have a different EXIF tag.
+            let original =
+                page.filter(|p| hash == row.sha256 && p["sha256"].as_str() == Some(hash.as_str()));
+            if let Some(tag) = original.and_then(|p| p["source_orientation"].as_u64())
+                && (1..=8).contains(&tag)
+                && tag != u64::from(orientation)
+            {
+                self.add(
+                    "archive-evidence",
+                    name,
+                    "The archived scan orientation differs from the chapter. Restore the matching chapter or re-import into a new workspace.",
+                );
+            }
             // Before 2.1.6, untouched archive members used the stored raster dimensions.
-            // Only accept that geometry when all three digests identify the same scan.
             let raw_legacy = orientation >= 5
                 && (h, w) == (row.width, row.height)
-                && hash == row.sha256
-                && page.is_some_and(|p| {
-                    p.get("source_orientation").is_none()
-                        && p["sha256"].as_str() == Some(hash.as_str())
-                });
+                && original.is_some_and(|p| p.get("source_orientation").is_none());
             if (w, h) != (row.width, row.height) && !raw_legacy {
                 self.add(
                     "archive-page-size",
@@ -227,7 +237,7 @@ fn equivalent_evidence<'a>(candidates: &[&'a Value]) -> Option<&'a Value> {
     let (&first, rest) = candidates.split_first()?;
     rest.iter()
         .all(|other| {
-            ["manifest", "draft", "cleanup_edition"]
+            ["manifest", "draft", "cleanup_edition", "pages"]
                 .iter()
                 .all(|key| first[key] == other[key])
         })
@@ -394,14 +404,35 @@ fn orientation_matches(root: &Path, scan: &ScanReceipt<'_>) -> Option<bool> {
     }
 }
 
-fn check_scan(report: &mut PackageReport, root: &Path, page: &Value, format: ExportFormat) {
+fn check_scan(
+    report: &mut PackageReport,
+    root: &Path,
+    page: &Value,
+    format: ExportFormat,
+    row: Option<&ManifestPage>,
+) {
     let id = page["id"].as_str().unwrap_or("page");
     if let Err(error) = crate::images::validate_scan_fields(page) {
         report.add("archive-evidence", id, error.to_string());
         return;
     }
     if format != ExportFormat::Pdf {
-        return;
+        // Untouched members are checked in verify_member. Older archive receipts
+        // without an explicit orientation can legitimately use raw coordinates.
+        if page.get("source_orientation").is_none()
+            || row.is_none_or(|r| page["sha256"].as_str() == Some(r.sha256.as_str()))
+        {
+            return;
+        }
+    } else if let Some(row) = row
+        && page.get("pdf_points").is_some()
+        && !pdf_points(page).is_ok_and(|paper| row.pdf_points == Some(paper))
+    {
+        report.add(
+            "archive-evidence",
+            id,
+            "The chapter has invalid PDF dimensions or they differ from the export manifest. Restore the original paper size and re-export.",
+        );
     }
     let scan = match ScanReceipt::deserialize(page) {
         Ok(scan) => scan,
@@ -421,7 +452,7 @@ fn check_scan(report: &mut PackageReport, root: &Path, page: &Value, format: Exp
             code: "archive-evidence",
             severity: "warning",
             location: id.into(),
-            message: "The PDF receipt can verify the delivered bytes. Restore the matching original scan to verify its display orientation.".into(),
+            message: "Restore the matching original scan to verify its display orientation. The delivery can still be checked against its receipt.".into(),
         }),
     }
 }
@@ -441,11 +472,17 @@ pub fn check_package(package: &Path, doc_path: &Path) -> Result<PackageReport, I
             return Ok(report);
         }
     };
-    for page in pages {
-        check_scan(&mut report, crate::fsutil::parent(doc_path), page, format);
-    }
     let rows = match evidence(&doc, package, format) {
         Ok(evidence) => {
+            if let Some(count) = evidence.get("pages")
+                && count.as_u64() != Some(pages.len() as u64)
+            {
+                report.add(
+                    "archive-evidence",
+                    &location,
+                    "The recorded export page count differs from the chapter",
+                );
+            }
             if format == ExportFormat::Dir {
                 let metadata = package.join("ComicInfo.xml");
                 match evidence["comic_info_sha256"].as_str() {
@@ -457,15 +494,20 @@ pub fn check_package(package: &Path, doc_path: &Path) -> Result<PackageReport, I
                     }
                     Some(_) => report.add("archive-metadata", &location, "ComicInfo.xml is missing or is not a regular file"),
                 }
-            }
-            if let Some(hash) = evidence["package_sha256"].as_str()
-                && file_digest(package)? != hash
-            {
-                report.add(
-                    "archive-package-bytes",
-                    &location,
-                    "Package SHA-256 does not match the export manifest",
-                );
+            } else {
+                match evidence["package_sha256"].as_str() {
+                    None => report.add(
+                        "archive-evidence",
+                        &location,
+                        "This file has no recorded package SHA-256. Re-export it before verification.",
+                    ),
+                    Some(hash) if file_digest(package)? != hash => report.add(
+                        "archive-package-bytes",
+                        &location,
+                        "Package SHA-256 does not match the export manifest",
+                    ),
+                    Some(_) => {}
+                }
             }
             match serde_json::from_value::<Vec<ManifestPage>>(evidence["manifest"].clone()) {
                 Ok(rows) => {
@@ -493,19 +535,33 @@ pub fn check_package(package: &Path, doc_path: &Path) -> Result<PackageReport, I
             Vec::new()
         }
     };
+    let root = crate::fsutil::parent(doc_path);
+    for (index, page) in pages.iter().enumerate() {
+        check_scan(&mut report, root, page, format, rows.get(index));
+    }
     let mut names = HashSet::new();
+    let mut ids = HashSet::new();
     if rows.len() != pages.len()
-        || rows.iter().zip(pages).any(|(row, page)| {
-            page["id"].as_str() != Some(row.page.as_str())
-                || page["width"].as_u64() != Some(u64::from(row.width))
-                || page["height"].as_u64() != Some(u64::from(row.height))
-                || !names.insert(row.name.as_str())
-        })
+        || rows
+            .iter()
+            .zip(pages)
+            .enumerate()
+            .any(|(index, (row, page))| {
+                row.page.is_empty()
+                    || !ids.insert(row.page.as_str())
+                    || page
+                        .get("index")
+                        .is_some_and(|i| i.as_u64() != Some(index as u64))
+                    || page["id"].as_str() != Some(row.page.as_str())
+                    || page["width"].as_u64() != Some(u64::from(row.width))
+                    || page["height"].as_u64() != Some(u64::from(row.height))
+                    || !names.insert(row.name.as_str())
+            })
     {
         report.add(
             "archive-evidence",
             &location,
-            "Manifest does not match the chapter page order or dimensions",
+            "Check the manifest against the chapter page IDs, order and dimensions",
         );
     }
     let result = match format {

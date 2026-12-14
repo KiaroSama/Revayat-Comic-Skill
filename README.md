@@ -57,6 +57,8 @@ Prebuilt release binaries and CI cover four 64-bit targets:
 
 ## Releases and Tags
 
+The 2.1.7 candidate checks the scan orientation, page order and recorded count before accepting a delivery. It also checks the chapter’s paper dimensions for PDFs and requires a whole-file digest for PDFs and CBZs. [How to recover a receipt](skills/revayat-comic/references/native-documents.md#checking-a-delivery)
+
 Version `2.1.6` honors camera rotation and mirroring when processing scans and writing PDFs. Untouched CBZ and folder pages retain their source bytes. Imported scans with a misleading raster extension use their actual format. [Scan recovery](skills/revayat-comic/references/native-documents.md#camera-scans)
 
 The same release verifies moved editions by content, recovers interrupted comic and Word exports, preserves Unicode filenames, and converts whole scientific ranges in Persian prose. The installer checks only the selected hosts and supports [Copilot, Hermes and other agents](install/README.md).
