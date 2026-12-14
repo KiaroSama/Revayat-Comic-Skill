@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Package only the named host files and the same inventory the CLI installs.
+set -euo pipefail
+python -I -X utf8 - <<'PY'
+from hashlib import sha256
+import json
+from pathlib import Path, PurePosixPath
+import re
+import subprocess
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+
+tracked = set(subprocess.check_output(["git", "ls-files", "-z"]).decode("utf-8").split("\0"))
+plugin = json.loads(Path("plugin.json").read_bytes())
+version = plugin["version"]
+assert plugin["name"] == "revayat-comic" and re.fullmatch(r"\d+\.\d+\.\d+", version)
+inventory = Path("install/skill-files.txt").read_text(encoding="utf-8").splitlines()
+skill = ["skills/revayat-comic/" + name for name in inventory]
+assert sorted(skill) == sorted(p for p in tracked if p.startswith("skills/revayat-comic/"))
+assert not any(p.startswith(".muse-plugin/marketplace") for p in tracked)
+assert [p for p in skill if p.count("/") == 2 and p.endswith("/SKILL.md")] == ["skills/revayat-comic/SKILL.md"]
+
+common = ["LICENSE", *skill]
+native = ".antigravity-plugin/plugin.json"
+portable = [
+    "plugin.json", "package.json", "gemini-extension.json", "dev.kiro/INSTRUCTIONS.md",
+    ".agents/plugins/marketplace.json", ".github/plugin/marketplace.json",
+    ".claude-plugin/marketplace.json", ".cursor-plugin/marketplace.json",
+    ".hermes-plugin/INSTALL.md", ".pi/extensions/INSTALL.md",
+    ".opencode/INSTALL.md", ".opencode/opencode.json",
+    "integrations/opencode/index.ts", "integrations/opencode/v1.ts",
+    "install/skill-files.txt", "install/install.sh", "install/install.ps1",
+    *[f".{host}-plugin/plugin.json" for host in
+      ("claude", "cursor", "codex", "copilot", "antigravity", "devin", "kimi", "muse")],
+    *[f"{directory}/{command}.md" for directory in ("commands", "com.github.copilot/commands")
+      for command in ("translate-comic", "revayat-comic-resume", "revayat-comic-qa")],
+]
+strict = json.loads(Path(native).read_bytes())
+assert strict["$schema"] == "https://antigravity.google/schemas/v1/plugin.json"
+assert all(strict[key] == plugin[key] for key in ("name", "version", "description", "license"))
+assert "category" not in strict
+
+def source(name):
+    path = Path(name)
+    assert name in tracked and path.is_file() and not path.is_symlink(), name
+    assert str(PurePosixPath(name)) == name and path.resolve().is_relative_to(Path.cwd())
+    assert ".." not in path.parts and "\\" not in name
+    return path.read_bytes()
+
+dist = Path("dist")
+dist.mkdir(exist_ok=True)
+for flavor, entries in (("portable", portable), ("antigravity", [native])):
+    archive = dist / f"revayat-comic-v{version}-{flavor}.zip"
+    members = {}
+    for name in sorted(common + entries):
+        target = "plugin.json" if flavor == "antigravity" and name == native else name
+        members["revayat-comic/" + target] = source(name)
+    assert len(set(key.casefold() for key in members)) == len(common) + len(entries)
+    with ZipFile(archive, "x") as output:
+        for name, data in members.items():
+            entry = ZipInfo(name)
+            entry.create_system = 3
+            entry.external_attr = (0o100755 if name.endswith("/install.sh") else 0o100644) << 16
+            output.writestr(entry, data, compress_type=ZIP_DEFLATED)
+    with ZipFile(archive) as output:
+        assert output.testzip() is None and output.namelist() == list(members)
+        for name, data in members.items():
+            assert output.read(name) == data, name
+        assert json.loads(output.read("revayat-comic/plugin.json")) == (strict if flavor == "antigravity" else plugin)
+    digest = sha256(archive.read_bytes()).hexdigest()
+    archive.with_suffix(".zip.sha256").write_bytes(f"{digest}  {archive.name}\n".encode("ascii"))
+    print(archive, len(members), digest)
+PY

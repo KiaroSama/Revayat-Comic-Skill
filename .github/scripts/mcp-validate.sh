@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Run only in the unprivileged Linux x64 artifact job.
+set -euo pipefail
+[[ ${GITHUB_ACTIONS:-} == true && $RUNNER_OS == Linux && $RUNNER_ARCH == X64 ]]
+umask 077
+repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
+binary="$repo/bin/revayat-comic"
+test -x "$binary"
+work=$(mktemp -d "${RUNNER_TEMP:?}/revayat-mcp.XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+export HOME="$work/profile" XDG_CONFIG_HOME="$work/config" XDG_CACHE_HOME="$work/cache"
+export NO_COLOR=1
+mkdir -p "$HOME/.gemini/config" "$work/tools" "$work/پروژه آزمایشی"
+
+# The two clients use their own configuration locations in a disposable profile.
+jq --arg binary "$binary" '.mcpServers["revayat-comic"].command = $binary' \
+  "$repo/integrations/gemini/settings.example.json" > "$HOME/.gemini/settings.json"
+jq --arg binary "$binary" '.mcpServers["revayat-comic"].command = $binary' \
+  "$repo/integrations/antigravity/mcp_config.example.json" > "$HOME/.gemini/config/mcp_config.json"
+cd "$work/پروژه آزمایشی"
+timeout -k 10s 150s npm install --prefix "$work/tools" --ignore-scripts --no-save --no-audit --no-fund \
+  @anthropic-ai/mcpb@2.1.2 @google/gemini-cli@0.73.0
+tools="$work/tools/node_modules/.bin"
+timeout -k 5s 30s "$tools/mcpb" validate "$repo/integrations/claude-desktop/manifest.json"
+# Restrict workspace trust to this invocation in the empty test directory.
+GEMINI_CLI_TRUST_WORKSPACE=true timeout -k 5s 60s "$tools/gemini" mcp list </dev/null 2>&1 | tee "$work/gemini-list"
+grep -E 'revayat-comic: .*serve --stdio .*Connected' "$work/gemini-list"
+
+url=https://github.com/google-antigravity/antigravity-cli/releases/download/1.5.30/agy_cli_linux_x64.tar.gz
+digest=716f4af3c71492cb6b42a71bce39cce7f861c301f6919ba5348c295adb036060
+curl --proto '=https' --retry 2 --retry-max-time 120 --max-time 90 -fsSL "$url" -o "$work/agy.tar.gz"
+printf '%s  %s\n' "$digest" "$work/agy.tar.gz" | sha256sum --check --strict
+tar -xOzf "$work/agy.tar.gz" antigravity > "$work/agy"
+chmod 700 "$work/agy"
+timeout -k 5s 30s "$work/agy" mcp list </dev/null 2>&1 | tee "$work/agy-list"
+grep -F 'revayat-comic' "$work/agy-list"

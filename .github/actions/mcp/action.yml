@@ -1,0 +1,143 @@
+name: Verify local MCP servers and package Claude Desktop
+description: Exercise each opt-in stdio command and the Windows extension on its native runner.
+inputs:
+  release:
+    description: Require a signed Windows executable and save the bundle and checksum in dist.
+    required: false
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - name: Check the stdio examples and Desktop bundle
+      shell: bash
+      env:
+        RELEASE_BUNDLE: ${{ inputs.release }}
+      run: |
+        set -euo pipefail
+        python -X utf8 - <<'PY'
+        import hashlib
+        import json
+        import os
+        from pathlib import Path
+        import struct
+        import subprocess
+        import tempfile
+        from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+
+        def read_json(path):
+            return json.loads(Path(path).read_text(encoding="utf-8"))
+
+        plugin = read_json("plugin.json")
+        platform = os.environ["PLATFORM"]
+        binary = Path("bin", os.environ["BIN_NAME"]).resolve(strict=True)
+        release = os.environ["RELEASE_BUNDLE"] == "true"
+        arguments = ["serve", "--stdio"]
+        if not __debug__:
+            raise RuntimeError("MCP checks require Python assertions")
+        assert platform in {"windows-x64", "windows-arm64", "linux-x64", "linux-arm64"}
+        assert (os.name == "nt") == platform.startswith("windows-")
+        assert not release or os.name == "nt"
+
+        def probe(label, command, args, work):
+            fixture = work / "متن آزمایشی.txt"
+            original = "صفحه 12".encode("utf-8")
+            fixture.write_bytes(original)
+            protocol = "2025-03-26"
+            requests = [
+                {"id": 1, "method": "initialize", "params": {"protocolVersion": protocol,
+                 "capabilities": {}, "clientInfo": {"name": "revayat-check", "version": "1.0"}}},
+                {"method": "notifications/initialized"},
+                {"id": 2, "method": "tools/list"},
+                {"id": 3, "method": "tools/call", "params": {"name": "revayat_voice",
+                 "arguments": {"args": ["lint", str(fixture)]}}},
+            ]
+            frames = "".join(json.dumps({"jsonrpc": "2.0", **r}) + "\n" for r in requests)
+            # Closing stdin after the last request must stop the process with exit code zero.
+            run = subprocess.run([command, *args], cwd=work, input=frames.encode("utf-8"),
+                                 stdout=subprocess.PIPE, check=True, timeout=20)
+            replies = [json.loads(line) for line in run.stdout.decode("utf-8").splitlines()]
+            assert [r["id"] for r in replies] == [1, 2, 3], label
+            assert all(r["jsonrpc"] == "2.0" and "error" not in r for r in replies), label
+            hello, listing, call = (r["result"] for r in replies)
+            assert hello["protocolVersion"] == protocol and "tools" in hello["capabilities"]
+            assert hello["serverInfo"]["name"] == plugin["name"]
+            assert hello["serverInfo"]["version"] == plugin["version"], hello["serverInfo"]
+            names = [t["name"] for t in listing["tools"]]
+            assert len(names) == len(set(names)) and {"revayat_import", "revayat_voice"} <= set(names)
+            assert call["isError"] is False and call["content"][0]["type"] == "text"
+            outcome = json.loads(call["content"][0]["text"])
+            assert outcome["ok"] is True and outcome["stage"] == "voice", outcome
+            assert outcome["report"]["changes"] == [{"line": 1, "before": "صفحه 12", "after": "صفحه ۱۲"}], outcome
+            assert fixture.read_bytes() == original
+            print(f"{label} on {platform}: {plugin['version']}, {len(names)} tools, read-only lint, clean EOF")
+
+        def desktop(work):
+            root = Path("integrations/claude-desktop")
+            manifest = read_json(root / "manifest.json")
+            for key in ("name", "version", "description", "license", "homepage"):
+                assert manifest[key] == plugin[key], key
+            assert manifest["compatibility"]["platforms"] == ["win32"]
+            assert manifest["tools_generated"] is True and manifest["manifest_version"] == "0.3"
+            entry = "bin/revayat-comic.exe"
+            assert manifest["server"] == {
+                "type": "binary", "entry_point": entry,
+                "mcp_config": {"command": "${__dirname}/" + entry, "args": arguments},
+            }
+            pe = binary.read_bytes()
+            header = struct.unpack_from("<I", pe, 0x3C)[0]
+            assert pe[:2] == b"MZ" and pe[header:header+4] == b"PE\0\0"
+            assert struct.unpack_from("<H", pe, header + 4)[0] == {
+                "windows-x64": 0x8664, "windows-arm64": 0xAA64
+            }[platform]
+            # The release workflow verifies Authenticode and the timestamp before packaging.
+            if release:
+                offset, length = struct.unpack_from("<II", pe, header + 24 + 112 + 4 * 8)
+                assert offset > 0 and length > 8 and offset + length <= len(pe)
+            payload = {"manifest.json": root / "manifest.json", entry: binary, "LICENSE": Path("LICENSE")}
+            for name in ("OFL.txt", "Estedad-OFL.txt", "Estedad-NOTICE.md"):
+                path = Path("skills/revayat-comic/assets/fonts", name)
+                payload[path.as_posix()] = path
+            destination = Path("dist") if release else work
+            destination.mkdir(exist_ok=True)
+            archive = destination / f"revayat-comic-v{plugin['version']}-{platform}.mcpb"
+            with ZipFile(archive, "x") as output:
+                for member, source in payload.items():
+                    assert source.is_file() and not source.is_symlink()
+                    info = ZipInfo(member)
+                    info.create_system = 3
+                    info.external_attr = (0o100755 if member == entry else 0o100644) << 16
+                    output.writestr(info, source.read_bytes(), compress_type=ZIP_DEFLATED)
+            extension = work / "افزونه Revayat"
+            with ZipFile(archive) as bundle:
+                assert bundle.namelist() == list(payload) and bundle.testzip() is None
+                for member, source in payload.items():
+                    assert bundle.read(member) == source.read_bytes(), member
+                    bundle.extract(member, extension)
+            server = read_json(extension / "manifest.json")["server"]
+            config = server["mcp_config"]
+            executable = Path(config["command"].replace("${__dirname}", str(extension)))
+            assert executable == extension / entry and executable.read_bytes() == pe
+            probe(archive.name, executable, config["args"], work)
+            if release:
+                digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+                archive.with_suffix(".mcpb.sha256").write_bytes(f"{digest}  {archive.name}\n".encode("ascii"))
+
+        with tempfile.TemporaryDirectory(prefix="Revayat آزمون ") as directory:
+            work = Path(directory)
+            for example, key in [
+                ("claude-desktop/claude_desktop_config.example.json", "mcpServers"),
+                ("antigravity/mcp_config.example.json", "mcpServers"),
+                ("gemini/settings.example.json", "mcpServers"),
+                ("zed/settings.example.json", "context_servers"),
+            ]:
+                settings = read_json(Path("integrations", example))
+                assert settings == {key: {"revayat-comic": {
+                    "command": "C:/Tools/Revayat Comic/bin/revayat-comic.exe", "args": arguments,
+                }}}, example
+                # Only the installation path changes on a user's machine.
+                server = settings[key]["revayat-comic"]
+                server["command"] = str(binary)
+                probe(example, server["command"], server["args"], work)
+            if os.name == "nt":
+                desktop(work)
+        PY

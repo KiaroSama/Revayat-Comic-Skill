@@ -301,6 +301,10 @@ enum Stage {
 pub struct Dispatcher;
 
 impl StageDispatcher for Dispatcher {
+    fn server_version(&self) -> &'static str {
+        crate::VERSION
+    }
+
     fn descriptors(&self) -> &[StageDescriptor] {
         static STAGES: OnceLock<Vec<StageDescriptor>> = OnceLock::new();
         STAGES.get_or_init(stage_registry)

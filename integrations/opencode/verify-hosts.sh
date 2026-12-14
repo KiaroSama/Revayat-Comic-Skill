@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+# GitHub-hosted Linux x64. Use only an extracted, reviewed portable package.
+set -euo pipefail
+[[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_OS:-} == Linux && ${RUNNER_ARCH:-} == X64 ]]
+umask 077
+source_root=$(realpath -e -- "${1:?pass the extracted portable plugin directory}")
+[[ -s "$source_root/plugin.json" && -s "$source_root/.opencode/opencode.json" ]]
+scratch=$(mktemp -d "${RUNNER_TEMP:?}/revayat-hosts.XXXXXXXX")
+cleanup() {
+  if [[ $scratch == "$RUNNER_TEMP"/revayat-hosts.???????? && ! -L "$scratch" ]]; then
+    rm -rf -- "$scratch"
+  fi
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+
+root="$scratch/Revayat روایت"
+mkdir -p "$root" "$scratch/project" "$scratch/home" "$scratch/tmp"
+cp -R -- "$source_root/." "$root/"
+cd "$scratch/project"
+printf 'unrelated work\n' > chapter.txt
+main=skills/revayat-comic
+reference=references/voice/index.md
+font=assets/fonts/Vazir-Regular.ttf
+jq -e '.["$schema"] == "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
+  and .name == "revayat-comic" and (.author.name | length > 0)
+  and (.description | length > 0) and (.keywords | index("comics") != null)
+  and (.version | test("^[0-9]+[.][0-9]+[.][0-9]+$"))' "$root/plugin.json" >/dev/null
+[[ -s "$root/dev.kiro/INSTRUCTIONS.md" && -s "$root/$main/$reference" && -s "$root/$main/$font" ]]
+[[ $(find "$root/skills" -mindepth 2 -maxdepth 2 -name SKILL.md -type f) == "$root/$main/SKILL.md" ]]
+jq -e '.plugins == ["../"] and (has("skills") | not)' "$root/.opencode/opencode.json" >/dev/null
+
+# Each loader gets a throwaway profile with no model credentials.
+host() {
+  timeout --kill-after=5s 60s env -i PATH="$PATH" HOME="$profile" LANG=C.UTF-8 CI=true \
+    TMPDIR="$scratch/tmp" KIRO_HOME="$profile/.kiro" KIRO_RUNTIME_DIR="$scratch/tmp/runtime" \
+    OPENCODE_DISABLE_AUTOUPDATE=1 OPENCODE_DISABLE_MODELS_FETCH=1 OPENCODE_DISABLE_DEFAULT_PLUGINS=1 \
+    "$@" </dev/null
+}
+download() {
+  curl --proto '=https' --proto-redir '=https' --max-redirs 3 --location --fail --silent --show-error \
+    --connect-timeout 10 --max-time 100 --speed-limit 1024 --speed-time 20 --output "$2" "$1"
+}
+opencode() {
+  local url=$1 dest=$2 digest=$3 archive="$scratch/$2.tgz"
+  download "$url" "$archive"
+  [[ $(openssl dgst -sha512 -binary "$archive" | openssl base64 -A) == "$digest" ]] ||
+    { echo "Unexpected OpenCode archive digest for $dest" >&2; exit 1; }
+  mkdir "$scratch/$dest"
+  tar -xzf "$archive" -C "$scratch/$dest" package/bin/opencode
+}
+check_skill() {
+  local path
+  path=$(jq -er '(if type == "array" then . else .data end)
+    | map(select(.name == "revayat-comic"))
+    | select(length == 1) | .[0] | select(.content | contains("# Revayat Comic"))
+    | .path // .location' "$1") ||
+    { echo "Expected one Revayat skill with its full content in $1" >&2; exit 1; }
+  [[ $(realpath -e -- "$path") == "$root/$main/SKILL.md" ]] ||
+    { echo "Unexpected skill location in $1" >&2; exit 1; }
+  cmp "$(dirname "$path")/$reference" "$source_root/$main/$reference"
+  cmp "$(dirname "$path")/$font" "$source_root/$main/$font"
+}
+
+case "${2:?Select one host}" in
+current)
+echo "OpenCode 2.5.1 on Linux x64, project plugin"
+profile="$scratch/home/current"
+mkdir "$profile"
+opencode 'https://registry.npmjs.org/@opencode/cli-linux-x64/-/cli-linux-x64-2.5.1.tgz' v2 \
+  'U0NG5ofVscMnoZoDas9NUfZ+6dDc26Tm1yhBBpcR2LioteLzy4dyKjxYVFTFjS0UinqiKLn0iJfbDzG4XUONjg=='
+encoded=$(jq -nr --arg path "$root" '$path | @uri')
+current_skills() {
+  host "$scratch/v2/package/bin/opencode" api --standalone GET "/api/skill?location%5Bdirectory%5D=$encoded"
+}
+current_skills > v2.json
+check_skill v2.json
+mv "$root/.opencode/opencode.json" v2-config.json
+current_skills > v2-removed.json
+jq -e 'all(.data[]; .name != "revayat-comic")' v2-removed.json >/dev/null
+mv v2-config.json "$root/.opencode/opencode.json"
+;;
+legacy)
+echo "OpenCode 1.19.6 on Linux x64, v1 module"
+profile="$scratch/home/legacy"
+mkdir "$profile"
+opencode 'https://registry.npmjs.org/opencode-linux-x64/-/opencode-linux-x64-1.19.6.tgz' v1 \
+  'SUQS023u46+2+wMUej1Cm8VSFpHUd2c6cO4m2r7suRaCgrdIjR1iXr7ebl31xb/gHzaYS65xnj1fxRqHpzhU1A=='
+jq -n --arg file "$root/integrations/opencode/v1.ts" \
+  '{plugin: ["file://" + ($file | split("/") | map(@uri) | join("/"))]}' > opencode.json
+host "$scratch/v1/package/bin/opencode" debug skill > v1.json
+check_skill v1.json
+mv opencode.json saved-config.json
+host "$scratch/v1/package/bin/opencode" debug skill > removed.json
+jq -e 'all(.[]; .name != "revayat-comic")' removed.json >/dev/null
+;;
+kiro)
+echo "Kiro CLI 3.10.2 on Linux x64, local Power"
+profile="$scratch/home/kiro"
+mkdir "$profile"
+download 'https://prod.download.cli.kiro.dev/stable/3.10.2/kirocli-x86_64-linux.zip' "$scratch/kiro.zip"
+printf '%s  %s\n' '5247f4bbef326c63afdb97f333f46477f49cb3e746df85cf331c1aae741a5d59' \
+  "$scratch/kiro.zip" | sha256sum -c -
+unzip -q "$scratch/kiro.zip" kirocli/bin/kiro-cli -d "$scratch"
+kiro="$scratch/kirocli/bin/kiro-cli"
+host "$kiro" powers install "$root"
+entry=$(find "$profile" -type f -path "*/$main/SKILL.md")
+[[ -n $entry && -f $entry ]]
+package=${entry%/"$main"/SKILL.md}
+for asset in plugin.json dev.kiro/INSTRUCTIONS.md "$main/SKILL.md" "$main/$reference" "$main/$font"; do
+  cmp "$package/$asset" "$source_root/$asset"
+done
+host "$kiro" powers uninstall revayat-comic
+[[ ! -e $entry ]]
+;;
+*) echo "Unknown loader" >&2; exit 1 ;;
+esac
+cmp chapter.txt <(printf 'unrelated work\n')

@@ -14,7 +14,18 @@ struct Echo {
     barrier: Option<Barrier>,
 }
 
+#[test]
+fn initialization_reports_the_dispatching_application_version() {
+    let request = json!({"jsonrpc":"2.0", "id":1, "method":"initialize"});
+    let reply = server::handle_rpc(&dispatcher(None), request).expect("initialize reply");
+    assert_eq!(reply["result"]["serverInfo"]["version"], "2.3.4");
+}
+
 impl server::StageDispatcher for Echo {
+    fn server_version(&self) -> &'static str {
+        "2.3.4"
+    }
+
     fn descriptors(&self) -> &[server::StageDescriptor] {
         &self.stages
     }

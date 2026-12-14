@@ -1,0 +1,208 @@
+name: Check exported chapter receipts
+description: Verify two camera scans and their CBZ, folder and PDF deliveries with the downloaded CLI.
+runs:
+  using: composite
+  steps:
+    - name: Reject damaged receipts and verify byte-for-byte recovery
+      shell: bash
+      run: |
+        set -euo pipefail
+        python -I -X utf8 - <<'PY'
+        import hashlib
+        import io
+        import json
+        import os
+        from pathlib import Path
+        import struct
+        import subprocess
+        import tempfile
+        import zipfile
+        import zlib
+
+        binary = Path("bin", os.environ["BIN_NAME"]).resolve(strict=True)
+
+        def scan(tag):
+            def chunk(kind, data):
+                return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+            # The two axes use different gradients. Each page has a distinct blue channel.
+            header = struct.pack(">2I5B", 11, 7, 8, 2, 0, 0, 0)
+            exif = b"II" + struct.pack("<HIHHHIII", 42, 8, 1, 274, 3, 1, tag, 0)
+            pixels = b"".join(
+                b"\0" + b"".join(bytes((x * 17, y * 23, tag * 30 + x + y)) for x in range(11))
+                for y in range(7)
+            )
+            return (bytes.fromhex("89504e470d0a1a0a") + chunk(b"IHDR", header) + chunk(b"eXIf", exif)
+                    + chunk(b"IDAT", zlib.compress(pixels)) + chunk(b"IEND", b""))
+
+        def exercise(root):
+            def run(*args, status=0):
+                result = subprocess.run(
+                    [str(binary), *map(str, args)], cwd=root, stdin=subprocess.DEVNULL,
+                    capture_output=True, timeout=20,
+                )
+                assert result.returncode == status, (args, status, result.returncode, result.stdout, result.stderr)
+                return result.stdout
+
+            def hashes():
+                return {p.relative_to(root): hashlib.sha256(p.read_bytes()).digest()
+                        for p in root.rglob("*") if p.is_file()}
+
+            source = root / "original scans"
+            source.mkdir()
+            for tag in (2, 6):
+                (source / f"{tag}.png").write_bytes(scan(tag))
+            doc = root / "work" / "comic.json"
+            run("import", source, "--out", doc.parent)
+            chapter = json.loads(doc.read_bytes())
+            assert [(p["width"], p["height"], p["source_orientation"]) for p in chapter["pages"]] == [
+                (11, 7, 2), (7, 11, 6)
+            ]
+            chapter["pages"][0]["pdf_points"] = [513.125, 731.75]
+            doc.write_bytes(json.dumps(chapter, ensure_ascii=False).encode("utf-8"))
+            outputs = {"cbz": root / "book.cbz", "dir": root / "pages out", "pdf": root / "book.pdf"}
+            for package in outputs.values():
+                run("export", "--doc", doc, "--draft", "--out", package)
+            saved = doc.read_bytes()
+            baseline = hashes()
+            with zipfile.ZipFile(outputs["cbz"]) as archive:
+                for idx, tag in enumerate((2, 6), 1):
+                    name = f"{idx:04}.png"
+                    assert archive.read(name) == (outputs["dir"] / name).read_bytes() == scan(tag)
+
+            def verify(package, code=None, warnings=0):
+                before = hashes()
+                result = run("qa", "package", "--doc", doc, "--package", package, status=int(code is not None))
+                report = json.loads(result)
+                assert hashes() == before, f"QA modified the chapter, source or delivery for {package}"
+                assert report["ok"] is (code is None), report
+                if code is not None:
+                    assert any(f["code"] == code and f["severity"] == "error" for f in report["findings"]), report
+                else:
+                    assert not report["findings"] and report["pages_expected"] == report["pages_found"] == 2, report
+                    assert [f["code"] for f in report.get("warnings", [])] == ["archive-evidence"] * warnings, report
+
+            def selected(record, kind):
+                editions = record["stages"]["export"]["editions"]
+                [receipt] = [entry for entry in editions.values() if entry["format"] == kind]
+                return receipt
+
+            def probe_copy(package, record, code="archive-evidence", changed_bytes=None):
+                original = package.read_bytes() if changed_bytes is not None else None
+                try:
+                    doc.write_bytes(json.dumps(record, ensure_ascii=False).encode("utf-8"))
+                    if changed_bytes is not None:
+                        assert original != changed_bytes
+                        package.write_bytes(changed_bytes)
+                    verify(package, code)
+                finally:
+                    if original is not None:
+                        package.write_bytes(original)
+                    doc.write_bytes(saved)
+                verify(package)
+
+            for kind, package in outputs.items():
+                verify(package)
+                # Older documents can omit optional fields and spell image as source_path.
+                legacy = json.loads(saved)
+                del legacy["pages"][1]["index"]
+                del legacy["pages"][0]["pdf_points"]
+                first = legacy["pages"][0]
+                first["source_path"] = first.pop("image")
+                del selected(legacy, kind)["pages"]
+                probe_copy(package, legacy, code=None)
+
+                for wrong in (1, 6):
+                    record = json.loads(saved)
+                    record["pages"][0]["source_orientation"] = wrong
+                    probe_copy(package, record)
+
+                record = json.loads(saved)
+                record["pages"][1]["index"] = 0
+                probe_copy(package, record)
+                record = json.loads(saved)
+                selected(record, kind)["pages"] = 3
+                probe_copy(package, record)
+                for invalid_id in ("", chapter["pages"][0]["id"]):
+                    record = json.loads(saved)
+                    record["pages"][1]["id"] = invalid_id
+                    selected(record, kind)["manifest"][1]["page"] = invalid_id
+                    probe_copy(package, record)
+
+                if kind == "pdf":
+                    for paper in ([513.126, 731.75], [731.75, 513.125], [-1, 7], None, [1]):
+                        record = json.loads(saved)
+                        record["pages"][0]["pdf_points"] = paper
+                        probe_copy(package, record)
+                if kind == "dir":
+                    record = json.loads(saved)
+                    del selected(record, kind)["comic_info_sha256"]
+                    probe_copy(package, record)
+                    continue
+
+                # Keep all page samples intact while changing the file digest.
+                if kind == "cbz":
+                    stream = io.BytesIO(package.read_bytes())
+                    with zipfile.ZipFile(stream, "a") as archive:
+                        archive.comment = b"revised"
+                    changed = stream.getvalue()
+                else:
+                    changed = package.read_bytes() + b"\n% revised\n"
+                for single_stamp in (False, True):
+                    record = json.loads(saved)
+                    receipt = selected(record, kind)
+                    if single_stamp:
+                        record["stages"]["export"] = receipt
+                        probe_copy(package, record, code=None)
+                    probe_copy(package, record, "archive-package-bytes", changed)
+                    del receipt["package_sha256"]
+                    probe_copy(package, record)
+                    probe_copy(package, record, changed_bytes=changed)
+                    for invalid in (None, 42):
+                        receipt["package_sha256"] = invalid
+                        probe_copy(package, record)
+                        probe_copy(package, record, changed_bytes=changed)
+
+            # Unchanged archive members retain EXIF. A PDF needs the workspace scans.
+            scans = doc.parent / "pages"
+            retained = root / "retained"
+            scans.rename(retained)
+            try:
+                for kind in ("cbz", "dir"):
+                    record = json.loads(saved)
+                    record["pages"][1]["source_orientation"] = 8
+                    probe_copy(outputs[kind], record)
+                verify(outputs["pdf"], warnings=2)
+            finally:
+                retained.rename(scans)
+            verify(outputs["pdf"])
+
+            for package in outputs.values():
+                moved = package.with_name("moved " + package.name)
+                package.rename(moved)
+                try:
+                    verify(moved)
+                finally:
+                    moved.rename(package)
+            assert hashes() == baseline
+
+            folder = outputs["dir"]
+            stray = folder / "0003.png"
+            stray.write_bytes(scan(1))
+            before = hashes()
+            run("export", "--doc", doc, "--draft", "--out", folder, status=4)
+            assert hashes() == before, "Failed export changed the chapter, scans or existing output"
+            stray.unlink()
+            run("export", "--doc", doc, "--draft", "--out", folder)
+            verify(folder)
+
+        logs = binary.parent.parent / "logs"
+        existing = set(logs.glob("revayat-comic_*.log"))
+        try:
+            with tempfile.TemporaryDirectory(prefix="کتاب نمونه ") as temp:
+                exercise(Path(temp))
+        finally:
+            for log in set(logs.glob("revayat-comic_*.log")) - existing:
+                log.unlink()
+        print("Verified CBZ, folder and PDF receipt failures, recovery and relocation.")
+        PY

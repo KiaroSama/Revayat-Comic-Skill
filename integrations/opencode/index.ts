@@ -1,6 +1,6 @@
 // OpenCode loads TypeScript directly. The CLI has no JavaScript runtime dependency.
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const directory = fileURLToPath(new URL("../../skills", import.meta.url));
@@ -15,7 +15,9 @@ export async function RevayatPlugin() {
     async config(config: Config) {
       const skills = (config.skills ??= {});
       const paths = (skills.paths ??= []);
-      if (!paths.includes(directory)) paths.push(directory);
+      if (!paths.some(path => isAbsolute(path) && resolve(path) === directory)) {
+        paths.push(directory);
+      }
     },
   };
 }
@@ -28,9 +30,14 @@ export interface Skill {
   content: string;
 }
 
+interface Editor {
+  get(id: string): Skill | undefined;
+  add(skill: Skill): void;
+}
+
 interface Context {
   skill: {
-    transform(apply: (draft: { add(skill: Skill): void }) => void): void | Promise<void>;
+    transform(apply: (draft: Editor) => void): void | Promise<void>;
   };
 }
 
@@ -47,7 +54,7 @@ export default {
     }
     const content = text.slice(header[0].length).trimStart();
     await ctx.skill.transform((draft) => {
-      draft.add({ id, name: id, description, path, content });
+      if (!draft.get(id)) draft.add({ id, name: id, description, path, content });
     });
   },
 };

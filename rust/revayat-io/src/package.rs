@@ -235,13 +235,23 @@ fn evidence<'a>(doc: &'a Value, path: &Path, format: ExportFormat) -> Result<&'a
 // irrelevant to verification, but conflicting manifests or edition policies are not.
 fn equivalent_evidence<'a>(candidates: &[&'a Value]) -> Option<&'a Value> {
     let (&first, rest) = candidates.split_first()?;
-    rest.iter()
-        .all(|other| {
-            ["manifest", "draft", "cleanup_edition", "pages"]
-                .iter()
-                .all(|key| first[key] == other[key])
+    // Older receipts omitted the count. An explicit null is malformed, even
+    // when the first matching receipt has no count and would pass on its own.
+    let valid_count = |receipt: &Value| {
+        receipt.get("pages").is_none_or(|count| {
+            receipt["manifest"]
+                .as_array()
+                .is_some_and(|rows| count.as_u64() == Some(rows.len() as u64))
         })
-        .then_some(first)
+    };
+    (valid_count(first)
+        && rest.iter().all(|other| {
+            valid_count(other)
+                && ["manifest", "draft", "cleanup_edition"]
+                    .iter()
+                    .all(|key| first[key] == other[key])
+        }))
+    .then_some(first)
 }
 
 fn check_cbz(
@@ -306,6 +316,7 @@ fn check_dir(
 ) -> Result<(), IoError> {
     let names = directory_pages(path)?;
     report.pages_found = names.len();
+    crate::archive::check_page_count(names.len())?;
     for (index, name) in names.iter().enumerate() {
         let payload = read_file(&path.join(name), MAX_MEMBER_BYTES)?;
         report.verify_member(name, &payload, rows.get(index), pages.get(index));

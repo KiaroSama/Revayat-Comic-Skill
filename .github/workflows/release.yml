@@ -165,7 +165,7 @@ jobs:
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.13'
+          python-version: '3.15.3'
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -411,7 +411,17 @@ jobs:
           openssl pkey -pubin -in "$work/publisher.pem" -pubcheck -noout
           printf 'archive=%s\n' "$ARCHIVE" >> "$GITHUB_OUTPUT"
 
-      - name: Sign and verify the release archive
+      - name: Assemble the two skill archives from the reviewed inventory
+        if: matrix.platform == 'linux-x64'
+        run: bash .github/scripts/skill-packages.sh
+
+      - name: Bundle the signed executable for Claude Desktop
+        if: runner.os == 'Windows'
+        uses: ./.github/actions/mcp
+        with:
+          release: 'true'
+
+      - name: Sign and verify the release archives
         env:
           ARCHIVE: ${{ steps.package.outputs.archive }}
           REVAYAT_SIGNING_PRIVATE_KEY_PEM: ${{ secrets.REVAYAT_SIGNING_PRIVATE_KEY_PEM }}
@@ -429,20 +439,28 @@ jobs:
           printf '%s\n' "${REVAYAT_SIGNING_PRIVATE_KEY_PEM:?Missing release signing key}" > "$key"
           unset REVAYAT_SIGNING_PRIVATE_KEY_PEM
           python -c 'import json,sys; from pathlib import Path; sys.stdout.write(json.loads(Path("docs/signing/publisher.json").read_text(encoding="utf-8"))["public_key_pem"])' > "$pub"
-          openssl dgst -sha256 -sign "$key" -out "${ARCHIVE}.sig" "$ARCHIVE"
-          openssl dgst -sha256 -verify "$pub" -signature "${ARCHIVE}.sig" "$ARCHIVE"
-          cp "$ARCHIVE" "$work/tampered.zip"
-          printf 'X' >> "$work/tampered.zip"
-          if openssl dgst -sha256 -verify "$pub" -signature "${ARCHIVE}.sig" "$work/tampered.zip"; then
-            echo 'Modified ZIP unexpectedly verified' >&2
-            exit 1
-          fi
+          archives=("$ARCHIVE")
+          case "$PLATFORM" in
+            linux-x64) archives+=("${ARCHIVE%-linux-x64.zip}-portable.zip" "${ARCHIVE%-linux-x64.zip}-antigravity.zip") ;;
+            windows-*) archives+=("${ARCHIVE%.zip}.mcpb") ;;
+          esac
+          for file in "${archives[@]}"; do
+            openssl dgst -sha256 -sign "$key" -out "$file.sig" "$file"
+            openssl dgst -sha256 -verify "$pub" -signature "$file.sig" "$file"
+            cp "$file" "$work/tampered"
+            printf 'X' >> "$work/tampered"
+            if openssl dgst -sha256 -verify "$pub" -signature "$file.sig" "$work/tampered"; then
+              echo 'Modified archive unexpectedly verified' >&2
+              exit 1
+            fi
+          done
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: revayat-comic-signed-${{ matrix.platform }}
           path: |
             dist/*.zip
+            dist/*.mcpb
             dist/*.sha256
             dist/*.sig
           if-no-files-found: error
@@ -483,15 +501,16 @@ jobs:
           work=$(mktemp -d)
           key="$work/private.pem"
           trap 'if [[ -f "$key" ]]; then shred -u -- "$key"; fi; rm -rf -- "$work"' EXIT
-          files=(dist/*.zip)
-          test "${#files[@]}" -eq 4
+          files=(dist/*.zip dist/*.mcpb)
+          test "${#files[@]}" -eq 8
           printf '%s\n' "${REVAYAT_SIGNING_PRIVATE_KEY_PEM:?Missing release signing key}" > "$key"
           unset REVAYAT_SIGNING_PRIVATE_KEY_PEM
           pub="$work/publisher.pem"
           python3 -c 'import json,sys; from pathlib import Path; sys.stdout.write(json.loads(Path("docs/signing/publisher.json").read_text(encoding="utf-8"))["public_key_pem"])' > "$pub"
           : > "$work/SHA256SUMS"
-          for platform in linux-arm64 linux-x64 windows-arm64 windows-x64; do
-            name="revayat-comic-$GITHUB_REF_NAME-$platform.zip"
+          for suffix in linux-arm64.zip linux-x64.zip windows-arm64.zip windows-x64.zip \
+                        portable.zip antigravity.zip windows-arm64.mcpb windows-x64.mcpb; do
+            name="revayat-comic-$GITHUB_REF_NAME-$suffix"
             archive="dist/$name"
             openssl dgst -sha256 -verify "$pub" -signature "$archive.sig" "$archive"
             digest=$(sha256sum --binary -- "$archive")
@@ -571,8 +590,9 @@ jobs:
           printf 'source_sha=%s tag_ref=%s tag_object=%s\n' "$source_sha" "$GITHUB_REF" "$tag_object"
 
           assets=(dist/SHA256SUMS dist/SHA256SUMS.sig dist/publisher.json dist/publisher-key.pem)
-          for platform in linux-arm64 linux-x64 windows-arm64 windows-x64; do
-            archive="dist/revayat-comic-$GITHUB_REF_NAME-$platform.zip"
+          for suffix in linux-arm64.zip linux-x64.zip windows-arm64.zip windows-x64.zip \
+                        portable.zip antigravity.zip windows-arm64.mcpb windows-x64.mcpb; do
+            archive="dist/revayat-comic-$GITHUB_REF_NAME-$suffix"
             assets+=("$archive" "$archive.sha256" "$archive.sig")
           done
           expected_names=$(printf '%s\n' "${assets[@]##*/}" | jq -Rsc 'split("\n") | map(select(length > 0)) | sort')
@@ -603,7 +623,7 @@ jobs:
               exit 1
             fi
             gh release create "$GITHUB_REF_NAME" --draft --verify-tag --target "$source_sha" \
-              --title "$GITHUB_REF_NAME" --generate-notes
+              --title "Revayat Comic $GITHUB_REF_NAME" --notes-file docs/release-notes.md
             view_release > "$work/release.json"
           fi
           check_release false

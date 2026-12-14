@@ -615,7 +615,7 @@ it cannot waive pixel, glyph, geometry, freshness or package integrity failures.
 | `package-page-dimensions` | A decoded package page has the wrong dimensions. | Restore native page geometry before exporting again. |
 | `archive-evidence` | The receipt is missing or conflicts with the chapter. Check the digest, page IDs, count, order, camera orientation and PDF paper size. | [Recover the matching receipt](references/native-documents.md#checking-a-delivery) or export a fresh edition. Keep the original files. |
 | `archive-image-unreadable` | An archived image cannot be decoded safely. | Restore the intact source artifact and re-export. |
-| `archive-invalid` | The package is malformed, unsafe or exceeds a read limit. | Inspect the reported cause and rebuild the package from valid current artifacts. |
+| `archive-invalid` | The package is empty, malformed, unsafe or exceeds a read limit. | Inspect the reported cause and rebuild the package from valid current artifacts. |
 | `archive-metadata` | ComicInfo.xml is missing or its bytes changed. | Re-export with the current writer and verify ComicInfo.xml. |
 | `archive-package-bytes` | The whole package hash differs from its recorded edition. | Restore the recorded package or export a fresh edition. |
 | `archive-page-appearance` | A PDF page differs from its exported full-page image. | Restore or regenerate the PDF and rerun package QA. |
