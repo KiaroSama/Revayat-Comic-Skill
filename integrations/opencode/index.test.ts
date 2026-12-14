@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import plugin, { type Skill } from "./index.ts";
 import * as legacy from "./v1.ts";
 
@@ -20,11 +21,24 @@ test("v1 keeps the user's paths and registers the checkout once", async () => {
   assert.ok(existsSync(join(config.skills.paths[1], "revayat-comic", "SKILL.md")));
 });
 
-test("v2 reads only the main skill and retains its resource directory", async () => {
+test("v1 respects a configured path with a trailing separator", async () => {
+  const directory = fileURLToPath(new URL("../../skills/", import.meta.url));
+  const config = { skills: { paths: [directory] } };
+  const hooks = await legacy.default();
+  await hooks.config(config);
+  assert.deepEqual(config.skills.paths, [directory]);
+});
+
+test("repeated v2 discovery keeps one main skill with its resource directory", async () => {
   const result: Skill[] = [];
-  await plugin.setup({ skill: { transform(apply) {
-    apply({ add(skill) { result.push(skill); } });
-  } } });
+  for (let round = 0; round < 2; round++) {
+    await plugin.setup({ skill: { transform(apply) {
+      apply({
+        get(id) { return result.find(skill => skill.id === id); },
+        add(skill) { result.push(skill); },
+      });
+    } } });
+  }
   assert.equal(result.length, 1);
   const [skill] = result;
   assert.equal(skill.id, "revayat-comic");
@@ -33,4 +47,5 @@ test("v2 reads only the main skill and retains its resource directory", async ()
   assert.match(skill.content, /^# Revayat Comic/);
   assert.ok(existsSync(skill.path));
   assert.ok(existsSync(join(skill.path, "..", "references", "voice", "index.md")));
+  assert.ok(existsSync(join(skill.path, "..", "assets", "fonts", "Vazir-Regular.ttf")));
 });

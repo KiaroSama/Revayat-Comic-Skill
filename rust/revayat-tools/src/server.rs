@@ -60,6 +60,11 @@ impl From<io::Error> for StageError {
 }
 
 pub trait StageDispatcher: Send + Sync {
+    /// Report the version of the application that exposes these tools.
+    fn server_version(&self) -> &'static str {
+        env!("CARGO_PKG_VERSION")
+    }
+
     fn descriptors(&self) -> &[StageDescriptor];
 
     /// Write all command output to the provided writer, not process stdout.
@@ -213,7 +218,7 @@ pub fn handle_rpc(dispatcher: &dyn StageDispatcher, request: Value) -> Option<Va
     }
     let result = match method {
         "initialize" => {
-            json!({"protocolVersion":PROTOCOL_VERSION,"capabilities":{"tools":{}},"serverInfo":{"name":"revayat-comic","version":env!("CARGO_PKG_VERSION")}})
+            json!({"protocolVersion":PROTOCOL_VERSION,"capabilities":{"tools":{}},"serverInfo":{"name":"revayat-comic","version":dispatcher.server_version()}})
         }
         "ping" => json!({}),
         "tools/list" => json!({"tools":tools(dispatcher)}),

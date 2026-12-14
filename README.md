@@ -57,7 +57,7 @@ Prebuilt release binaries and CI cover four 64-bit targets:
 
 ## Releases and Tags
 
-The `2.1.7` candidate checks page order, page count and any paper dimensions recorded for a PDF. PDFs and CBZs need a whole-file digest. An unchanged archived scan can prove its own orientation. If a PDF or reprocessed page lacks a matching original scan, QA warns that it could not verify orientation. The delivery can still pass the other checks. [How to recover a receipt](skills/revayat-comic/references/native-documents.md#checking-a-delivery)
+Version `2.1.7` checks page order, page count and any paper dimensions recorded for a PDF. PDFs and CBZs need a whole-file digest. An unchanged archived scan can prove its own orientation. If a PDF or reprocessed page lacks a matching original scan, QA warns that it could not verify orientation. The delivery can still pass the other checks. [How to recover a receipt](skills/revayat-comic/references/native-documents.md#checking-a-delivery)
 
 Version `2.1.6` honors camera rotation and mirroring when processing scans and writing PDFs. Untouched CBZ and folder pages retain their source bytes. Imported scans with a misleading raster extension use their actual format. [Scan recovery](skills/revayat-comic/references/native-documents.md#camera-scans)
 
@@ -105,7 +105,15 @@ Extract the archive after both signatures verify and the ZIP's SHA-256 digest ma
 
 ### Plugin install
 
-The release ZIP contains the standalone CLI. Install the skill from the repository's plugin manifests or with the [skill installer](install/README.md), and keep `revayat-comic` on `PATH`.
+Choose the [portable skill ZIP or dedicated Antigravity ZIP](install/README.md#choose-a-release-file)
+and keep the matching CLI on `PATH`. The portable directory includes a Kiro Power
+and local OpenCode discovery. See the [Hermes](.hermes-plugin/INSTALL.md)
+and [Pi](.pi/extensions/INSTALL.md) guides for installation and removal.
+
+For Claude Desktop on Windows, choose the matching signed `.mcpb`. It includes the
+CLI. For Zed, Gemini CLI, Antigravity or an existing Desktop installation, see
+[local server setup](integrations/mcp.md). Use the same verification steps above
+with the exact archive and signature filenames.
 
 For GitHub Copilot, run `copilot plugin marketplace add KiaroSama/Revayat-Comic-Skill` and then `copilot plugin install revayat-comic@revayat-comic-skill`. For Hermes, run `hermes plugins install KiaroSama/Revayat-Comic-Skill --no-enable`, review the entry and enable it with `hermes plugins enable revayat-comic`.
 

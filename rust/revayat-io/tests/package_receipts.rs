@@ -128,3 +128,55 @@ fn declared_counts_indices_and_ids_must_agree_across_formats() -> Result {
     }
     Ok(())
 }
+
+#[test]
+fn moved_copies_allow_omitted_counts_but_never_an_explicit_null() -> Result {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    let src = root.join("scan.png");
+    RgbImage::new(14, 8).save(&src)?;
+    let doc = import_input(&src, &root.join("work"), &ImportOptions::default())?.document;
+    for name in ["comic.cbz", "pages", "comic.pdf"] {
+        let out = root.join(name);
+        let receipt = export_document(&doc, &out, None, &ExportOptions::default())?;
+        let saved = fs::read(&doc)?;
+        let mut chapter: Value = serde_json::from_slice(&saved)?;
+        let mut legacy = json!(receipt);
+        legacy.as_object_mut().ok_or("receipt")?.remove("pages");
+        chapter["stages"]["export"]["editions"] = json!({"a":legacy, "b":receipt});
+        fs::write(&doc, serde_json::to_vec(&chapter)?)?;
+        assert!(check_package(&out, &doc)?.ok);
+        for (first, second) in [("a", "b"), ("b", "a")] {
+            let editions = &mut chapter["stages"]["export"]["editions"];
+            editions[first] = legacy.clone();
+            editions[second]["pages"] = Value::Null;
+            reject(&doc, &out, &chapter)?;
+        }
+        fs::write(&doc, saved)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn empty_delivery_fails_even_if_the_receipt_and_chapter_are_empty() -> Result {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    let src = root.join("scan.png");
+    RgbImage::new(14, 8).save(&src)?;
+    let doc = import_input(&src, &root.join("work"), &ImportOptions::default())?.document;
+    let out = root.join("pages");
+    let mut receipt = export_document(&doc, &out, None, &ExportOptions::default())?;
+    fs::rename(
+        out.join(&receipt.manifest[0].name),
+        root.join("removed.png"),
+    )?;
+    receipt.manifest.clear();
+    receipt.pages = 0;
+    let mut chapter: Value = serde_json::from_slice(&fs::read(&doc)?)?;
+    chapter["pages"] = json!([]);
+    chapter["stages"]["export"] = json!(receipt);
+    fs::write(&doc, serde_json::to_vec(&chapter)?)?;
+    let report = check_package(&out, &doc)?;
+    assert!(!report.ok && report.findings.iter().any(|f| f.code == "archive-invalid"));
+    Ok(())
+}

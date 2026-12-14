@@ -179,6 +179,7 @@ fn readme_badges_and_plugin_versions_match_the_cli_release() {
     }
     for (path, pointer) in [
         ("plugin.json", "/version"),
+        ("integrations/claude-desktop/manifest.json", "/version"),
         (".copilot-plugin/plugin.json", "/version"),
         (".devin-plugin/plugin.json", "/version"),
         (".kimi-plugin/plugin.json", "/version"),

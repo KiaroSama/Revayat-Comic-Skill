@@ -1,0 +1,8 @@
+{
+  "context_servers": {
+    "revayat-comic": {
+      "command": "C:/Tools/Revayat Comic/bin/revayat-comic.exe",
+      "args": ["serve", "--stdio"]
+    }
+  }
+}

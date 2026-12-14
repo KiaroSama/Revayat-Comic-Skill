@@ -2,6 +2,49 @@
 
 The skill installer copies files from a repository checkout. It needs the `revayat-comic` v2 CLI, `install/skill-files.txt`, and `skills/revayat-comic/`. Release ZIPs supply the standalone binary. The installer needs no network access.
 
+## Choose a release file
+
+[Releases](https://github.com/KiaroSama/Revayat-Comic-Skill/releases) include
+a detached `.sig` and a `.sha256` for each archive. [Verify the signature and digest](../README.md#verify-a-release)
+before extraction. Use the complete filename in the verification command.
+
+| File ending | Contents and entry point |
+| --- | --- |
+| `linux-x64.zip`, `linux-arm64.zip`, `windows-x64.zip`, `windows-arm64.zip` | The CLI under `bin/`. Choose the operating system and CPU you use. |
+| `portable.zip` | Extract `revayat-comic/`. Load its root as a plugin or use its standalone installer. The skill, fonts, voice guides and licenses stay together. |
+| `antigravity.zip` | Extract `revayat-comic/`. In that directory run `agy plugin validate .`, then `agy plugin install .`. This archive puts Antigravity's own manifest at the root. |
+| `windows-x64.mcpb`, `windows-arm64.mcpb` | [Claude Desktop extension](../integrations/mcp.md) with one matching signed Windows executable. |
+
+Keep chapters outside the plugin and binary directories. Save the previous
+verified version before upgrades. If you need to roll back, restore both the
+plugin directory and the matching CLI. The standalone installer also preserves
+the existing copy in the transaction directory described below.
+
+For a local server in Claude Desktop, Zed, Gemini CLI or Antigravity, see
+[the opt-in configurations](../integrations/mcp.md). None of the skill archives
+registers a server or enables a hook.
+
+### What CI verifies
+
+The [workflow](../.github/workflows/ci.yml) runs the following checks in
+temporary projects. See the run for the commit you use for the actual results.
+Version pins below apply to the host checks, not to the CLI's runtime.
+
+| Client or package | Hosted environment and check | What still needs a client session |
+| --- | --- | --- |
+| Claude Code 2.1.346, Antigravity 1.5.30 | Ubuntu x64, native plugin validation on extracted files | Trust prompts and activation |
+| Hermes 1.0.3, Pi 1.10.0 | Ubuntu x64, upstream portable loader and fresh Pi resource listing with install and removal | Interactive commands |
+| OpenCode 2.5.1 and 1.19.6 | Ubuntu x64, project API and legacy debug listing from another directory | Model invocation |
+| Kiro CLI 3.10.2, Muse Code 1.4.28-R10562.1 | Ubuntu x64, local Power and generated catalog in isolated profiles | Editor activation |
+| Desktop, Gemini, Zed and Antigravity | [Protocol and client checks](../integrations/mcp.md#what-the-hosted-checks-cover) | Desktop and Zed user interfaces |
+| Standalone installer | Windows and Linux on x64 and arm64, 22 host names in both scopes. Linux x64 also exercises the portable archive and backup restoration. | Other clients' own plugin loaders |
+
+For a manual check, restart the client, confirm that it lists one main
+`revayat-comic` skill, then open `references/native-documents.md` and
+`assets/fonts/Vazir-Regular.ttf` under that skill. Use a disposable comic for
+import, draft export and package QA. If the main skill appears twice, remove
+the extra installation before editing a chapter.
+
 ## Native entry points
 
 Run the script by absolute path if you are outside the checkout. Both scripts pass the checkout root as `--repo`. They use a built executable from the checkout or one on `PATH`; set `REVAYAT_BIN` to an executable path to override discovery.
@@ -52,7 +95,8 @@ hermes plugins list
 hermes plugins enable revayat-comic
 ```
 
-Hermes v1.0.2 loads the [Agent Plugins manifest](../plugin.json) directly.
+See [installation and removal in Hermes](../.hermes-plugin/INSTALL.md).
+Hermes v1.0.3 loads the [Agent Plugins manifest](../plugin.json) directly.
 Its loader reads the top-level skill and requires string values in
 `metadata`. In a new session, check `skills_list` and open
 `skill_view("revayat-comic:revayat-comic")`. The plugin registers no hooks
@@ -64,9 +108,10 @@ using `hermes skills trust`. Keep only one installation active.
 | Host | How to load this repository |
 | --- | --- |
 | Claude Code | Add `KiaroSama/Revayat-Comic-Skill` with `/plugin marketplace add`, then run `/plugin install revayat-comic@revayat-comic-skill`. |
-| Codex, Cursor, Antigravity | Add the repository through the host's plugin manager. The Codex marketplace lives in `.agents/plugins/`. |
+| Codex, Cursor | Add the repository through the host's plugin manager. The Codex marketplace lives in `.agents/plugins/`. |
 | Gemini CLI | `gemini extensions install https://github.com/KiaroSama/Revayat-Comic-Skill` |
-| Pi | `pi install git:github.com/KiaroSama/Revayat-Comic-Skill` reads the skills entry in `package.json`. |
+| Pi | [Install or remove the root package](../.pi/extensions/INSTALL.md). Pi reads the skills entry in `package.json`. |
+| Kiro | Install the portable directory as a [Power](../dev.kiro/INSTRUCTIONS.md) with `kiro-cli powers install /absolute/path/to/revayat-comic`. Remove it with `kiro-cli powers uninstall revayat-comic`. The standalone installer also accepts `--agent kiro`. |
 | Kimi Code | Run `/plugins install https://github.com/KiaroSama/Revayat-Comic-Skill`, then `/new` and `/skill:revayat-comic:revayat-comic`. |
 | Devin | `devin plugins install KiaroSama/Revayat-Comic-Skill` also loads contributor instructions. Use the standalone route for the skill alone. |
 | Muse Code | From a checkout, run `muse plugins validate ./` before `muse plugins install ./`. For the skill alone use `muse skills install ./skills/revayat-comic --scope user`. |
@@ -75,8 +120,10 @@ using `hermes skills trust`. Keep only one installation active.
 | Grok Build | Review `grok plugin install KiaroSama/Revayat-Comic-Skill` before granting trust. |
 | OpenClaw | From a checkout, use `openclaw skills install ./skills/revayat-comic --global` or select the workspace with the installer. |
 
-For OpenCode v2.5, add the **checkout directory** to the `plugins` array in
-`opencode.json`. Use an absolute path. The host loads the TypeScript entry
+OpenCode v2.5 can discover the [local plugin](../.opencode/INSTALL.md)
+when you open the extracted portable directory. In another project,
+add the **absolute package directory** to the `plugins` array in
+`opencode.json`. The host loads the TypeScript entry
 in `package.json` and registers the main skill with its original resource path.
 On v1, use the singular `plugin` array with the local entry
 `file:///absolute/path/to/Revayat-Comic-Skill/integrations/opencode/v1.ts`.

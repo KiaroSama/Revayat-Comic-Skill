@@ -1,0 +1,25 @@
+{
+  "manifest_version": "0.3",
+  "name": "revayat-comic",
+  "display_name": "Revayat Comic",
+  "version": "2.1.7",
+  "description": "Translate comics into Persian, fit right-to-left dialogue to speech balloons and check the artwork before exporting a CBZ, PDF or folder of pages.",
+  "author": {
+    "name": "Kiaro Sama",
+    "url": "https://github.com/KiaroSama"
+  },
+  "homepage": "https://github.com/KiaroSama/Revayat-Comic-Skill",
+  "license": "GPL-3.0-or-later",
+  "server": {
+    "type": "binary",
+    "entry_point": "bin/revayat-comic.exe",
+    "mcp_config": {
+      "command": "${__dirname}/bin/revayat-comic.exe",
+      "args": ["serve", "--stdio"]
+    }
+  },
+  "tools_generated": true,
+  "compatibility": {
+    "platforms": ["win32"]
+  }
+}

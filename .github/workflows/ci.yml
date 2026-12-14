@@ -51,7 +51,7 @@ jobs:
   packaging:
     name: Packaging metadata and skill inventory
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -60,6 +60,10 @@ jobs:
         with:
           node-version: '26'
           package-manager-cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          # Hermes 1.0.3 requires Python below 3.15.
+          python-version: '3.14.11'
       - name: Check the OpenCode adapter for both loader versions
         working-directory: integrations/opencode
         run: |
@@ -73,6 +77,7 @@ jobs:
             @anthropic-ai/claude-code-linux-x64@2.1.346
           export PATH="$RUNNER_TEMP/claude/node_modules/@anthropic-ai/claude-code-linux-x64:$PATH"
           claude plugin validate .
+          echo "$RUNNER_TEMP/claude/node_modules/@anthropic-ai/claude-code-linux-x64" >> "$GITHUB_PATH"
       - name: Verify plugin manifests and skill-files.txt stay synchronized
         shell: bash
         run: |
@@ -81,7 +86,7 @@ jobs:
           test -n "$ver"
           for m in .claude-plugin/plugin.json .codex-plugin/plugin.json .cursor-plugin/plugin.json .antigravity-plugin/plugin.json \
                    .copilot-plugin/plugin.json .devin-plugin/plugin.json .kimi-plugin/plugin.json \
-                   .muse-plugin/plugin.json gemini-extension.json package.json; do
+                   .muse-plugin/plugin.json integrations/claude-desktop/manifest.json gemini-extension.json package.json; do
             mv=$(jq -r '.version' "$m")
             if [ "$mv" != "$ver" ]; then
               echo "Version mismatch in $m: $mv != $ver" >&2
@@ -119,6 +124,43 @@ jobs:
           actual=$(git ls-files 'skills/revayat-comic/' | sed 's#^skills/revayat-comic/##' | LC_ALL=C sort)
           expected=$(LC_ALL=C sort install/skill-files.txt)
           diff -u <(printf '%s\n' "$expected") <(printf '%s\n' "$actual")
+
+      - name: Check both downloadable skill packages
+        id: bundle
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash .github/scripts/skill-packages.sh
+          (cd dist && sha256sum --check --strict *.sha256)
+          unzip -q dist/*-portable.zip -d "$RUNNER_TEMP/بسته مهارت"
+          echo "PORTABLE=$RUNNER_TEMP/بسته مهارت/revayat-comic" >> "$GITHUB_ENV"
+      - name: Validate the extracted Claude Code plugin
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
+        env:
+          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
+        run: claude plugin validate "$PORTABLE"
+      - name: Validate the extracted Antigravity plugin
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
+        run: bash .github/scripts/check-antigravity.sh
+      - name: Verify the Hermes portable loader
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
+        run: bash .github/scripts/check-hosts.sh "$PORTABLE" hermes
+      - name: Verify the Pi resource loader
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
+        run: bash .github/scripts/check-hosts.sh "$PORTABLE" pi
+      - name: Verify the Muse catalog
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
+        run: bash .github/scripts/check-hosts.sh "$PORTABLE" muse
+      - name: Verify the OpenCode 2 project plugin
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
+        run: bash integrations/opencode/verify-hosts.sh "$PORTABLE" current
+      - name: Verify the OpenCode 1 adapter
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
+        run: bash integrations/opencode/verify-hosts.sh "$PORTABLE" legacy
+      - name: Verify the Kiro Power
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
+        run: bash integrations/opencode/verify-hosts.sh "$PORTABLE" kiro
 
   workspace:
     name: Rust workspace (${{ matrix.platform }})
@@ -193,7 +235,7 @@ jobs:
     name: CLI artifact (${{ matrix.platform }})
     needs: workspace
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: 20
     env:
       BIN_NAME: ${{ matrix.bin }}
       PLATFORM: ${{ matrix.platform }}
@@ -206,13 +248,14 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.13'
+          python-version: '3.15.3'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: revayat-comic-bin-${{ matrix.platform }}
           path: bin/
           digest-mismatch: error
       - name: Verify checksum, imports, and native CLI behavior
+        id: cli
         shell: bash
         run: |
           set -euo pipefail
@@ -324,35 +367,6 @@ jobs:
                   pdf = root / "issue.pdf"
                   run("export", "--doc", doc, "--draft", "--out", pdf).check_returncode()
                   run("qa", "package", "--doc", doc, "--package", pdf).check_returncode()
-                  folder = root / "pages out"
-                  run("export", "--doc", doc, "--draft", "--out", folder).check_returncode()
-                  saved = doc.read_bytes()
-
-                  def reject_receipt(package, chapter):
-                      snapshot = json.dumps(chapter).encode("utf-8")
-                      doc.write_bytes(snapshot)
-                      result = run("qa", "package", "--doc", doc, "--package", package)
-                      assert result.returncode == 1, (package, result.stdout, result.stderr)
-                      problems = json.loads(result.stdout)["findings"]
-                      assert any(row["code"] == "archive-evidence" for row in problems), problems
-                      assert doc.read_bytes() == snapshot
-
-                  for package in (output, folder, pdf):
-                      for key, value in (("source_orientation", 8), ("index", 1)):
-                          chapter = json.loads(saved)
-                          chapter["pages"][0][key] = value
-                          reject_receipt(package, chapter)
-                      if package.is_file():
-                          chapter = json.loads(saved)
-                          for edition in chapter["stages"]["export"]["editions"].values():
-                              edition.pop("package_sha256", None)
-                          reject_receipt(package, chapter)
-                      if package == pdf:
-                          chapter = json.loads(saved)
-                          chapter["pages"][0]["pdf_points"] = [2, 3.25]
-                          reject_receipt(package, chapter)
-                      doc.write_bytes(saved)
-                      run("qa", "package", "--doc", doc, "--package", package).check_returncode()
                   bundle = root / "installer source"
                   shutil.copytree("install", bundle / "install")
                   shutil.copytree("skills/revayat-comic", bundle / "skills/revayat-comic")
@@ -379,3 +393,19 @@ jobs:
               for log in set(logs.glob("revayat-comic_*.log")) - existing:
                   log.unlink()
           PY
+      - uses: ./.github/actions/receipt
+      - uses: ./.github/actions/mcp
+        if: ${{ !cancelled() && steps.cli.outcome == 'success' }}
+      - name: Install, upgrade, restore and remove the packaged skill
+        if: ${{ !cancelled() && steps.cli.outcome == 'success' && matrix.platform == 'linux-x64' }}
+        run: |
+          bash .github/scripts/skill-packages.sh
+          bash .github/scripts/check-skill-install.sh
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: ${{ !cancelled() && steps.cli.outcome == 'success' && matrix.platform == 'linux-x64' }}
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - name: Validate the Desktop manifest and local client configuration
+        if: ${{ !cancelled() && steps.cli.outcome == 'success' && matrix.platform == 'linux-x64' }}
+        run: bash .github/scripts/mcp-validate.sh
