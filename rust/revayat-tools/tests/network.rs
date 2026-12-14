@@ -111,6 +111,7 @@ type TestResultBlocking = Result<(), Box<dyn std::error::Error + Send + Sync>>;
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn provider_sends_utf8_to_localhost_and_does_not_follow_redirects() -> TestResult {
     let (data_tx, data_rx) = mpsc::channel();
+    let (redirect_tx, redirect_rx) = mpsc::channel();
     let router = Router::new()
         .route("/v1/chat/completions", post(move |headers: HeaderMap, axum::Json(payload): axum::Json<Value>| {
             let data_tx = data_tx.clone();
@@ -120,7 +121,12 @@ async fn provider_sends_utf8_to_localhost_and_does_not_follow_redirects() -> Tes
                 axum::Json(json!({"choices":[{"finish_reason":"stop","message":{"content":"سلام دنیا"}}]}))
             }
         }))
-        .route("/v1/redirect", post(|| async { (StatusCode::TEMPORARY_REDIRECT, [(header::LOCATION, "/v1/chat/completions")]) }));
+        // Read the complete POST before responding. Dropping a partially read
+        // request can close the connection while the client is still writing.
+        .route("/v1/redirect", post(move |axum::Json(payload): axum::Json<Value>| {
+            let _ = redirect_tx.send(payload);
+            async { (StatusCode::TEMPORARY_REDIRECT, [(header::LOCATION, "/v1/chat/completions")]) }
+        }));
     let socket = TcpListener::bind(("127.0.0.1", 0)).await?;
     let port = socket.local_addr()?.port();
     let listener = tokio::spawn(async { axum::serve(socket, router).await });
@@ -138,11 +144,15 @@ async fn provider_sends_utf8_to_localhost_and_does_not_follow_redirects() -> Tes
             .as_str()
             .ok_or("missing user data")?;
         assert_eq!(serde_json::from_str::<Value>(content)?["source"], "今日は");
-        assert!(matches!(
-            client.post_json("redirect", &json!({})),
-            Err(ProviderError::Redirect)
-        ));
-        assert!(data_rx.try_recv().is_err());
+        for sent in [json!({}), json!({"source": "سلام".repeat(8192)})] {
+            let result = client.post_json("redirect", &sent);
+            assert!(
+                matches!(&result, Err(ProviderError::Redirect)),
+                "expected redirect refusal, got {result:?}"
+            );
+            assert_eq!(redirect_rx.recv_timeout(WAIT)?, sent);
+            assert!(matches!(data_rx.try_recv(), Err(mpsc::TryRecvError::Empty)));
+        }
         Ok(())
     })
     .await;
