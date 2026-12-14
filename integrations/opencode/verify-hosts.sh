@@ -32,9 +32,9 @@ jq -e '.plugins == ["../"] and (has("skills") | not)' "$root/.opencode/opencode.
 
 # Each loader gets a throwaway profile with no model credentials.
 host() {
-  timeout --kill-after=5s 60s env -i PATH="$PATH" HOME="$profile" LANG=C.UTF-8 CI=true \
+  timeout --kill-after=5s 120s env -i PATH="$PATH" HOME="$profile" LANG=C.UTF-8 CI=true \
     TMPDIR="$scratch/tmp" KIRO_HOME="$profile/.kiro" KIRO_RUNTIME_DIR="$scratch/tmp/runtime" \
-    OPENCODE_DISABLE_AUTOUPDATE=1 OPENCODE_DISABLE_MODELS_FETCH=1 OPENCODE_DISABLE_DEFAULT_PLUGINS=1 \
+    OPENCODE_DISABLE_AUTOUPDATE=1 OPENCODE_DISABLE_MODELS_FETCH=1 OPENCODE_DISABLE_FFF=1 OPENCODE_EXPERIMENTAL_DISABLE_FILEWATCHER=1 \
     "$@" </dev/null
 }
 download() {
@@ -69,16 +69,86 @@ profile="$scratch/home/current"
 mkdir "$profile"
 opencode 'https://registry.npmjs.org/@opencode/cli-linux-x64/-/cli-linux-x64-2.5.1.tgz' v2 \
   'U0NG5ofVscMnoZoDas9NUfZ+6dDc26Tm1yhBBpcR2LioteLzy4dyKjxYVFTFjS0UinqiKLn0iJfbDzG4XUONjg=='
-encoded=$(jq -nr --arg path "$root" '$path | @uri')
-current_skills() {
-  host "$scratch/v2/package/bin/opencode" api --standalone GET "/api/skill?location%5Bdirectory%5D=$encoded"
-}
-current_skills > v2.json
+# A new standalone server can answer before the first plugin generation is
+# active. Keep a single authenticated loopback connection target per profile.
+timeout -k 5s 120s python -I -X utf8 - "$scratch/v2/package/bin/opencode" "$root" "$profile" <<'PY'
+import base64
+import json
+import os
+from pathlib import Path
+import secrets
+import selectors
+import subprocess
+import sys
+import time
+from urllib.parse import urlencode, urlparse
+from urllib.request import Request, urlopen
+
+binary, root, profile = sys.argv[1:]
+query = urlencode({"location[directory]": root})
+
+def session(installed):
+    password = secrets.token_urlsafe(32)
+    auth = base64.b64encode(("opencode:" + password).encode()).decode()
+    env = dict(HOME=profile, PATH=os.environ["PATH"], LANG="C.UTF-8", CI="true",
+               OPENCODE_PASSWORD=password, OPENCODE_DISABLE_AUTOUPDATE="1",
+               OPENCODE_DISABLE_MODELS_FETCH="1")
+    proc = subprocess.Popen([binary, "serve", "--stdio", "--hostname", "127.0.0.1", "--port", "0"],
+                            env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    try:
+        with selectors.DefaultSelector() as waiter:
+            waiter.register(proc.stdout, selectors.EVENT_READ)
+            assert waiter.select(timeout=20), "No server address from OpenCode"
+        base = json.loads(proc.stdout.readline())["url"].rstrip("/")
+        endpoint = urlparse(base)
+        assert endpoint.scheme == "http" and endpoint.hostname == "127.0.0.1" and endpoint.port
+        def fetch(resource):
+            request = Request(f"{base}/api/{resource}?{query}", headers={"Authorization": "Basic " + auth})
+            with urlopen(request, timeout=8) as response:
+                payload = json.load(response)
+            assert payload["location"]["directory"] == root
+            return payload["data"]
+
+        end = time.monotonic() + 22
+        while True:
+            plugins = fetch("plugin")
+            local = [p for p in plugins if p["source"]["type"] == "local"]
+            assert all(p["state"]["status"] == "active" for p in local), local
+            active = {p.get("id") for p in plugins if p["state"]["status"] == "active"}
+            ready = ("revayat-comic" in active if installed else "opencode.config.skill" in active)
+            if ready:
+                rows = fetch("skill")
+                matches = [s for s in rows if s["name"] == "revayat-comic"]
+                if not installed:
+                    assert not matches and not local
+                    return
+                if matches:
+                    assert [p.get("id") for p in local] == ["revayat-comic"], local
+                    Path("v2.json").write_text(json.dumps(rows), encoding="utf-8")
+                    return
+            if time.monotonic() >= end:
+                raise RuntimeError(f"Plugin registration did not settle: {active}, {local}")
+            time.sleep(0.25)
+    finally:
+        proc.stdin.close()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+            raise
+        assert proc.returncode == 0, proc.returncode
+
+session(True)
+config = Path(root, ".opencode/opencode.json")
+saved = Path("saved-config.json")
+config.rename(saved)
+try:
+    session(False)
+finally:
+    saved.rename(config)
+PY
 check_skill v2.json
-mv "$root/.opencode/opencode.json" v2-config.json
-current_skills > v2-removed.json
-jq -e 'all(.data[]; .name != "revayat-comic")' v2-removed.json >/dev/null
-mv v2-config.json "$root/.opencode/opencode.json"
 ;;
 legacy)
 echo "OpenCode 1.19.6 on Linux x64, v1 module"
@@ -86,12 +156,18 @@ profile="$scratch/home/legacy"
 mkdir "$profile"
 opencode 'https://registry.npmjs.org/opencode-linux-x64/-/opencode-linux-x64-1.19.6.tgz' v1 \
   'SUQS023u46+2+wMUej1Cm8VSFpHUd2c6cO4m2r7suRaCgrdIjR1iXr7ebl31xb/gHzaYS65xnj1fxRqHpzhU1A=='
+# v1 awaits this package during plugin bootstrap. Resolve it explicitly
+# so the discovery check never depends on a background registry request.
+config="$profile/.config/opencode"
+mkdir -p "$config"
+printf '%s\n' '{"private":true}' > "$config/package.json"
+npm install --prefix "$config" --ignore-scripts --save-exact --no-audit --no-fund @opencode-ai/plugin@1.19.6
 jq -n --arg file "$root/integrations/opencode/v1.ts" \
   '{plugin: ["file://" + ($file | split("/") | map(@uri) | join("/"))]}' > opencode.json
-host "$scratch/v1/package/bin/opencode" debug skill > v1.json
+host "$scratch/v1/package/bin/opencode" debug skill --print-logs > v1.json
 check_skill v1.json
 mv opencode.json saved-config.json
-host "$scratch/v1/package/bin/opencode" debug skill > removed.json
+host "$scratch/v1/package/bin/opencode" debug skill --print-logs > removed.json
 jq -e 'all(.[]; .name != "revayat-comic")' removed.json >/dev/null
 ;;
 kiro)

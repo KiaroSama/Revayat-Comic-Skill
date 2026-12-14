@@ -16,8 +16,10 @@ to its `plugins` array in `opencode.json`. Keep existing entries. A relative
 `skills` path would follow the active working directory and could pick up a
 different project's files.
 
-In a new session, run `opencode api --standalone GET /api/skill` from that
-project. Look for one `revayat-comic` entry whose `path` ends in
+After the project opens, wait for the plugin to become active in
+`opencode api GET /api/plugin`. Run `opencode api GET /api/skill` against the
+same running server. A one-shot server can return an empty list during startup.
+Look for one `revayat-comic` entry whose `path` ends in
 `skills/revayat-comic/SKILL.md`. Read `references/voice/index.md` and
 `assets/fonts/Vazir-Regular.ttf` beside that file.
 
