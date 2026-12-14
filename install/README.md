@@ -174,34 +174,50 @@ files and size limits. It does not start these applications or upload a comic.
 ### NanoClaw group CLI
 
 The template supplies the skill. The group runs in a Linux container with
-its own `PATH`. Checking the host CLI alone tells you nothing about the
-container. If the agent image already includes the matching CLI, skip the
-mount and run the in-group check below.
+its own `PATH`. A host installation or a shell export disappears from view
+when the group starts a new container. If the group's image already includes
+the matching CLI, go straight to the fresh-session check below.
 
-Otherwise, on the host, extract the verified Linux ZIP for the container's
-CPU to a dedicated location such as `/srv/revayat`. Check that
-`/srv/revayat/bin/revayat-comic` is executable. Follow the
-[NanoClaw mount policy](https://docs.nanoclaw.dev/operate/hardening) to
-allow only this binary directory, read-only. NanoClaw blocks `~/.local/bin`
-by default. Once the group exists, set `GROUP_ID` to its ID and run these
-commands **on the host**.
+For a Docker group that allows custom images, extend the NanoClaw agent
+image approved for that group. Keep the previous image reference for
+rollback. In a clean build context, extract just `bin/revayat-comic` from
+the verified Linux ZIP for the group's CPU. Use this Dockerfile with
+`AGENT_IMAGE` set to the approved base image pinned by digest.
+
+```dockerfile
+ARG AGENT_IMAGE
+FROM ${AGENT_IMAGE}
+ARG AGENT_IMAGE
+COPY --chmod=0755 bin/revayat-comic /opt/revayat/bin/revayat-comic
+ENV PATH="/opt/revayat/bin:${PATH}"
+LABEL dev.nanoclaw.image-source="derived" dev.nanoclaw.derived-from="${AGENT_IMAGE}"
+```
+
+Use your image pipeline to build and deliver the derived image to the
+group's Docker runtime. Use a distinct tag for each revision. On the host,
+set `GROUP_ID` to the group ID and `REVAYAT_IMAGE` to the delivered image
+tag. [Pin the image](https://github.com/nanocoai/nanoclaw/blob/v2026.11.0/src/cli/resources/groups.ts#L430-L470)
+and restart the group without `--rebuild`, which can replace the custom image.
 
 ```sh
-ncl groups config add-mount --id "$GROUP_ID" --host /srv/revayat/bin --container revayat-cli --ro
+ncl groups config update --id "$GROUP_ID" --image-tag "$REVAYAT_IMAGE"
 ncl groups restart --id "$GROUP_ID"
 ```
 
-In the **group's shell**, add the mount to the command environment. Keep
-that path in the agent's environment for subsequent commands.
+In a **fresh group session** after the restart, run these checks without
+changing `PATH`. Confirm that the first command finds the intended binary
+and that the second reports `"ok": true` before importing a chapter.
 
 ```sh
-export PATH="/workspace/extra/revayat-cli:$PATH"
+command -v revayat-comic
 revayat-comic doctor --json
 ```
 
-Require `"ok": true` before importing a chapter. A read-only installation
-can send diagnostics to stderr when it cannot create a log beside the CLI.
-Keep the writable chapter directory separate from the mounted binaries.
+Keep the chapter in the writable group workspace. When the image directory
+is read-only, the CLI sends diagnostics to stderr if it cannot create its
+log. To roll back, pin the saved image reference, restart and repeat the
+fresh-session check. This route needs no host mount or access to the
+[blocked host directory](https://docs.nanoclaw.dev/operate/hardening) `~/.local/bin`.
 
 ### Gemini CLI with a local copy
 
