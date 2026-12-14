@@ -171,7 +171,8 @@ blanking the artwork as a fallback. The implementation is in
 `rust/revayat-comic-cli/src/processing/lettering.rs`.
 
 When a chapter number belongs to a translated heading, render it with the
-heading using Persian digits and right-to-left reading order. Treat the number
+heading in right-to-left reading order. Use the selected numeral style
+(Persian by default). Treat the number
 as heading text when it reads with the chapter label as one phrase on a shared
 line or within one uninterrupted title block. Match the number's source color.
 Protection takes precedence for a separately framed badge, folio, or emblem

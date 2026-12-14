@@ -24,7 +24,9 @@ Run `revayat-comic voice lint "$DRAFT" --check --style` on a UTF-8 file containi
 revayat-comic falint fix --doc "$WORK/comic.json"
 ```
 
-Review numeral choices in the worksheet and compare them with the rendered page. If a Persian sentence
+Both commands use Persian digits by default. If the title calls for
+`--digits latin` or `--digits keep`, append that option to every check and fix.
+Compare the worksheet and rendered page against the selected policy. If a Persian sentence
 starts with an English word, put U+2067 (RLI) before the sentence and U+2069
 (PDI) after it. Both linters add only missing isolation; keep pure English and
 Persian-leading sentences unwrapped.

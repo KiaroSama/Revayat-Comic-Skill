@@ -280,7 +280,14 @@ fn packaged_examples_keep_the_selected_chapter() -> std::io::Result<()> {
 fn translation_guides_use_current_constraints_and_evidence() -> std::io::Result<()> {
     let refs = root().join("skills/revayat-comic/references");
     let voice = fs::read_to_string(refs.join("voice/index.md"))?;
-    assert!(voice.contains("Persian digits"));
+    assert!(voice.contains("Persian digits by default"));
+    let policy = fs::read_to_string(refs.join("translation-policy.md"))?;
+    let lettering = fs::read_to_string(refs.join("lettering-workflow.md"))?;
+    for mode in ["--digits latin", "--digits keep"] {
+        for guide in [&voice, &policy, &lettering] {
+            assert!(guide.contains(mode), "missing numeral option {mode}");
+        }
+    }
     assert!(!voice.contains("ASCII-digit"));
     let worksheet = fs::read_to_string(refs.join("worksheet-translation.md"))?;
     assert!(worksheet.contains("constraints.glossary"));

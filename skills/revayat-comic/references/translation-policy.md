@@ -281,11 +281,12 @@ reading scale.
 
 ## Persian specifics
 
-- **Persian numerals.** Use Persian digits (`۰–۹`) in dialogue,
+- **Persian numerals.** Use Persian digits (`۰–۹`) by default in dialogue,
   titles, captions, and translated on-art text. Preserve the value, separators,
   and signs of quantities, dates, and times. `falint` and `voice lint` default
-  to `--digits persian`. Use `--digits latin` or `--digits keep` to apply
-  a different numeral policy. Keep standalone numeric art (`15` on a volume badge, map pins
+  to `--digits persian`. When requested, use `--digits latin` to write Latin digits
+  or `--digits keep` to leave them as written. Pass the same option to both
+  commands on each run. Keep standalone numeric art (`15` on a volume badge, map pins
   `1-8`, or a watch reading `00:00`) pixel-for-pixel unchanged. Mark it `keep`
   and exclude it from cleanup and crop composites.
 - Natural Persian punctuation: `،` `؛` `؟` `«»`. The typography pass fixes
