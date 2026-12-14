@@ -11,7 +11,7 @@ before extraction. Use the complete filename in the verification command.
 | File ending | Contents and entry point |
 | --- | --- |
 | `linux-x64.zip`, `linux-arm64.zip`, `windows-x64.zip`, `windows-arm64.zip` | The CLI under `bin/`. Choose the operating system and CPU you use. |
-| `portable.zip` | Extract `revayat-comic/`. Load its root as a plugin or use its standalone installer. The skill, fonts, voice guides and licenses stay together. |
+| `portable.zip` | Extract `revayat-comic/` and open its [bundled README](portable.md). Load the directory as a plugin or use its standalone installer. The skill, fonts, voice guides and licenses stay together. |
 | `antigravity.zip` | Extract `revayat-comic/`. In that directory run `agy plugin validate .`, then `agy plugin install .`. This archive puts Antigravity's own manifest at the root. |
 | `windows-x64.mcpb`, `windows-arm64.mcpb` | [Claude Desktop extension](../integrations/mcp.md) with one matching signed Windows executable. |
 
@@ -32,7 +32,7 @@ Version pins below apply to the host checks, not to the CLI's runtime.
 
 | Client or package | Hosted environment and check | What still needs a client session |
 | --- | --- | --- |
-| Claude Code 2.1.346, Antigravity 1.5.30 | Ubuntu x64, native plugin validation on extracted files | Trust prompts and activation |
+| Claude Code 2.1.346, Antigravity 1.5.30 | Ubuntu x64, Claude directory checks and native Antigravity validation on extracted files | Trust prompts and activation |
 | Hermes 1.0.3, Pi 1.10.0 | Ubuntu x64, upstream portable loader and fresh Pi resource listing with install and removal | Interactive commands |
 | OpenCode 2.5.1 and 1.19.6 | Ubuntu x64, project API and legacy debug listing from another directory | Model invocation |
 | Kiro CLI 3.10.2, Muse Code 1.4.28-R10562.1 | Ubuntu x64, local Power and generated catalog in isolated profiles | Editor activation |

@@ -146,7 +146,12 @@ jobs:
         if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
         env:
           CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
-        run: claude plugin validate "$PORTABLE"
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmp install/portable.md "$PORTABLE/README.md"
+          # The default profile reports directory rejections without failing.
+          claude plugin validate "$PORTABLE" --profile directory
       - name: Validate the extracted Antigravity plugin
         if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
         run: bash .github/scripts/check-antigravity.sh

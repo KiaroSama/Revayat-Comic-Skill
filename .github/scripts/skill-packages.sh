@@ -27,7 +27,9 @@ if len(body) > 24_000:
 print(f"Complete skill body: {len(body)} of 24000 bytes")
 common = ["LICENSE", *skill]
 native = ".antigravity-plugin/plugin.json"
+portable_guide = "install/portable.md"
 portable = [
+    portable_guide,
     "plugin.json", "package.json", "gemini-extension.json", "dev.kiro/INSTRUCTIONS.md",
     ".agents/plugins/marketplace.json", ".github/plugin/marketplace.json",
     ".claude-plugin/marketplace.json", ".cursor-plugin/marketplace.json",
@@ -58,7 +60,11 @@ for flavor, entries in (("portable", portable), ("antigravity", [native])):
     archive = dist / f"revayat-comic-v{version}-{flavor}.zip"
     members = {}
     for name in sorted(common + entries):
-        target = "plugin.json" if flavor == "antigravity" and name == native else name
+        target = name
+        if flavor == "antigravity" and name == native:
+            target = "plugin.json"
+        elif flavor == "portable" and name == portable_guide:
+            target = "README.md"
         members["revayat-comic/" + target] = source(name)
     assert len(set(key.casefold() for key in members)) == len(common) + len(entries)
     with ZipFile(archive, "x") as output:
@@ -72,6 +78,12 @@ for flavor, entries in (("portable", portable), ("antigravity", [native])):
         for name, data in members.items():
             assert output.read(name) == data, name
         assert json.loads(output.read("revayat-comic/plugin.json")) == (strict if flavor == "antigravity" else plugin)
+        if flavor == "portable":
+            readme = output.read("revayat-comic/README.md").decode("utf-8")
+            if len(readme.split()) < 40 or "revayat-comic doctor --json" not in readme:
+                raise SystemExit("The portable README must explain setup and usage in at least 40 words")
+            if entry not in readme or "revayat-comic/" + entry not in output.namelist():
+                raise SystemExit("The portable README must point to the packaged skill")
     digest = sha256(archive.read_bytes()).hexdigest()
     archive.with_suffix(".zip.sha256").write_bytes(f"{digest}  {archive.name}\n".encode("ascii"))
     print(archive, len(members), digest)
