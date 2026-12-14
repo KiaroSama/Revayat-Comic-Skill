@@ -30,9 +30,9 @@ check_resources() {
 case "${2:?Select one host}" in
 hermes)
 # Load the official Hermes compatibility module without starting a model session.
-echo "Hermes Agent 1.0.3 / Agent Plugins loader"
-git clone --quiet --depth=1 --branch v1.0.3 https://github.com/NousResearch/hermes-agent.git "$scratch/hermes"
-[[ $(git -C "$scratch/hermes" rev-parse HEAD) == 0d1146454c1f98757ec420f14ab480c29dc8367e ]]
+echo "Hermes Agent 1.0.4 / Agent Plugins loader"
+git clone --quiet --depth=1 --branch v1.0.4 https://github.com/NousResearch/hermes-agent.git "$scratch/hermes"
+[[ $(git -C "$scratch/hermes" rev-parse HEAD) == 3158e0779add50282a6fa69e16e4eb2a26a9a623 ]]
 # Only the YAML reader is needed for portable skills. Use its pure Python wheel.
 python3 -m pip install --disable-pip-version-check --no-deps --only-binary=:all: \
     --target "$scratch/yaml" --require-hashes -r /dev/stdin <<'REQUIREMENTS'

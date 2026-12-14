@@ -1,5 +1,5 @@
 pub use crate::replies::{Block, Reply, parse_worksheet as parse};
-use crate::replies::{apply, field_lines, reply_digest};
+use crate::replies::{apply, field_lines, reply_digest, restamp};
 use crate::worksheet_paths::worksheet_folder;
 use crate::{
     ComicDocument, IrError, PageRecord, RegionRecord, ir, regions, review, stages, workspace,
@@ -364,11 +364,19 @@ fn check_protected_japanese(
 }
 
 pub fn status(doc_path: &Path, worksheets: Option<&Path>) -> Result<WorksheetStatus, IrError> {
+    status_selected(doc_path, worksheets, None)
+}
+
+pub fn status_selected(
+    doc_path: &Path,
+    worksheets: Option<&Path>,
+    selection: Option<&[String]>,
+) -> Result<WorksheetStatus, IrError> {
     let doc = ir::load_doc(doc_path)?;
     let folder = worksheet_folder(doc_path, &doc, worksheets);
     let mut result = WorksheetStatus::default();
     let stamp = ir::fingerprint(&doc);
-    for page in &doc.pages {
+    for page in workspace::selected_pages(&doc, selection)? {
         let path = reply_path(&folder, &page.id, "done.txt")?;
         if !path.is_file() {
             result.pending.push(page.id.clone());
@@ -451,6 +459,7 @@ pub fn merge_document(
         .to_owned();
     let stamp = ir::fingerprint(doc);
     let mut receipts = Vec::new();
+    let mut changed = Vec::new();
     for page in &mut doc.pages {
         if !selected.contains(&page.id) {
             continue;
@@ -512,7 +521,8 @@ pub fn merge_document(
                 {
                     return Err(IrError::refused("stale-worksheets", &page.id));
                 }
-                ir::write_text(&path, &restamp(&raw, &before, &content_before))?;
+                // A later page can still fail validation. Do not repair this file yet.
+                receipts.push((path, raw, before, content_before));
             }
             continue;
         }
@@ -545,18 +555,21 @@ pub fn merge_document(
                 "content_after":content_after, "accepted_content":reply.content_fingerprint,
             }),
         );
-        receipts.push((page.id.clone(), path, raw, after, content_after));
+        changed.push(page.id.clone());
+        receipts.push((path, raw, after, content_after));
     }
-    let changed: Vec<_> = receipts.iter().map(|(id, _, _, _, _)| id.clone()).collect();
-    if changed.is_empty() {
-        return Ok(changed);
+    let mut save = !changed.is_empty();
+    if worksheets.is_some() && !selected.is_empty() {
+        let recorded = json!(std::path::absolute(&folder)?);
+        if doc.meta.get("worksheets") != Some(&recorded) {
+            doc.meta.insert("worksheets".into(), recorded);
+            save = true;
+        }
     }
-    if worksheets.is_some() {
-        doc.meta
-            .insert("worksheets".into(), json!(std::path::absolute(&folder)?));
+    if !changed.is_empty() {
+        stages::stamp_stage(doc, "worksheet", Default::default(), None, Some(&changed))?;
     }
-    stages::stamp_stage(doc, "worksheet", Default::default(), None, Some(&changed))?;
-    for (_, path, raw, _, _) in &receipts {
+    for (path, raw, _, _) in &receipts {
         if fs::read_to_string(path)? != *raw {
             return Err(IrError::refused(
                 "worksheet_changed",
@@ -564,8 +577,10 @@ pub fn merge_document(
             ));
         }
     }
-    loaded.save_claimed(&claim)?;
-    for (_, path, raw, after, content_after) in receipts {
+    if save {
+        loaded.save_claimed(&claim)?;
+    }
+    for (path, raw, after, content_after) in receipts {
         if fs::read_to_string(&path)? != raw {
             return Err(IrError::refused(
                 "worksheet_changed",
@@ -578,19 +593,6 @@ pub fn merge_document(
         }
     }
     Ok(changed)
-}
-fn restamp(raw: &str, stamp: &str, content: &str) -> String {
-    let body = raw
-        .split_inclusive('\n')
-        .filter(|line| {
-            !line.starts_with("# fingerprint:")
-                && !line.starts_with("# content-fingerprint:")
-                && !line.starts_with("# scheme:")
-        })
-        .collect::<String>();
-    format!(
-        "# fingerprint: {stamp}\n# content-fingerprint: {content}\n# scheme: {STAMP_SCHEME}\n{body}"
-    )
 }
 pub fn reconcile_document(
     doc_path: &Path,

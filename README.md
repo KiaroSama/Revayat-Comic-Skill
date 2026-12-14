@@ -57,6 +57,8 @@ Prebuilt release binaries and CI cover four 64-bit targets:
 
 ## Releases and Tags
 
+Version `2.1.9` preserves worksheet replies across different line endings, keeps review notes out of translated dialogue and respects `worksheet status --pages`. See [worksheet recovery](skills/revayat-comic/references/recovery.md#interrupted-worksheet-merge) before retrying an interrupted merge or moving a reply folder.
+
 In `2.1.8`, Antigravity can read all eleven steps. Keep the [procedures](skills/revayat-comic/references/) beside the skill when copying it. The [local MCP server](integrations/mcp.md) accepts batches under protocol `2025-03-26` and separates invalid requests from tool results.
 
 Version `2.1.7` checks page order, page count and any paper dimensions recorded for a PDF. PDFs and CBZs need a whole-file digest. An unchanged archived scan can prove its own orientation. If a PDF or reprocessed page lacks a matching original scan, QA warns that it could not verify orientation. The delivery can still pass the other checks. [How to recover a receipt](skills/revayat-comic/references/native-documents.md#checking-a-delivery)
@@ -88,12 +90,12 @@ openssl dgst -sha256 publisher-key.der
 
 The public key fingerprint must be `bf9c3a3c5117f4bf82749dd587657b51acb22534c2b61d11c774ba3a5a0d4415`. Compare it with `public_key_sha256` in the publisher record from a trusted repository checkout. [Publisher record](docs/signing/publisher.json)
 
-The example uses the `v2.1.8` Linux x64 filenames. Substitute the ZIP and signature names from the release you downloaded.
+The example uses the `v2.1.9` Linux x64 filenames. Substitute the ZIP and signature names from the release you downloaded.
 
 ```sh
 openssl dgst -sha256 -verify publisher-key.pem -signature SHA256SUMS.sig SHA256SUMS
-openssl dgst -sha256 -verify publisher-key.pem -signature revayat-comic-v2.1.8-linux-x64.zip.sig revayat-comic-v2.1.8-linux-x64.zip
-openssl dgst -sha256 revayat-comic-v2.1.8-linux-x64.zip
+openssl dgst -sha256 -verify publisher-key.pem -signature revayat-comic-v2.1.9-linux-x64.zip.sig revayat-comic-v2.1.9-linux-x64.zip
+openssl dgst -sha256 revayat-comic-v2.1.9-linux-x64.zip
 ```
 
 Extract the archive after both signatures verify and the ZIP's SHA-256 digest matches its entry in `SHA256SUMS`. Windows Authenticode uses the same self-signed publisher certificate and requires explicit trust in that certificate.

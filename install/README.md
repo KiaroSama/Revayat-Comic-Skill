@@ -33,7 +33,7 @@ Version pins below apply to the host checks, not to the CLI's runtime.
 | Client or package | Hosted environment and check | What still needs a client session |
 | --- | --- | --- |
 | Claude Code 2.1.346, Antigravity 1.5.30 | Ubuntu x64, Claude directory checks and native Antigravity validation on extracted files | Trust prompts and activation |
-| Hermes 1.0.3, Pi 1.10.0 | Ubuntu x64, upstream portable loader and fresh Pi resource listing with install and removal | Interactive commands |
+| Hermes 1.0.4, Pi 1.10.0 | Ubuntu x64, upstream portable loader and fresh Pi resource listing with install and removal | Interactive commands |
 | OpenCode 2.5.1 and 1.19.6 | Ubuntu x64, project API and legacy debug listing from another directory | Model invocation |
 | Kiro CLI 3.10.2, Muse Code 1.4.28-R10562.1 | Ubuntu x64, local Power and generated catalog in isolated profiles | Editor activation |
 | Gemini CLI 0.73.0 | Ubuntu x64, link a local extension, replace a customized copy with the extracted release, check the skill listing, references and fonts, roll back and unlink | Interactive trust prompts and model invocation |
@@ -97,7 +97,7 @@ hermes plugins enable revayat-comic
 ```
 
 See [installation and removal in Hermes](../.hermes-plugin/INSTALL.md).
-Hermes v1.0.3 loads the [Agent Plugins manifest](../plugin.json) directly.
+Hermes v1.0.4 loads the [Agent Plugins manifest](../plugin.json) directly.
 Its loader reads the top-level skill and requires string values in
 `metadata`. In a new session, check `skills_list` and open
 `skill_view("revayat-comic:revayat-comic")`. The plugin registers no hooks

@@ -65,6 +65,8 @@
 
 ## انتشارها و برچسب‌ها
 
+‏⁧در نسخهٔ `2.1.9`، تغییر شیوهٔ پایان سطرها دیگر باعث حذف پاسخ برگه نمی‌شود. یادداشت بازبین از متن ترجمه جدا می‌ماند و `worksheet status --pages` فقط صفحه‌های انتخابی را بررسی می‌کند. اگر ادغام نیمه‌کاره ماند یا پوشهٔ پاسخ‌ها را جابه‌جا کردید، [راهنمای بازیابی برگه‌ها](skills/revayat-comic/references/recovery.md#interrupted-worksheet-merge) را بخوانید.⁩
+
 ‏⁧در نسخهٔ `2.1.8`، هر ۱۱ مرحله در Antigravity خوانده می‌شود. هنگام کپی کردن مهارت، پوشهٔ [راهنماها](skills/revayat-comic/references/) را هم کنار آن نگه دارید. [سرور محلی MCP](integrations/mcp.md) درخواست‌های گروهی را طبق نسخهٔ `2025-03-26` می‌پذیرد و خطای درخواست را جدا از نتیجهٔ اجرای ابزار گزارش می‌دهد.⁩
 
 ‏⁧نسخهٔ `2.1.7` ترتیب و تعداد صفحه‌ها و اندازهٔ کاغذ ثبت‌شده برای PDF را بررسی می‌کند. تأیید PDF و CBZ به هش کل فایل نیاز دارد. جهت اسکن دست‌نخورده را می‌توان از روی خود صفحه بررسی کرد. اگر اسکن اصلیِ یک PDF یا صفحهٔ پردازش‌شده در دسترس نباشد، برنامه هشدار می‌دهد که نتوانسته جهت اسکن را تأیید کند. خروجی همچنان می‌تواند از سایر بررسی‌ها بگذرد. [راهنمای بازیابی اطلاعات خروجی](skills/revayat-comic/references/native-documents.md#checking-a-delivery)⁩
@@ -96,14 +98,14 @@ openssl dgst -sha256 publisher-key.der
 
 ‏⁧اثر انگشت کلید عمومی باید `bf9c3a3c5117f4bf82749dd587657b51acb22534c2b61d11c774ba3a5a0d4415` باشد. آن را با مقدار `public_key_sha256` در پروندهٔ ناشر از نسخه‌ای مطمئن از مخزن مقایسه کنید. [پروندهٔ ناشر](docs/signing/publisher.json)⁩
 
-‏⁧در این مثال نام فایل‌های نسخهٔ `2.1.8` برای لینوکس x64 آمده است. نام فایل ZIP و امضای آن را مطابق نسخه‌ای که دانلود کرده‌اید جایگزین کنید.⁩
+‏⁧در این مثال نام فایل‌های نسخهٔ `2.1.9` برای لینوکس x64 آمده است. نام فایل ZIP و امضای آن را مطابق نسخه‌ای که دانلود کرده‌اید جایگزین کنید.⁩
 
 </div>
 
 ```sh
 openssl dgst -sha256 -verify publisher-key.pem -signature SHA256SUMS.sig SHA256SUMS
-openssl dgst -sha256 -verify publisher-key.pem -signature revayat-comic-v2.1.8-linux-x64.zip.sig revayat-comic-v2.1.8-linux-x64.zip
-openssl dgst -sha256 revayat-comic-v2.1.8-linux-x64.zip
+openssl dgst -sha256 -verify publisher-key.pem -signature revayat-comic-v2.1.9-linux-x64.zip.sig revayat-comic-v2.1.9-linux-x64.zip
+openssl dgst -sha256 revayat-comic-v2.1.9-linux-x64.zip
 ```
 
 <div dir="rtl">

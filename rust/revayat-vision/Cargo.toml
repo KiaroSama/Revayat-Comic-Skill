@@ -7,6 +7,7 @@ publish = false
 description = "Comic image preparation, Persian lettering, and artwork QA"
 
 [dependencies]
+revayat-ir = { path = "../revayat-ir" }
 cleancore_rs = { package = "cleancore-rs", path = "../cleancore-rs", default-features = false }
 detectcore_rs = { package = "detectcore-rs", path = "../detectcore-rs", default-features = false }
 hotcore_rs = { package = "hotcore-rs", path = "../hotcore-rs", default-features = false }

@@ -188,7 +188,7 @@ runs:
 
         with tempfile.TemporaryDirectory(prefix="Revayat آزمون ") as directory:
             work = Path(directory)
-            if comparison := os.environ.get("MCP_COMPARISON_ZIP"):
+            if comparison := os.environ.get("CLI_COMPARISON_ZIP"):
                 baseline = work / "release/bin/revayat-comic"
                 baseline.parent.mkdir(parents=True)
                 with ZipFile(comparison) as bundle:

@@ -3,7 +3,7 @@ name: revayat-comic
 description: Translate manga, manhwa, manhua and Western comics into Persian and produce a finished CBZ, PDF or folder of pages. Detects panels, speech balloons and sound effects, reads them with your own eyes from rendered crops, removes the original lettering without altering the artwork, and typesets real right-to-left Persian into each balloon. Use for translating a manga chapter, a webtoon, a comic, a CBZ/CBR archive or a comic PDF into Persian (فارسی).
 license: GPL-3.0-or-later
 compatibility: Requires the matching revayat-comic executable on PATH and a host that can read images and run local commands.
-metadata: {"homepage":"https://github.com/KiaroSama/Revayat-Comic-Skill","version":"2.1.8"}
+metadata: {"homepage":"https://github.com/KiaroSama/Revayat-Comic-Skill","version":"2.1.9"}
 ---
 
 # Revayat Comic: comics into Persian
@@ -160,7 +160,7 @@ only when the user has chosen parallel work.
 revayat-comic worksheet merge --doc "$WORK/comic.json" --worksheets "$WORK/worksheets" --pages p0001
 ```
 
-Use the ID from the reply's worksheet. The command lists changed pages in `merged`; `worksheet status` distinguishes merged, completed, stale, and pending replies. Fix missing or duplicate IDs and conflicting actions in the reply, then retry the same page. See `references/recovery.md` for stale replies and interrupted merges.
+Use the ID from the reply's worksheet. The command lists changed pages in `merged`; `worksheet status --pages p0001` reports only the selected page. Omit `--pages` to see all merged, completed, stale and pending replies. Fix missing or duplicate IDs and conflicting actions in the reply, then retry the same page. See `references/recovery.md` for stale replies and interrupted merges.
 
 ## Step 7: Names and typography
 

@@ -55,7 +55,18 @@ updates do not falsely report moved regions. Actual box/kind/orientation/source-
 changes remain blocking, including with `--allow-unmerged`. Older or malformed
 receipts keep the conservative stage guard; edited replies still need merging.
 
-For a stale reply, first save the existing `.done.txt` outside the worksheet directory. Build a fresh worksheet and open the current page's overview and crop sheets:
+If you moved a folder of already stamped replies, point `worksheet merge` at
+its new location with `--worksheets` and select one verified page. Even an
+empty `merged` list can mean the chapter now remembers the new folder.
+The read-only `worksheet status` command never changes that setting. If the
+header update was interrupted, recover at the recorded path before moving it.
+
+When the reply is stale, **move** its `.done.txt` to a safe location outside
+the worksheet directory first. A copy left in place still blocks the build.
+Keep a backup of the chapter too. If an older merge left only a header, the
+accepted text may still be in `comic.json`. Build a fresh worksheet from that
+document and compare its text with the original reply, overview and crop sheets.
+A rebuild cannot recover uncommitted edits without another copy.
 
 ```bash
 revayat-comic worksheet build --doc "$WORK/comic.json" --worksheets "$WORK/worksheets" --pages p0003
@@ -66,6 +77,11 @@ Use the fresh worksheet's header and map each retained Persian line to its verif
 ```bash
 revayat-comic worksheet merge --doc "$WORK/comic.json" --worksheets "$WORK/worksheets" --pages p0003
 ```
+
+Run `revayat-comic worksheet status --doc "$WORK/comic.json" --pages p0003`
+and confirm that the page appears under `merged`. Include several comma-separated
+IDs for a range of work. The command returns each ID once in chapter order
+within its status group. An unknown ID is an error.
 
 The merge still checks for duplicate and missing regions. It rejects invalid kind or orientation values before changing a region. Correct the named header rather than
 forcing it through. Field CR/LF/CRLF endings normalize to logical LF; action-like

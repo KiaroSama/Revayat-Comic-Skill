@@ -177,3 +177,54 @@ fn lettering_analysis_keeps_origin_and_refuses_ambiguous_marks() -> Result<()> {
     assert!(lettering::measure(&GrayImage::new(20, 20), [0, 0]).is_none());
     Ok(())
 }
+
+#[test]
+fn worksheet_output_is_consumable_by_the_translation_reader()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    let mut region = sheet::WorksheetRegion {
+        id: "p0001_r001".into(),
+        bounds: Rect([3, 4, 20, 30]),
+        kind: "speech".into(),
+        orientation: "horizontal".into(),
+        source: "First\r\n# margin\r@@ +extra".into(),
+        persian: "سلام\n\nkeep: yes\n\\دوباره".into(),
+        notes: "Ask the editor\nfa: literal\n# scheme: 0".into(),
+    };
+    fn render(regions: &[sheet::WorksheetRegion]) -> Result<String> {
+        sheet::page_worksheet(&sheet::Worksheet {
+            title: "Test",
+            page_id: "p0001",
+            page_number: 1,
+            page_count: 1,
+            size: [64, 64],
+            overview_scale: 1.0,
+            fingerprint: "original",
+            reading_direction: "rtl",
+            glossary: &[("fingerprint: term", "نام")],
+            regions,
+        })
+    }
+    let text = render(std::slice::from_ref(&region))?;
+    let parsed = revayat_ir::worksheet::parse(&text)?;
+    assert_eq!(parsed.fingerprint.as_deref(), Some("original"));
+    assert_eq!(parsed.scheme.as_deref(), Some("2"));
+    assert_eq!(parsed.blocks.len(), 1);
+    let block = &parsed.blocks[0];
+    revayat_ir::replies::validate(block)?;
+    assert_eq!(block.value("fa"), Some(region.persian.as_str()));
+    assert_eq!(block.value("src"), Some("First\n# margin\n@@ +extra"));
+    assert_eq!(block.notes, [region.notes.as_str()]);
+    assert!(!block.affirmative("keep"));
+    region.notes.clear();
+    let without_note = render(std::slice::from_ref(&region))?;
+    let parsed = revayat_ir::worksheet::parse(&without_note)?;
+    assert!(parsed.blocks[0].notes.is_empty());
+    assert_eq!(parsed.blocks[0].value("fa"), Some(region.persian.as_str()));
+    assert!(render(&[region.clone(), region.clone()]).is_err());
+    region.id = "+missed".into();
+    let added = revayat_ir::worksheet::parse(&render(std::slice::from_ref(&region))?)?;
+    assert_eq!(added.blocks[0].value("box"), Some("3 4 20 30"));
+    region.id = "page:unsupported".into();
+    assert!(render(std::slice::from_ref(&region)).is_err());
+    Ok(())
+}

@@ -1,0 +1,137 @@
+name: Check worksheet recovery
+description: Exercise page selection, folder relocation and exact reply preservation with the packaged CLI.
+runs:
+  using: composite
+  steps:
+    - name: Merge and recover two-page worksheets on the native runner
+      shell: bash
+      run: |
+        set -euo pipefail
+        python -I -X utf8 - <<'PY'
+        import json
+        import os
+        from pathlib import Path
+        import struct
+        import subprocess
+        import tempfile
+        from zipfile import ZipFile
+        import zlib
+
+        if not __debug__:
+            raise RuntimeError("Worksheet checks require Python assertions")
+
+        def page(color):
+            def chunk(kind, data):
+                return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+            header = struct.pack(">2I5B", 64, 64, 8, 2, 0, 0, 0)
+            pixels = (b"\0" + bytes([color, 240, 240]) * 64) * 64
+            return (bytes.fromhex("89504e470d0a1a0a") + chunk(b"IHDR", header)
+                    + chunk(b"IDAT", zlib.compress(pixels)) + chunk(b"IEND", b""))
+
+        def exercise(binary, root):
+            root.mkdir()
+            source = root / "دو صفحه"
+            source.mkdir()
+            for i in (1, 2):
+                (source / f"{i}.png").write_bytes(page(i * 70))
+            doc = root / "work" / "comic.json"
+            folder = doc.parent / "worksheets"
+            done = folder / "p0001.done.txt"
+
+            def run(*args):
+                return subprocess.run([str(binary), *map(str, args)], cwd=root, stdin=subprocess.DEVNULL,
+                                      capture_output=True, timeout=20)
+
+            def worksheet(mode, *args):
+                return run("worksheet", mode, "--doc", doc, *args)
+
+            def report(result):
+                result.check_returncode()
+                return json.loads(result.stdout)
+
+            run("import", source, "--out", doc.parent).check_returncode()
+            worksheet("build").check_returncode()
+            initial = doc.read_bytes()
+            draft = (folder / "p0001.txt").read_text(encoding="utf-8")
+            marks = [line for line in draft.splitlines() if line.startswith(
+                ("# fingerprint:", "# content-fingerprint:", "# scheme:"))]
+            assert len(marks) == 3
+            body = "@@ +speech speech horizontal\nbox: 2 2 36 25\nsrc: Hello\nfa: سلام\nnote: keep this"
+            selection = ["--pages", "p0001"]
+            checks = {}
+            checks["single_page"] = report(worksheet("status", *selection))["pending"] == ["p0001"]
+            missing = worksheet("status", "--pages", "p0099")
+            checks["unknown_page"] = missing.returncode != 0 and b"unknown_pages" in missing.stderr
+            other = folder / "p0002.done.txt"
+            other.write_bytes(b"\xff")
+            isolated = worksheet("status", *selection)
+            checks["isolated_read"] = isolated.returncode == 0 and json.loads(isolated.stdout)["pending"] == ["p0001"]
+            assert other.read_bytes() == b"\xff"
+            other.unlink()
+            checks["read_only_status"] = doc.read_bytes() == initial
+
+            def reset(header, text):
+                doc.write_bytes(initial)
+                done.write_bytes((header + text).encode("utf-8"))
+                return worksheet("merge", *selection)
+
+            for label, sep, prefix, marker in [
+                ("lf", "\n", "", "# "),
+                ("crlf", "\r\n", "", "# "),
+                ("cr", "\r", "", "# "),
+                ("tabs", "\n", "", "#\t"),
+                ("bom", "\n", "\ufeff", "# "),
+            ]:
+                header = prefix + sep.join(marks).replace("# ", marker) + sep
+                payload = body.replace("\n", sep)
+                result = reset(header, payload)
+                saved = doc.read_bytes()
+                stamped = done.read_bytes()
+                status = worksheet("status", *selection)
+                repeat = worksheet("merge", *selection)
+                checks[label] = (
+                    result.returncode == 0 and json.loads(result.stdout)["merged"] == ["p0001"]
+                    and json.loads(saved)["pages"][0]["regions"][0]["target_text"] == "سلام"
+                    and stamped.startswith((prefix + "# fingerprint: ").encode("utf-8"))
+                    and stamped.endswith(("# scheme: 2" + sep + payload).encode("utf-8"))
+                    and status.returncode == 0 and json.loads(status.stdout)["merged"] == ["p0001"]
+                    and repeat.returncode == 0 and json.loads(repeat.stdout)["merged"] == []
+                    and doc.read_bytes() == saved and done.read_bytes() == stamped
+                )
+
+            header = "\n".join(marks) + "\n"
+            reset(header, body).check_returncode()
+            saved = doc.read_bytes()
+            stamped = done.read_bytes()
+            original = (header + body).encode("utf-8")
+            done.write_bytes(original)
+            failed = worksheet("merge")
+            checks["atomic_validation"] = (
+                failed.returncode != 0 and b"missing_outputs" in failed.stderr
+                and done.read_bytes() == original and doc.read_bytes() == saved
+            )
+            checks["recovery"] = (report(worksheet("merge", *selection))["merged"] == []
+                                  and done.read_bytes() == stamped and doc.read_bytes() == saved)
+            moved = root / "پاسخ جدید"
+            folder.rename(moved)
+            result = report(worksheet("merge", *selection, "--worksheets", moved))
+            checks["relocated_folder"] = (result["merged"] == [] and
+                                          report(worksheet("status"))["merged"] == ["p0001"])
+            checks["source_intact"] = all((source / f"{i}.png").read_bytes() == page(i * 70) for i in (1, 2))
+            return checks
+
+        with tempfile.TemporaryDirectory(prefix="Revayat برگه ") as tmp:
+            root = Path(tmp)
+            if archive := os.environ.get("CLI_COMPARISON_ZIP"):
+                old = root / "release/bin/revayat-comic"
+                old.parent.mkdir(parents=True)
+                with ZipFile(archive) as bundle:
+                    old.write_bytes(bundle.read("bin/revayat-comic"))
+                old.chmod(0o755)
+                baseline = exercise(old, root / "baseline")
+                print(f"Worksheet baseline {Path(archive).name}: {json.dumps(baseline, sort_keys=True)}")
+            binary = Path("bin", os.environ["BIN_NAME"]).resolve(strict=True)
+            current = exercise(binary, root / "candidate")
+            print(f"Worksheet candidate {os.environ['PLATFORM']}: {json.dumps(current, sort_keys=True)}")
+            assert all(current.values()), [name for name, passed in current.items() if not passed]
+        PY

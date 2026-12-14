@@ -66,14 +66,72 @@ pub struct Reply {
     pub blocks: Vec<Block>,
 }
 
+/// Accept exactly one worksheet ID, with no trailing attributes.
+pub fn valid_region_id(id: &str) -> bool {
+    HEADER
+        .captures(&format!("@@ {id}"))
+        .is_some_and(|header| &header[1] == id)
+}
+
 fn comment(raw: &str) -> bool {
     raw == "#" || raw.starts_with("# ") || raw.starts_with("#\t")
 }
+// Treat CRLF as one separator. Keep the separator itself for lossless header repair.
+fn physical_lines(mut raw: &str) -> impl Iterator<Item = (&str, &str)> {
+    std::iter::from_fn(move || {
+        if raw.is_empty() {
+            return None;
+        }
+        let (line, rest) = raw.split_at(raw.find(['\r', '\n']).unwrap_or(raw.len()));
+        let len = if rest.starts_with("\r\n") {
+            2
+        } else {
+            usize::from(!rest.is_empty())
+        };
+        let (ending, remaining) = rest.split_at(len);
+        raw = remaining;
+        Some((line, ending))
+    })
+}
+
+fn stamp_field(line: &str) -> Option<(&str, &str)> {
+    if !comment(line) {
+        return None;
+    }
+    let (key, value) = line.strip_prefix('#')?.trim_start().split_once(':')?;
+    matches!(key, "fingerprint" | "content-fingerprint" | "scheme").then_some((key, value.trim()))
+}
+
+pub(crate) fn restamp(raw: &str, stamp: &str, content: &str) -> String {
+    let (bom, raw) = match raw.strip_prefix('\u{feff}') {
+        Some(body) => ("\u{feff}", body),
+        None => ("", raw),
+    };
+    let mut lines = physical_lines(raw).peekable();
+    let ending = match lines.peek() {
+        Some((_, ending)) if !ending.is_empty() => *ending,
+        _ => "\n",
+    };
+    let scheme = crate::worksheet::STAMP_SCHEME;
+    let mut output = format!(
+        "{bom}# fingerprint: {stamp}{ending}# content-fingerprint: {content}{ending}# scheme: {scheme}{ending}"
+    );
+    for (line, suffix) in lines {
+        if stamp_field(line).is_none() {
+            output.push_str(line);
+            output.push_str(suffix);
+        }
+    }
+    output
+}
+
 fn unescape(line: &str) -> &str {
-    line.strip_prefix('\\').unwrap_or(line)
+    let line = line.trim_start();
+    line.strip_prefix('\\').unwrap_or_else(|| line.trim_end())
 }
 fn escaped(line: &str) -> String {
     if line.is_empty()
+        || line.trim() != line
         || line.starts_with('\\')
         || comment(line)
         || HEADER.is_match(line)
@@ -111,28 +169,16 @@ pub fn parse_worksheet(text: &str) -> Result<Reply, IrError> {
     let mut field: Option<String> = None;
     let mut blanks = 0usize;
     let mut started = false;
-    for raw in text.replace("\r\n", "\n").split(['\r', '\n']) {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    for (raw, _) in physical_lines(text) {
         if comment(raw) {
-            if let Some(value) = raw
-                .strip_prefix('#')
-                .map(str::trim)
-                .and_then(|t| t.strip_prefix("fingerprint:"))
-            {
-                reply.fingerprint = Some(value.trim().into());
-            }
-            if let Some(value) = raw
-                .strip_prefix('#')
-                .map(str::trim)
-                .and_then(|t| t.strip_prefix("content-fingerprint:"))
-            {
-                reply.content_fingerprint = Some(value.trim().into());
-            }
-            if let Some(value) = raw
-                .strip_prefix('#')
-                .map(str::trim)
-                .and_then(|t| t.strip_prefix("scheme:"))
-            {
-                reply.scheme = Some(value.trim().into());
+            match stamp_field(raw) {
+                Some(("fingerprint", value)) => reply.fingerprint = Some(value.into()),
+                Some(("content-fingerprint", value)) => {
+                    reply.content_fingerprint = Some(value.into())
+                }
+                Some(("scheme", value)) => reply.scheme = Some(value.into()),
+                _ => {}
             }
             continue;
         }
@@ -165,7 +211,7 @@ pub fn parse_worksheet(text: &str) -> Result<Reply, IrError> {
         };
         if let Some(found) = FIELD.captures(raw) {
             let name = found[1].to_owned();
-            let value = unescape(found[2].trim()).to_owned();
+            let value = unescape(&found[2]).to_owned();
             started = !value.is_empty() || found[2].trim().starts_with('\\');
             if name == "note" {
                 block.notes.push(value);
@@ -178,7 +224,7 @@ pub fn parse_worksheet(text: &str) -> Result<Reply, IrError> {
             field = Some(name);
             blanks = 0;
         } else if let Some(name) = &field {
-            let tail = raw.trim();
+            let tail = raw.trim_start();
             if tail.is_empty() {
                 blanks += 1;
                 continue;
