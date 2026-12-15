@@ -49,7 +49,34 @@ fn content_fingerprint(page: &PageRecord) -> String {
     ir::sha256_bytes(content.to_string().as_bytes())
 }
 
-pub fn page_worksheet(doc: &ComicDocument, page: &PageRecord) -> String {
+fn header(text: &mut String, key: &str, value: &str) {
+    let _ = writeln!(
+        text,
+        "# {key}: {}",
+        value.replace(['\r', '\n', '\u{85}', '\u{2028}', '\u{2029}'], " ")
+    );
+}
+
+fn glossary_header(doc: &ComicDocument) -> Result<String, IrError> {
+    let mut text = String::new();
+    for decision in crate::glossary::locked_entries(doc)?.into_iter().take(40) {
+        let mut line = format!("{} = {}", decision.term, decision.target);
+        if decision.sources.len() > 1 {
+            let _ = write!(line, " | aliases: {}", decision.sources[1..].join(", "));
+        }
+        if decision.targets.len() > 1 {
+            let _ = write!(line, " | forms: {}", decision.targets[1..].join(", "));
+        }
+        header(&mut text, "glossary", &line);
+    }
+    Ok(text)
+}
+
+pub fn page_worksheet(doc: &ComicDocument, page: &PageRecord) -> Result<String, IrError> {
+    Ok(render_page(doc, page, &glossary_header(doc)?))
+}
+
+fn render_page(doc: &ComicDocument, page: &PageRecord, glossary: &str) -> String {
     let title = doc
         .meta
         .get("title")
@@ -65,13 +92,6 @@ pub fn page_worksheet(doc: &ComicDocument, page: &PageRecord) -> String {
         content_fingerprint(page),
         title = title.replace(['\r', '\n', '\u{85}', '\u{2028}', '\u{2029}'], " ")
     );
-    let header = |text: &mut String, key: &str, value: &str| {
-        let _ = writeln!(
-            text,
-            "# {key}: {}",
-            value.replace(['\r', '\n', '\u{85}', '\u{2028}', '\u{2029}'], " ")
-        );
-    };
     if let Some(path) = page.extra.get("overview").and_then(Value::as_str) {
         header(&mut text, "overview", path);
     }
@@ -99,23 +119,8 @@ pub fn page_worksheet(doc: &ComicDocument, page: &PageRecord) -> String {
             .unwrap_or("rtl"),
     );
     header(&mut text, "sfx_policy", doc.policy());
-    if let Some(entries) = doc.glossary.get("entries").and_then(Value::as_object) {
-        for (source, entry) in entries
-            .iter()
-            .filter(|(_, entry)| entry["locked"] == true)
-            .take(40)
-        {
-            if let Some(target) = entry["target"].as_str() {
-                let _ = writeln!(
-                    text,
-                    "# glossary: {} = {}",
-                    source.replace(['\r', '\n'], " "),
-                    target.replace(['\r', '\n'], " ")
-                );
-            }
-        }
-    }
-    for region in &page.regions {
+    text.push_str(glossary);
+    for region in regions::reading_order(page) {
         let _ = writeln!(
             text,
             "\n@@ {} {} {}",
@@ -421,6 +426,7 @@ pub fn build_document(
     let folder = worksheet_folder(doc_path, doc, worksheets);
     let selected = workspace::selected_pages(doc, pages)?;
     let stamp = ir::fingerprint(doc);
+    let glossary = glossary_header(doc)?;
     let mut drafts = Vec::new();
     for page in selected {
         let done = reply_path(&folder, &page.id, "done.txt")?;
@@ -429,7 +435,7 @@ pub fn build_document(
         }
         drafts.push((
             reply_path(&folder, &page.id, "txt")?,
-            page_worksheet(doc, page),
+            render_page(doc, page, &glossary),
         ));
     }
     let result = drafts.iter().map(|(path, _)| path.clone()).collect();
@@ -648,7 +654,7 @@ mod header_tests {
         page.extra
             .insert("sheets".into(), json!(["sheets/p0000-01.png"]));
         page.extra.insert("overview_scale".into(), json!(0.5));
-        let text = page_worksheet(&doc, &page);
+        let text = page_worksheet(&doc, &page)?;
         for expected in [
             "overview: overviews/p0000.png",
             "sheets: sheets/p0000-01.png",

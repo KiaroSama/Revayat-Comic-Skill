@@ -1,4 +1,4 @@
-use crate::{ComicDocument, IrError, PageRecord, RegionRecord, ir, regions, workspace};
+use crate::{ComicDocument, IrError, PageRecord, RegionRecord, glossary, ir, regions, workspace};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -264,6 +264,23 @@ fn meta_revision(doc: &ComicDocument, facet: &str) -> Result<String, IrError> {
             "title={}|",
             sorted_json(&json!(ir::title_policy(doc)))?
         );
+        // Hand edits can change approved spellings without bumping the entry version.
+        let mut decisions = glossary::locked_entries(doc)?;
+        decisions.sort_by_key(|decision| decision.term);
+        for decision in decisions {
+            if decision.sources.len() > 1 || decision.targets.len() > 1 {
+                let alternatives = (
+                    &decision.term,
+                    &decision.sources[1..],
+                    &decision.targets[1..],
+                );
+                let _ = write!(
+                    data,
+                    "alternatives={}|",
+                    serde_json::to_string(&alternatives)?
+                );
+            }
+        }
         if let Some(entries) = doc.glossary.get("entries").and_then(Value::as_object) {
             for (term, entry) in entries.iter().collect::<BTreeMap<_, _>>() {
                 let target = entry["target"].as_str().unwrap_or_default();

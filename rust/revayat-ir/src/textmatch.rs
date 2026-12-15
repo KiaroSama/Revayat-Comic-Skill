@@ -44,33 +44,46 @@ fn around(text: &str, start: usize, end: usize) -> (Option<char>, Option<char>) 
 }
 
 pub fn used<S: AsRef<str>>(text: &str, candidates: &[S]) -> bool {
-    candidates.iter().map(AsRef::as_ref).any(|form| {
-        if form.is_empty() {
-            return false;
-        }
-        if BOUNDED.is_match(form) && form.chars().any(char::is_alphanumeric) {
-            let Ok(regex) = Regex::new(&literal_words(form)) else {
-                return false;
-            };
-            let first = form.chars().next().filter(|ch| !ch.is_alphanumeric());
-            let last = form.chars().next_back().filter(|ch| !ch.is_alphanumeric());
-            regex.find_iter(text).any(|m| {
-                let (before, after) = around(text, m.start(), m.end());
-                !before.is_some_and(|ch| latin_boundary(ch) || Some(ch) == first)
-                    && !after.is_some_and(|ch| latin_boundary(ch) || Some(ch) == last)
-                    && !(form.bytes().any(|b| b.is_ascii_digit())
-                        && after.is_some_and(|ch| "./:-".contains(ch))
-                        && text[m.end()..].chars().nth(1).is_some_and(word))
-            })
-        } else if PERSIAN.is_match(form) {
-            text.match_indices(form).any(|(start, found)| {
-                let (a, b) = around(text, start, start + found.len());
-                !a.is_some_and(persian_letter) && !b.is_some_and(persian_letter)
-            })
-        } else {
-            text.contains(form)
-        }
-    })
+    prepare(candidates)(text)
+}
+
+// Compile each word pattern once per decision, even for a chapter with thousands of balloons.
+pub(crate) fn prepare<S: AsRef<str>>(candidates: &[S]) -> impl Fn(&str) -> bool + '_ {
+    let patterns: Vec<_> = candidates
+        .iter()
+        .map(AsRef::as_ref)
+        .filter(|form| !form.is_empty())
+        .map(|form| {
+            let bounded = BOUNDED.is_match(form) && form.chars().any(char::is_alphanumeric);
+            (form, bounded.then(|| Regex::new(&literal_words(form))))
+        })
+        .collect();
+    move |text| {
+        patterns.iter().any(|&(form, ref pattern)| {
+            if let Some(compiled) = pattern {
+                let Ok(regex) = compiled else {
+                    return false;
+                };
+                let first = form.chars().next().filter(|ch| !ch.is_alphanumeric());
+                let last = form.chars().next_back().filter(|ch| !ch.is_alphanumeric());
+                regex.find_iter(text).any(|m| {
+                    let (before, after) = around(text, m.start(), m.end());
+                    !before.is_some_and(|ch| latin_boundary(ch) || Some(ch) == first)
+                        && !after.is_some_and(|ch| latin_boundary(ch) || Some(ch) == last)
+                        && !(form.bytes().any(|b| b.is_ascii_digit())
+                            && after.is_some_and(|ch| "./:-".contains(ch))
+                            && text[m.end()..].chars().nth(1).is_some_and(word))
+                })
+            } else if PERSIAN.is_match(form) {
+                text.match_indices(form).any(|(start, found)| {
+                    let (a, b) = around(text, start, start + found.len());
+                    !a.is_some_and(persian_letter) && !b.is_some_and(persian_letter)
+                })
+            } else {
+                text.contains(form)
+            }
+        })
+    }
 }
 
 fn decimal(c: char) -> Option<u32> {

@@ -1,5 +1,5 @@
 use crate::{
-    ComicDocument, IrError, PageRecord, batch, ir,
+    ComicDocument, IrError, PageRecord, batch, glossary, ir,
     regions::{self, Artifact},
     review, stages,
 };
@@ -14,6 +14,7 @@ pub const CODES: &[&str] = &[
     "delivery-mismatch",
     "delivery-unverified",
     "compressed-variant",
+    "glossary-drift",
     "stale-stages",
     "unverified-stages",
 ];
@@ -220,6 +221,16 @@ pub fn certify_publication(root: &Path, doc: &ComicDocument) -> Result<Vec<Findi
         }
     }
     let mut findings = Vec::new();
+    glossary::visit_drift(doc, |page, drift| {
+        findings.push(finding(
+            "glossary-drift",
+            page,
+            format!(
+                "{} mentions {}. Use {} or an approved form.",
+                drift.region, drift.term, drift.expected
+            ),
+        ));
+    })?;
     for page in &doc.pages {
         if let Some(issue) = certify_artifact(root, page, doc.policy()) {
             findings.push(issue);

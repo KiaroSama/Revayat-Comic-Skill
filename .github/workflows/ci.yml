@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       compare_release:
-        description: Compare Word reviews, worksheets and MCP with the latest signed Linux x64 release
+        description: Compare Word reviews, worksheets, glossary decisions and MCP with the latest signed Linux x64 release
         required: false
         type: boolean
         default: false
@@ -441,6 +441,8 @@ jobs:
           jq -er '.public_key_pem' docs/signing/publisher.json > "$stage/key.pem"
           openssl dgst -sha256 -verify "$stage/key.pem" -signature "$stage/$package.sig" "$stage/$package"
           echo "CLI_COMPARISON_ZIP=$stage/$package" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/glossary
+        if: ${{ !cancelled() && steps.cli.outcome == 'success' }}
       - uses: ./.github/actions/review-docx
         if: ${{ !cancelled() && steps.cli.outcome == 'success' }}
       - uses: ./.github/actions/worksheets

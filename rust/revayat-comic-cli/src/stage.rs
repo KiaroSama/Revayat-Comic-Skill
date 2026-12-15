@@ -496,12 +496,12 @@ fn stage_output(stage: Stage, output: &mut dyn Write) -> Result<i32, StageError>
             }
         }
         Stage::Glossary { mode, doc, minimum } => match mode {
-            GlossaryAction::Scan => processing::write_doc(&doc.doc, "glossary", |loaded| {
-                Ok(json!({"added":glossary::scan(&mut loaded.document, minimum).map_err(failed)?}))
-            })?,
+            GlossaryAction::Scan => {
+                json!(glossary::scan_document(&doc.doc, minimum).map_err(failed)?)
+            }
             GlossaryAction::Check => {
                 let document = ir::load_doc(&doc.doc).map_err(failed)?;
-                let drift = glossary::check(&document);
+                let drift = glossary::check(&document).map_err(failed)?;
                 return report(
                     output,
                     json!({"ok":drift.is_empty(),"drift":drift}),

@@ -28,6 +28,12 @@ impl RegionState {
 
 pub const SFX_KEEP_POLICIES: &[&str] = &["keep", "bilingual", "annotate"];
 
+pub(crate) fn reading_order(page: &PageRecord) -> Vec<&RegionRecord> {
+    let mut ordered: Vec<_> = page.regions.iter().collect();
+    ordered.sort_by_key(|r| r.reading_order);
+    ordered
+}
+
 pub(crate) fn actions(region: &RegionRecord) -> [bool; 3] {
     [
         region.dropped || region.state == Some(RegionState::Dropped),

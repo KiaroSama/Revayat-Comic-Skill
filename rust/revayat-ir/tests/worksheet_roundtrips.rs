@@ -230,7 +230,7 @@ fn stamp_like_titles_stay_in_the_reply() -> Result<(), IrError> {
     let path = tmp.path().join("comic.json");
     ir::save_doc(&doc, &path)?;
     let file = tmp.path().join("worksheets/p0001.done.txt");
-    let mut raw = worksheet::page_worksheet(&doc, &doc.pages[0]);
+    let mut raw = worksheet::page_worksheet(&doc, &doc.pages[0]).expect("valid glossary");
     raw.push_str("@@ +new speech horizontal\nbox: 1 2 30 24\nfa: سلام");
     ir::write_text(&file, &raw)?;
     worksheet::merge_document(&path, None, Some(&page_one()), false)?;
