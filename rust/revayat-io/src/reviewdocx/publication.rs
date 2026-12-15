@@ -58,6 +58,7 @@ fn validate_sources(doc: &Value, target: &Path) -> Result<(), IoError> {
 
 pub(crate) fn validate_destination(
     doc_path: &Path,
+    requested: &Path,
     doc: &Value,
     out: &Path,
 ) -> Result<std::path::PathBuf, IoError> {
@@ -82,7 +83,7 @@ pub(crate) fn validate_destination(
         return Err(invalid("Review export overlaps workspace assets"));
     }
     revayat_ir::ir::validate_doc_schema(doc).map_err(|_| invalid("Unsupported chapter schema"))?;
-    protect_worksheet_folder(doc, doc_path, &target)?;
+    protect_worksheet_folder(doc, doc_path, requested, &target)?;
     validate_sources(doc, &target)?;
     Ok(target)
 }
@@ -179,7 +180,7 @@ pub fn export_review_document(doc_path: &Path, out: &Path) -> Result<ReviewRepor
     check_pending(&chapter)?;
     let payload = read_file(&chapter, CHAPTER_LIMIT)?;
     let doc: Value = serde_json::from_slice(&payload)?;
-    let target = validate_destination(&chapter, &doc, out)?;
+    let target = validate_destination(&chapter, doc_path, &doc, out)?;
     let writer = workspace::destination_claim(&target, &chapter)?;
     let mut prepared = PreparedReview::render(&doc, &target, digest(&payload))?;
     prepared.report.path = out.to_owned();

@@ -104,7 +104,9 @@ replacing an existing destination. It rechecks the input generation before
 publication. It never writes the document or its primary-export metadata.
 Keep the review outside source, asset and worksheet directories, including
 any folder set with `--worksheets`. Reserve the folder's parent directories
-even before you create the folder. Rust callers with a relative worksheet
+even before you create the folder. If you open the chapter through a
+symlink, keep deliveries outside the worksheet folders beside both the
+link and the actual chapter. Rust callers with a relative worksheet
 setting must pass the chapter path to `export_review_document`.
 If another process holds a claim, wait for
 it to finish. If an earlier export is pending, follow the [recovery guide](recovery.md#interrupted-publication).

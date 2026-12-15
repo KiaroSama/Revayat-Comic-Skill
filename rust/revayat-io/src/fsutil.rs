@@ -111,13 +111,23 @@ pub(crate) fn protect_worksheet_root(folder: &Path, target: &Path) -> Result<(),
 pub(crate) fn protect_worksheet_folder(
     doc: &serde_json::Value,
     doc_path: &Path,
+    requested: &Path,
     target: &Path,
 ) -> Result<(), IoError> {
     let recorded = doc["meta"]["worksheets"].as_str();
-    let folder = revayat_ir::worksheet_paths::recorded_folder(doc_path, recorded);
-    protect_worksheet_root(&folder, target)?;
-    if recorded.is_some_and(|s| !s.is_empty()) {
-        protect_worksheet_root(&parent(doc_path).join("worksheets"), target)?;
+    let reserve = |chapter: &Path| -> Result<(), IoError> {
+        let folder = revayat_ir::worksheet_paths::recorded_folder(chapter, recorded);
+        protect_worksheet_root(&folder, target)?;
+        if recorded.is_some_and(|s| !s.is_empty()) {
+            protect_worksheet_root(&parent(chapter).join("worksheets"), target)?;
+        }
+        Ok(())
+    };
+    reserve(doc_path)?;
+    // Worksheet commands resolve relative settings beside the path supplied
+    // by the user, which can be a symlink in another directory.
+    if fs::canonicalize(parent(requested))? != parent(doc_path) {
+        reserve(requested)?;
     }
     Ok(())
 }

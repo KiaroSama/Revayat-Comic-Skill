@@ -120,14 +120,23 @@ fn linked_chapters_protect_both_the_actual_relative_tree_and_the_default_alias()
     let temp = tempfile::tempdir()?;
     let root = temp.path();
     let work = root.join("work");
+    let scan = root.join("scan.png");
+    RgbImage::from_pixel(24, 32, Rgb([235; 3])).save(&scan)?;
+    let input = import_input(&scan, &work, &ImportOptions::default())?.document;
+    let mut doc = ir::load_doc(&input)?;
+    doc.meta.insert("worksheets".into(), json!("replies"));
+    ir::save_doc(&doc, &input)?;
     let archive = root.join("archive");
-    fs::create_dir(&work)?;
     fs::create_dir(&archive)?;
     symlink("../archive", work.join("worksheets"))?;
-    let doc = json!({"version": 1, "meta": {"worksheets": "replies"}, "pages": []});
-    fs::write(work.join("comic.json"), serde_json::to_vec(&doc)?)?;
     let chapter = root.join("alias.json");
     symlink("work/comic.json", &chapter)?;
+    let drafts = revayat_ir::worksheet::build_document(&chapter, None, None, false)?;
+    assert_eq!(drafts.len(), 1);
+    let replies = root.join("replies");
+    assert_eq!(drafts[0].parent(), Some(replies.as_path()));
+    let before = fs::read(&drafts[0])?;
+    let original = fs::read(&chapter)?;
     expect_overlap(export_review_document(
         &chapter,
         &work.join("replies/notes.docx"),
@@ -138,6 +147,30 @@ fn linked_chapters_protect_both_the_actual_relative_tree_and_the_default_alias()
     ));
     assert!(!work.join("replies").exists());
     assert_eq!(fs::read_dir(archive)?.count(), 0);
-    export_review_document(&chapter, &root.join("replies/notes.docx"))?;
+    let blocked = replies.join("notes.docx");
+    let book = root.join("previous.cbz");
+    let safe = root.join("outside.docx");
+    fs::write(&book, b"previous comic")?;
+    let pair = |output: &Path, review: &Path| {
+        export_document_with_review(
+            &chapter,
+            output,
+            None,
+            &ExportOptions::default(),
+            Some(review),
+            |_| Ok(()),
+        )
+    };
+    expect_overlap(export_review_document(&chapter, &blocked));
+    expect_overlap(pair(&book, &blocked));
+    expect_overlap(pair(&replies.join("book.cbz"), &safe));
+    expect_overlap(pair(&replies, &safe));
+    assert!(!safe.exists());
+    assert_eq!(fs::read(&book)?, b"previous comic");
+    assert_eq!(fs::read(&chapter)?, original);
+    assert_eq!(fs::read(&drafts[0])?, before);
+    assert_eq!(fs::read_dir(&replies)?.count(), 1);
+    assert!(!journal::path_for(&input)?.exists());
+    export_review_document(&chapter, &safe)?;
     Ok(())
 }

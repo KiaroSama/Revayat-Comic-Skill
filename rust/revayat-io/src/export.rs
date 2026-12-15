@@ -211,13 +211,13 @@ fn read_page(
 
 fn refuse_collisions(
     doc: &Value,
-    root: &Path,
+    requested: &Path,
     doc_path: &Path,
     target: &Path,
     format: ExportFormat,
 ) -> Result<(), IoError> {
-    let root = fs::canonicalize(root)?;
-    crate::fsutil::protect_worksheet_folder(doc, doc_path, target)?;
+    let root = parent(doc_path);
+    crate::fsutil::protect_worksheet_folder(doc, doc_path, requested, target)?;
     let work_folders = [
         "pages",
         "clean",
@@ -419,7 +419,7 @@ pub fn export_document_with_review(
         return Err(invalid("Refusing to overwrite an output symlink"));
     }
     let dest = canonical_destination(out)?;
-    refuse_collisions(&doc, root, doc_path, &dest, format)?;
+    refuse_collisions(&doc, requested_chapter, doc_path, &dest, format)?;
     if pages.iter().any(|page| {
         page.source == dest || (format == ExportFormat::Dir && page.source.starts_with(&dest))
     }) {
@@ -448,7 +448,9 @@ pub fn export_document_with_review(
         return Err(invalid("Export destination belongs to another edition"));
     }
     let review_target = review_out
-        .map(|path| crate::reviewdocx::validate_destination(doc_path, &doc, path))
+        .map(|path| {
+            crate::reviewdocx::validate_destination(doc_path, requested_chapter, &doc, path)
+        })
         .transpose()?;
     if let Some(target) = &review_target {
         ensure_distinct_outputs(&dest, format, target)?;

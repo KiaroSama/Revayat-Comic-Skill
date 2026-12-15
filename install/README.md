@@ -157,13 +157,18 @@ back. To remove a manual copy, move it outside the search path and restart.
 
 ### VT Code
 
+VT Code checks the provider at startup. Configure your provider and its
+credentials first, or use the keyless flags shown below. These plugin
+commands do not run a model. If your provider is already configured,
+you can omit `--provider ollama --model qwen4:35b-a3b`.
+
 Run these commands from the parent of the extracted portable folder. Skip
 `add` if you already placed a copy in a shared or project plugin directory.
 
 ```sh
-vtcode plugins validate ./revayat-comic
-vtcode plugins add ./revayat-comic
-vtcode plugins info revayat-comic
+vtcode --provider ollama --model qwen4:35b-a3b plugins validate ./revayat-comic
+vtcode --provider ollama --model qwen4:35b-a3b plugins add ./revayat-comic
+vtcode --provider ollama --model qwen4:35b-a3b plugins info revayat-comic
 ```
 
 Check for `Skills: 1` in the validation output. VT Code can accept a manifest
@@ -173,7 +178,8 @@ and the path to `skills/revayat-comic/SKILL.md`. Start a new session to use it.
 The `add` command copies the folder into `~/.agents/plugins/`. To upgrade,
 move that copy outside the search path and run the commands again with the
 new release. Keep the original until you have checked the new installation.
-To remove the user copy, run `vtcode plugins remove revayat-comic`. For a
+To remove the user copy, run
+`vtcode --provider ollama --model qwen4:35b-a3b plugins remove revayat-comic`. For a
 rollback, restore the saved folder after removal and restart the client.
 
 ### Other Agent Plugins workflows
