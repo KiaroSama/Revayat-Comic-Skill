@@ -1,6 +1,6 @@
 The worksheet now shows approved aliases and Persian forms beside each locked entry in the header. If Alexandra says “Hello”, the name can stay out of the translation. If a line mentions Alexandra or her nickname, strict QA and normal comic export check the Persian against the approved choices.
 
-When a lock is invalid, correct it before rebuilding worksheets. Use a Boolean flag and a nonempty target for each locked term. After `glossary scan`, read `needs_target` for the full queue and `added` for new entries only. Repeating an unchanged scan leaves the chapter untouched.
+When a lock is invalid, correct it before rebuilding worksheets. Use a Boolean flag and a nonempty target for each locked term. After `glossary scan`, read `needs_target` for entries without a nonblank text target and `added` for new entries only. Review unlocked suggestions separately. Repeating an unchanged scan leaves the chapter untouched.
 
 Translation memory keeps the most recent lines in reading order. The preview starts at the first line on the next page. VT Code now uses the 0.191.1 host in the [installation checks](https://github.com/KiaroSama/Revayat-Comic-Skill/blob/main/install/README.md#vt-code).
 

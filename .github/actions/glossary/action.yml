@@ -53,11 +53,16 @@ runs:
             for index in (0, 2):
                 page = chapter["pages"][index]
                 page["regions"] = [
-                    {"id": page["id"] + "_r002", "kind": "speech", "bbox": [2, 33, 60, 60],
+                    {"id": page["id"] + "_r002", "kind": "speech", "bbox": [2, 33, 60, 29],
                      "reading_order": 2, "source_text": "Hello!", "target_text": "سلام", "speaker": "Alexandra"},
                     {"id": page["id"] + "_r001", "kind": "speech", "bbox": [2, 2, 60, 30],
                      "reading_order": 1, "source_text": "Hi Lex", "target_text": "سلام لکس"},
                 ]
+
+                for region in page["regions"]:
+                    x, y, width, height = region["bbox"]
+                    assert 0 <= x < x + width <= page["width"], region["bbox"]
+                    assert 0 <= y < y + height <= page["height"], region["bbox"]
 
             def reset():
                 doc.write_text(json.dumps(chapter, ensure_ascii=False), encoding="utf-8")
@@ -101,7 +106,12 @@ runs:
             checks["real_drift"] = (mismatch.returncode == 1 and
                                     [d["region"] for d in json.loads(mismatch.stdout)["drift"]] == [mention["id"]])
             qa = run("qa", "check", "--strict", "--doc", doc)
-            checks["strict_qa"] = qa.returncode == 1 and b"glossary-drift" in qa.stdout
+            if qa.returncode != 1 or not qa.stdout:
+                raise AssertionError(("strict QA did not return findings", qa.returncode, qa.stderr))
+            findings = [f for f in json.loads(qa.stdout)["findings"] if f.get("code") == "glossary-drift"]
+            checks["strict_qa"] = (len(findings) == 1 and findings[0]["page"] == "p0001"
+                                   and mention["id"] in findings[0]["detail"]
+                                   and "Alexandra" in findings[0]["detail"])
 
             delivery = root / "chapter.cbz"
             blocked = run("export", "--doc", doc, "--out", delivery)

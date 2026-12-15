@@ -97,6 +97,8 @@ fn speaker_is_not_spoken_text_and_active_alias_drift_blocks_publication() -> Res
     let root = tempfile::tempdir()?;
     let mut doc = chapter()?;
     assert!(glossary::check(&doc)?.is_empty());
+    doc.pages[0].regions[1].target_text = "  ".into();
+    assert!(glossary::check(&doc)?.is_empty());
     doc.pages[0].regions[1].target_text = "سلام دوست من".into();
     let bad = glossary::check(&doc)?;
     assert_eq!(bad.len(), 1);
@@ -260,5 +262,15 @@ fn scan_keeps_ambiguous_and_independent_names_separate() -> Result<(), IrError> 
     glossary::scan(&mut doc, 2)?;
     assert_eq!(doc.glossary["entries"]["Lex"]["counts"]["speaker"], 1);
     assert_eq!(doc.glossary["entries"]["Alexandra"]["counts"]["speaker"], 0);
+    Ok(())
+}
+
+#[test]
+fn target_queue_distinguishes_blanks_from_unlocked_suggestions() -> Result<(), IrError> {
+    let mut doc = chapter()?;
+    glossary::set_target(&mut doc, "Blank", "  ", false)?;
+    terms_mut(&mut doc)["Missing"] = json!({});
+    assert_eq!(glossary::scan(&mut doc, 2)?, ["Blank", "Missing"]);
+    assert_eq!(doc.glossary["entries"]["Idea"]["locked"], false);
     Ok(())
 }

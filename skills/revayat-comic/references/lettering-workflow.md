@@ -8,7 +8,8 @@ Resolve `references/` paths from the [skill directory](../SKILL.md). Keep the sa
 revayat-comic glossary scan --doc "$WORK/comic.json"
 ```
 
-Read `needs_target` for the full list of terms awaiting a decision. The
+Read `needs_target` for entries with a blank or missing text target. Review
+unlocked suggestions separately, even if they already contain text. The
 `added` list covers only this scan. Speaker labels, proposed names and short
 source lines count separately. If a source spelling belongs to one locked
 entry and has no entry of its own, the scan credits that name.
@@ -24,6 +25,7 @@ Persian spelling when the source actually mentions Alexandra or Lex.
 
 Run `revayat-comic glossary check --doc "$WORK/comic.json"` after merging.
 If you see `invalid_glossary`, correct the entry or explicitly unlock it.
+The check skips blank translations. Use strict QA to find unfinished lines.
 If you see drift, review the indicated words in the bubble. A speaker label
 alone never requires a name in the translation. Strict QA and normal comic
 export require a valid glossary and a matching translation for each active

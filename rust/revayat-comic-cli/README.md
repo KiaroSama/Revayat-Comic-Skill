@@ -63,8 +63,8 @@ captured stage, with native image and paper dimensions. Run `qa package` on
 each PDF. For standard delivery, use one full `clean` followed by typesetting,
 strict QA and ordinary export.
 
-- `glossary scan --doc work/comic.json` lists new names under `added` and all unresolved terms under `needs_target`. A repeat scan with no changes writes nothing. Use the latter key if you previously read `added` as a work queue.
-- `glossary check --doc work/comic.json` reports actual mentions missing a locked translation or approved form. It exits with status 1 for drift. Fix `invalid_glossary` by using a boolean lock and a nonblank target for each locked name. Strict QA and normal comic export also check these decisions.
+- `glossary scan --doc work/comic.json` lists new names under `added` and entries without a nonblank text target under `needs_target`. Review unlocked suggestions separately, even when they already contain text. A repeat scan with no changes writes nothing. If your script used `added` to find blank targets, switch to `needs_target`.
+- `glossary check --doc work/comic.json` checks translated regions for a locked name or alias in the source. If the Persian contains no approved form, the command reports drift and exits with status 1. It skips blank translations. Use strict QA to find unfinished regions. Fix `invalid_glossary` by using a boolean lock and a nonblank target for each locked name. Strict QA and normal comic export also check these decisions.
 - `falint check` reports text issues without writing. `falint` and `voice lint` default to Persian digits. Both commands accept `--digits latin` and `--digits keep`.
 - `watermark --doc work/comic.json --box x,y,w,h` marks a fixed erase rectangle. Run `mask` again before `clean`; omit `--bubbles-only` to process the watermark.
 - `fullpage-prompt --doc work/comic.json --page p0001` emits the full-page edit manifest after cleaning. It does not contact an image service. Use `<page>.png` filenames for `typeset --external-dir`; imported edits are confined to the lettering mask and remain unverified until the lettering is reviewed. The CLI will not certify them as locally fitted text.
