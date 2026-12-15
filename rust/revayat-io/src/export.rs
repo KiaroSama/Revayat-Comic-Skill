@@ -200,6 +200,7 @@ fn refuse_collisions(
 ) -> Result<(), IoError> {
     let target = canonical_destination(out)?;
     let root = fs::canonicalize(root)?;
+    crate::fsutil::protect_worksheet_folder(doc, doc_path, &target, format == ExportFormat::Dir)?;
     let work_folders = [
         "pages",
         "clean",
@@ -506,8 +507,11 @@ pub fn export_document_with_review(
             if let Some(requested) = review_out {
                 review.path = requested.to_owned();
             }
+            if file_digest(staged)? != review.sha256 {
+                return Err(invalid("Review companion changed during export"));
+            }
+            published.insert(journal::REVIEW_ENTRY.into(), review.sha256.clone());
             review_report = Some(review);
-            published.insert(journal::REVIEW_ENTRY.into(), file_digest(staged)?);
             result["review_destination"] = serde_json::to_value(target)?;
         }
         let record = journal::write_for_generation(

@@ -11,12 +11,12 @@ pub fn worksheet_folder(
         let folder = expand_home(folder);
         return std::path::absolute(&folder).unwrap_or(folder);
     }
-    let folder = doc
-        .meta
-        .get("worksheets")
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("worksheets");
+    recorded_folder(doc_path, doc.meta.get("worksheets").and_then(Value::as_str))
+}
+
+/// Resolve the chapter setting without requiring a fully typed review snapshot.
+pub fn recorded_folder(doc_path: &Path, recorded: Option<&str>) -> PathBuf {
+    let folder = recorded.filter(|s| !s.is_empty()).unwrap_or("worksheets");
     let folder = expand_home(Path::new(folder));
     let path = ir::doc_dir(doc_path).join(folder);
     std::path::absolute(&path).unwrap_or(path)

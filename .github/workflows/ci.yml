@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       compare_release:
-        description: Compare worksheets and MCP replies with the latest signed Linux x64 release
+        description: Compare Word reviews, worksheets and MCP with the latest signed Linux x64 release
         required: false
         type: boolean
         default: false
@@ -283,6 +283,7 @@ jobs:
           # The artifact service restores files without executable mode bits.
           if [[ "$RUNNER_OS" == Linux ]]; then chmod 755 "bin/$BIN_NAME"; fi
           python - <<'PY'
+          import hashlib
           import json
           import os
           from pathlib import Path
@@ -380,7 +381,12 @@ jobs:
                                "--review-docx", root / "bad.pdf")
                   assert failed.returncode and output.read_bytes() == b"previous delivery" and doc.read_bytes() == previous
                   review = root / "review.docx"
-                  run("export", "--doc", doc, "--draft", "--out", output, "--review-docx", review).check_returncode()
+                  paired = run("export", "--doc", doc, "--draft", "--out", output, "--review-docx", review)
+                  paired.check_returncode()
+                  receipt = json.loads(paired.stdout)["review"]
+                  assert receipt["review_only"] is True
+                  assert receipt["snapshot_sha256"] == hashlib.sha256(doc.read_bytes()).hexdigest()
+                  assert receipt["sha256"] == hashlib.sha256(review.read_bytes()).hexdigest()
                   with zipfile.ZipFile(review) as companion, zipfile.ZipFile(output) as comic:
                       assert "word/document.xml" in companion.namelist() and "0001.png" in comic.namelist()
                   run("qa", "package", "--doc", doc, "--package", output).check_returncode()
@@ -430,6 +436,8 @@ jobs:
           jq -er '.public_key_pem' docs/signing/publisher.json > "$stage/key.pem"
           openssl dgst -sha256 -verify "$stage/key.pem" -signature "$stage/$package.sig" "$stage/$package"
           echo "CLI_COMPARISON_ZIP=$stage/$package" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/review-docx
+        if: ${{ !cancelled() && steps.cli.outcome == 'success' }}
       - uses: ./.github/actions/worksheets
         if: ${{ !cancelled() && steps.cli.outcome == 'success' }}
       - uses: ./.github/actions/mcp

@@ -66,6 +66,22 @@ pub fn canonical_destination(path: &Path) -> Result<PathBuf, IoError> {
     }
 }
 
+/// Both comic and Word deliveries must stay outside the active reply tree.
+pub(crate) fn protect_worksheet_folder(
+    doc: &serde_json::Value,
+    doc_path: &Path,
+    target: &Path,
+    directory: bool,
+) -> Result<(), IoError> {
+    let recorded = doc["meta"]["worksheets"].as_str();
+    let folder = revayat_ir::worksheet_paths::recorded_folder(doc_path, recorded);
+    let replies = canonical_destination(&folder)?;
+    if target.starts_with(&replies) || (directory && replies.starts_with(target)) {
+        return Err(invalid("Export overlaps the worksheet directory"));
+    }
+    Ok(())
+}
+
 pub fn workspace_asset(root: &Path, relative: &Path) -> Result<PathBuf, IoError> {
     if relative.as_os_str().is_empty()
         || relative

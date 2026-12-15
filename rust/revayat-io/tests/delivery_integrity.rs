@@ -74,6 +74,8 @@ fn paired_review_matches_the_committed_snapshot_for_every_format() -> Result {
             )?;
             let companion = companion.ok_or("missing review")?;
             assert_eq!(companion.path, review);
+            assert!(companion.review_only);
+            assert_eq!(companion.sha256, revayat_ir::ir::sha256_file(&review)?);
             assert_eq!(
                 companion.snapshot_sha256,
                 revayat_ir::ir::sha256_file(&doc)?

@@ -1,0 +1,106 @@
+name: Check standalone Word review delivery
+description: Verify the finished DOCX and reproduce publication failures with the packaged CLI.
+runs:
+  using: composite
+  steps:
+    - name: Validate review files, refusals and byte hashes
+      shell: bash
+      run: |
+        set -euo pipefail
+        python -I -X utf8 - <<'PY'
+        import hashlib
+        import json
+        import os
+        from pathlib import Path
+        import subprocess
+        import tempfile
+        from xml.etree import ElementTree as ET
+        from zipfile import ZipFile
+
+        if not __debug__:
+            raise RuntimeError("Review checks require Python assertions")
+
+        def digest(data):
+            return hashlib.sha256(data).hexdigest()
+
+        def exercise(cli, root):
+            root.mkdir()
+            doc = root / "comic.json"
+            target = "می‌روم\t\tABC & <x>\n\nخانهٔ من"
+            region = {"id": "p0001_r001", "kind": "speech", "source_text": "A & B",
+                      "target_text": target, "review": ["Needs another look"]}
+            page = {"id": "p0001", "width": 32, "height": 40, "regions": [region]}
+            chapter = {"schema_version": 1, "meta": {"worksheets": "پاسخ ها"}, "pages": [page]}
+            raw = (json.dumps(chapter, ensure_ascii=False, indent=2) + "\n").encode()
+            doc.write_bytes(raw)
+
+            def run(path):
+                return subprocess.run([str(cli), "review-docx", "--doc", str(doc), "--out", str(path)],
+                                      cwd=root, stdin=subprocess.DEVNULL, capture_output=True, timeout=20)
+
+            checks = {}
+            out = root / "ویرایش اول.docx"
+            result = run(out)
+            result.check_returncode()
+            receipt = json.loads(result.stdout)
+            checks["snapshot"] = receipt.get("snapshot_sha256") == digest(raw)
+            checks["artifact"] = receipt.get("sha256") == digest(out.read_bytes())
+            checks["review_only"] = receipt.get("review_only") is True
+            checks["counts"] = receipt["pages"] == receipt["regions"] == 1
+            with ZipFile(out) as archive:
+                xml = ET.fromstring(archive.read("word/document.xml"))
+            w = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+            def paragraph(p):
+                return "".join("\t" if item.tag == w+"tab" else item.text or ""
+                               for item in p.iter() if item.tag in (w+"t", w+"tab"))
+            lines = [paragraph(p) for p in xml.iter(w+"p")]
+            start = lines.index("Displayed Persian:") + 1
+            checks["logical_text"] = "\n".join(lines[start:start+3]) == target
+            checks["word_tabs"] = len(list(xml.iter(w+"tab"))) == 2
+            checks["snapshot_in_word"] = digest(raw) in lines
+            checks["review_note"] = "Needs another look" in lines
+            checks["rtl"] = any(True for _ in xml.iter(w+"bidi"))
+
+            saved = b"editor's existing version"
+            out.write_bytes(saved)
+            result = run(out)
+            checks["no_overwrite"] = result.returncode != 0 and out.read_bytes() == saved
+            bad = run(root / "wrong.pdf")
+            checks["json_refusal"] = (bad.returncode != 0 and bool(bad.stderr)
+                                      and json.loads(bad.stdout or b"{}").get("ok") is False)
+
+            for label, marker in [("workspace", ".revayat-lock"),
+                                  ("destination", "next.docx.revayat-claim"),
+                                  ("pending", "comic.json.export-pending.json")]:
+                dest = root / "next.docx"
+                evidence = root / marker
+                evidence.write_bytes(saved)
+                refused = run(dest)
+                checks[label] = (refused.returncode != 0 and not dest.exists()
+                                 and evidence.read_bytes() == saved)
+                evidence.unlink()
+                dest.unlink(missing_ok=True)
+            for label, folder in [("relocated", "پاسخ ها"), ("built_in", "worksheets")]:
+                dest = root / folder / "nested" / "new.docx"
+                checks[label] = run(dest).returncode != 0 and not (root / folder).exists()
+            retry = root / "next.docx"
+            checks["retry"] = run(retry).returncode == 0 and retry.is_file()
+            checks["chapter_unchanged"] = doc.read_bytes() == raw
+            checks["cleanup"] = set(root.iterdir()) == {doc, out, retry}
+            return checks
+
+        with tempfile.TemporaryDirectory(prefix="Revayat Word برگه ") as scratch:
+            root = Path(scratch)
+            if archive := os.environ.get("CLI_COMPARISON_ZIP"):
+                old = root / "release/bin/revayat-comic"
+                old.parent.mkdir(parents=True)
+                with ZipFile(archive) as bundle:
+                    old.write_bytes(bundle.read("bin/revayat-comic"))
+                old.chmod(0o755)
+                baseline = exercise(old, root / "baseline")
+                print(f"Review baseline {Path(archive).name}: {json.dumps(baseline, sort_keys=True)}")
+            cli = Path("bin", os.environ["BIN_NAME"]).resolve(strict=True)
+            result = exercise(cli, root / "candidate")
+            print(f"Review candidate {os.environ['PLATFORM']}: {json.dumps(result, sort_keys=True)}")
+            assert all(result.values()), [name for name, passed in result.items() if not passed]
+        PY
