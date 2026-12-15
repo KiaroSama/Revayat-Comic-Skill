@@ -31,6 +31,53 @@ pub fn is_locked(entry: &Value) -> Result<bool, IrError> {
         )),
     }
 }
+fn approved<'a>(term: &str, value: &'a Value) -> Result<Option<&'a str>, IrError> {
+    let invalid =
+        |reason: &str| IrError::refused("invalid_glossary", format!("{term:?}: {reason}"));
+    if term.trim().is_empty() || !value.is_object() {
+        return Err(invalid(
+            "expected a nonempty source name and an entry object",
+        ));
+    }
+    if !is_locked(value).map_err(|_| invalid("locked must be a JSON boolean"))? {
+        return Ok(None);
+    }
+    let target = value["target"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| invalid("set a nonempty target or explicitly unlock the entry"))?;
+    Ok(Some(target))
+}
+
+pub(crate) struct Decision<'a> {
+    pub term: &'a str,
+    pub target: &'a str,
+    pub sources: Vec<String>,
+    pub targets: Vec<String>,
+}
+
+pub(crate) fn locked_entries(doc: &ComicDocument) -> Result<Vec<Decision<'_>>, IrError> {
+    if doc.glossary.get("entries").is_some_and(|v| !v.is_object()) {
+        return Err(IrError::refused(
+            "invalid_glossary",
+            "entries must be an object",
+        ));
+    }
+    let mut decisions = Vec::new();
+    for (term, value) in entries(doc) {
+        if let Some(target) = approved(term, value)? {
+            decisions.push(Decision {
+                term,
+                target,
+                sources: forms(term, value),
+                targets: target_forms(value),
+            });
+        }
+    }
+    Ok(decisions)
+}
+
 fn entry(term: &str, role: &str, first: &str) -> Value {
     json!({"target":"","role":role,"first":first,"count":0,"locked":false,"source":term,"aliases":[],"version":1,"counts":{}})
 }
@@ -45,7 +92,7 @@ fn forms_of(value: &Value) -> impl Iterator<Item = &str> {
 }
 pub fn forms(term: &str, entry: &Value) -> Vec<String> {
     let mut seen = BTreeSet::new();
-    std::iter::once(term)
+    std::iter::once(term.trim())
         .chain(forms_of(&entry["aliases"]))
         .filter(|s| seen.insert(*s))
         .map(str::to_owned)
@@ -81,29 +128,48 @@ impl Counts {
         }
     }
 }
-fn count<'a>(counts: &'a mut BTreeMap<String, Counts>, term: &str, page: &str) -> &'a mut Counts {
+fn count<'a>(
+    counts: &'a mut BTreeMap<String, Counts>,
+    aliases: &BTreeMap<String, Option<&str>>,
+    term: &str,
+    page: &str,
+) -> &'a mut Counts {
+    let term = aliases.get(term).copied().flatten().unwrap_or(term);
     counts.entry(term.to_owned()).or_insert_with(|| Counts {
         first: page.into(),
         ..Counts::default()
     })
 }
 pub fn scan(doc: &mut ComicDocument, minimum: usize) -> Result<Vec<String>, IrError> {
+    // Never relabel a canonical entry or guess between competing aliases.
+    let mut aliases = BTreeMap::new();
+    for decision in locked_entries(doc)? {
+        for alias in decision.sources {
+            aliases
+                .entry(alias)
+                .and_modify(|owner| *owner = None)
+                .or_insert(Some(decision.term));
+        }
+    }
+    for (term, _) in entries(doc) {
+        aliases.remove(term);
+    }
     let mut counts = BTreeMap::<String, Counts>::new();
-    for (page, region) in doc.iter_regions().filter(|(_, r)| !r.dropped) {
+    for (page, region) in doc.iter_regions().filter(|(_, r)| !regions::actions(r)[0]) {
         if let Some(speaker) = region
             .speaker
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty())
         {
-            count(&mut counts, speaker, &page.id).speaker += 1;
+            count(&mut counts, &aliases, speaker, &page.id).speaker += 1;
         }
         for proposed in forms_of(region.extra.get("proposed").unwrap_or(&Value::Null)) {
-            count(&mut counts, proposed, &page.id).mentioned += 1;
+            count(&mut counts, &aliases, proposed, &page.id).mentioned += 1;
         }
         let source = region.source_text.trim();
         if !source.is_empty() && source.chars().count() <= 12 && !source.contains('\n') {
-            count(&mut counts, source, &page.id).repeated += 1;
+            count(&mut counts, &aliases, source, &page.id).repeated += 1;
         }
     }
     let mut updated = doc.glossary.clone();
@@ -136,16 +202,7 @@ pub fn scan(doc: &mut ComicDocument, minimum: usize) -> Result<Vec<String>, IrEr
         {
             record.insert("role".into(), json!(stats.role()));
         }
-        let repeated = if record.get("role").and_then(Value::as_str) == Some("term")
-            || record
-                .get("counts")
-                .and_then(|c| c.get("repeated"))
-                .is_some()
-        {
-            stats.repeated
-        } else {
-            0
-        };
+        let repeated = stats.repeated;
         let total = stats.speaker + stats.mentioned + repeated;
         record.insert("count".into(), json!(total));
         record.insert(
@@ -157,6 +214,7 @@ pub fn scan(doc: &mut ComicDocument, minimum: usize) -> Result<Vec<String>, IrEr
             .get("target")
             .and_then(Value::as_str)
             .unwrap_or_default()
+            .trim()
             .is_empty()
         {
             needed.push((total, term.clone()));
@@ -167,6 +225,36 @@ pub fn scan(doc: &mut ComicDocument, minimum: usize) -> Result<Vec<String>, IrEr
     Ok(needed.into_iter().map(|(_, term)| term).collect())
 }
 
+#[derive(Debug, Serialize)]
+pub struct ScanReport {
+    pub added: Vec<String>,
+    pub needs_target: Vec<String>,
+}
+
+pub fn scan_document(doc_path: &Path, minimum: usize) -> Result<ScanReport, IrError> {
+    let path = std::fs::canonicalize(doc_path)?;
+    let claim = workspace::workspace_lock(ir::doc_dir(&path), "glossary")?;
+    let mut loaded = workspace::LoadedDocument::open(&path)?;
+    let before = loaded.document.glossary.clone();
+    let needs_target = scan(&mut loaded.document, minimum)?;
+    let added = entries(&loaded.document)
+        .filter(|(name, _)| {
+            before
+                .get("entries")
+                .and_then(|v| v.get(name.as_str()))
+                .is_none()
+        })
+        .map(|(name, _)| name.clone())
+        .collect();
+    if loaded.document.glossary != before {
+        loaded.save_claimed(&claim)?;
+    }
+    Ok(ScanReport {
+        added,
+        needs_target,
+    })
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Drift {
     pub region: String,
@@ -174,35 +262,40 @@ pub struct Drift {
     pub expected: String,
     pub actual: String,
 }
-pub fn check(doc: &ComicDocument) -> Vec<Drift> {
+pub fn check(doc: &ComicDocument) -> Result<Vec<Drift>, IrError> {
     let mut result = Vec::new();
-    for (term, entry) in entries(doc) {
-        let expected = entry["target"].as_str().unwrap_or_default();
-        if expected.is_empty() || is_locked(entry).ok() != Some(true) {
-            continue;
-        }
-        let source_forms = forms(term, entry);
-        let target_forms = target_forms(entry);
-        for (_, r) in doc.iter_regions() {
+    visit_drift(doc, |_, drift| result.push(drift))?;
+    Ok(result)
+}
+
+pub(crate) fn visit_drift(
+    doc: &ComicDocument,
+    mut visit: impl FnMut(&crate::PageRecord, Drift),
+) -> Result<(), IrError> {
+    for decision in locked_entries(doc)? {
+        let mentions = textmatch::prepare(&decision.sources);
+        let accepted = textmatch::prepare(&decision.targets);
+        for (page, r) in doc.iter_regions() {
+            // A speaker label attributes the line. Only words in the bubble need translation.
             if !regions::translatable(r, doc.policy())
                 || r.target_text.trim().is_empty()
-                || !(textmatch::used(&r.source_text, &source_forms)
-                    || r.speaker
-                        .as_deref()
-                        .is_some_and(|speaker| source_forms.iter().any(|form| form == speaker)))
-                || textmatch::used(&r.target_text, &target_forms)
+                || !mentions(&r.source_text)
+                || accepted(&r.target_text)
             {
                 continue;
             }
-            result.push(Drift {
-                region: r.id.clone(),
-                term: term.clone(),
-                expected: expected.into(),
-                actual: r.target_text.clone(),
-            });
+            visit(
+                page,
+                Drift {
+                    region: r.id.clone(),
+                    term: decision.term.into(),
+                    expected: decision.target.into(),
+                    actual: r.target_text.clone(),
+                },
+            );
         }
     }
-    result
+    Ok(())
 }
 pub fn validate(value: &Value) -> Result<ir::Fields, IrError> {
     let invalid = |why: &str| IrError::refused("invalid_glossary", why);
@@ -251,9 +344,6 @@ pub fn set_entry(doc: &mut ComicDocument, term: &str, value: &Value) -> Result<b
         .map(|(_, value)| value.clone())
         .unwrap_or_else(|| entry(term, "", ""));
     let before = old.clone();
-    if !changes.contains_key("locked") {
-        is_locked(&old)?;
-    }
     let record = old
         .as_object_mut()
         .ok_or_else(|| IrError::refused("invalid_glossary", term))?;
@@ -270,6 +360,7 @@ pub fn set_entry(doc: &mut ComicDocument, term: &str, value: &Value) -> Result<b
             record.insert(key.into(), value.clone());
         }
     }
+    approved(term, &old)?;
     if old == before {
         return Ok(false);
     }
@@ -299,6 +390,7 @@ pub fn apply_file(doc_path: &Path, entries_path: &Path) -> Result<usize, IrError
     for (term, value) in payload {
         changed += usize::from(set_entry(&mut loaded.document, term, value)?);
     }
+    locked_entries(&loaded.document)?;
     if changed > 0 {
         stages::stamp_stage(
             &mut loaded.document,

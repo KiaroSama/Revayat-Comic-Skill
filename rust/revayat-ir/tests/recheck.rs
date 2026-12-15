@@ -28,6 +28,7 @@ fn worksheet_deleting_all_reader_notes_preserves_stage_audit() -> Result<(), IrE
         .extra
         .insert("audit".into(), json!(["clean refused an unsafe patch"]));
     let text = worksheet::page_worksheet(&ComicDocument::default(), &page)
+        .expect("valid glossary")
         .replace("note: Resolve this speaker\n", "");
     worksheet::merge_page(&mut page, &worksheet::parse(&text)?)?;
     assert!(page.regions[0].review.is_empty());
@@ -42,8 +43,9 @@ fn worksheet_deleting_all_reader_notes_preserves_stage_audit() -> Result<(), IrE
 fn worksheet_deleting_the_translation_cannot_reuse_an_older_answer() -> Result<(), IrError> {
     let mut page = translated_page();
     let before = page.clone();
-    let text =
-        worksheet::page_worksheet(&ComicDocument::default(), &page).replace("fa: متن فارسی\n", "");
+    let text = worksheet::page_worksheet(&ComicDocument::default(), &page)
+        .expect("valid glossary")
+        .replace("fa: متن فارسی\n", "");
     assert_eq!(
         worksheet::merge_page(&mut page, &worksheet::parse(&text)?)
             .err()
@@ -62,6 +64,7 @@ fn worksheet_deleting_full_text_and_speaker_replaces_saved_values() -> Result<()
         .extra
         .insert("target_full".into(), json!("متن کامل فارسی"));
     let text = worksheet::page_worksheet(&ComicDocument::default(), &page)
+        .expect("valid glossary")
         .replace("speaker: Alice\n", "")
         .replace("fa_full: متن کامل فارسی\n", "");
     worksheet::merge_page(&mut page, &worksheet::parse(&text)?)?;
@@ -102,7 +105,7 @@ fn worksheet_multiline_title_cannot_create_protocol_blocks() -> Result<(), IrErr
     let mut doc = ComicDocument::default();
     doc.meta
         .insert("title".into(), json!("Chapter\r\n@@ injected\nfa: ignored"));
-    let text = worksheet::page_worksheet(&doc, &page);
+    let text = worksheet::page_worksheet(&doc, &page).expect("valid glossary");
     let reply = worksheet::parse(&text)?;
     assert_eq!(reply.blocks.len(), 1);
     assert_eq!(reply.blocks[0].id, page.regions[0].id);
@@ -116,7 +119,8 @@ fn worksheet_legacy_explicit_action_roundtrips_without_losing_the_decision() -> 
         let mut page = translated_page();
         page.regions[0].state = Some(state);
         page.regions[0].target_text.clear();
-        let text = worksheet::page_worksheet(&ComicDocument::default(), &page);
+        let text =
+            worksheet::page_worksheet(&ComicDocument::default(), &page).expect("valid glossary");
         worksheet::merge_page(&mut page, &worksheet::parse(&text)?)?;
         assert!(page.regions[0].locked);
         assert!(match state {
@@ -175,11 +179,12 @@ fn worksheet_accepts_named_lint_review_and_emits_bound_evidence() -> Result<(), 
     page.regions[0].target_text = "می ناب".into();
     let text = format!(
         "{}reviewed: zwnj-review\n",
-        worksheet::page_worksheet(&ComicDocument::default(), &page)
+        worksheet::page_worksheet(&ComicDocument::default(), &page).expect("valid glossary")
     );
     worksheet::merge_page(&mut page, &worksheet::parse(&text)?)?;
     assert_eq!(page.regions[0].extra["review_ack"], json!(["zwnj-review"]));
-    let rebuilt = worksheet::page_worksheet(&ComicDocument::default(), &page);
+    let rebuilt =
+        worksheet::page_worksheet(&ComicDocument::default(), &page).expect("valid glossary");
     assert!(rebuilt.contains("reviewed: zwnj-review@"));
     Ok(())
 }
@@ -189,7 +194,7 @@ fn reviewed_page() -> Result<PageRecord, IrError> {
     page.regions[0].target_text = "می ناب".into();
     let text = format!(
         "{}reviewed: zwnj-review\n",
-        worksheet::page_worksheet(&ComicDocument::default(), &page)
+        worksheet::page_worksheet(&ComicDocument::default(), &page).expect("valid glossary")
     );
     worksheet::merge_page(&mut page, &worksheet::parse(&text)?)?;
     Ok(page)
@@ -321,7 +326,7 @@ fn worksheet_moving_a_region_reassigns_its_panel_and_reading_order() -> Result<(
     right.panel = Some(json!("right"));
     right.reading_order = 1;
     page.regions = vec![right, moved];
-    let text = worksheet::page_worksheet(&ComicDocument::default(), &page);
+    let text = worksheet::page_worksheet(&ComicDocument::default(), &page).expect("valid glossary");
     let mut reply = worksheet::parse(&text)?;
     reply.blocks[1]
         .fields
@@ -357,7 +362,7 @@ fn worksheet_added_regions_follow_the_document_direction_and_preserve_ids() -> R
     ir::save_doc(&doc, &path)?;
     let text = format!(
         "{}\n@@ +missed speech horizontal\nbox: 5 10 10 8\nsrc: Hello\nfa: سلام\n",
-        worksheet::page_worksheet(&doc, &doc.pages[0])
+        worksheet::page_worksheet(&doc, &doc.pages[0]).expect("valid glossary")
     );
     ir::write_text(tmp.path().join("worksheets/p0001.done.txt"), &text)?;
     worksheet::merge_document(&path, None, None, false)?;
@@ -372,7 +377,9 @@ fn worksheet_added_regions_follow_the_document_direction_and_preserve_ids() -> R
 fn worksheet_text_only_merge_preserves_the_readers_order() -> Result<(), IrError> {
     let mut page = translated_page();
     page.regions[0].reading_order = 17;
-    let reply = worksheet::parse(&worksheet::page_worksheet(&ComicDocument::default(), &page))?;
+    let reply = worksheet::parse(
+        &worksheet::page_worksheet(&ComicDocument::default(), &page).expect("valid glossary"),
+    )?;
     worksheet::merge_page(&mut page, &reply)?;
     assert_eq!(page.regions[0].reading_order, 17);
     Ok(())
@@ -381,7 +388,8 @@ fn worksheet_text_only_merge_preserves_the_readers_order() -> Result<(), IrError
 #[test]
 fn carried_review_only_approves_the_original_source_revision_and_words() -> Result<(), IrError> {
     let approved = reviewed_page()?;
-    let carried = worksheet::page_worksheet(&ComicDocument::default(), &approved);
+    let carried =
+        worksheet::page_worksheet(&ComicDocument::default(), &approved).expect("valid glossary");
     let mut repeated = approved.clone();
     worksheet::merge_page(&mut repeated, &worksheet::parse(&carried)?)?;
     assert_eq!(review::acknowledged(&repeated.regions[0]), ["zwnj-review"]);
@@ -403,7 +411,11 @@ fn carried_review_only_approves_the_original_source_revision_and_words() -> Resu
         .extra
         .insert("source_revision".into(), json!(2));
     assert!(review::acknowledged(&revised.regions[0]).is_empty());
-    assert!(!worksheet::page_worksheet(&ComicDocument::default(), &revised).contains("reviewed:"));
+    assert!(
+        !worksheet::page_worksheet(&ComicDocument::default(), &revised)
+            .expect("valid glossary")
+            .contains("reviewed:")
+    );
     Ok(())
 }
 
@@ -414,7 +426,8 @@ fn direct_text_changes_and_explicit_review_clears_reopen_lint() -> Result<(), Ir
     edited.regions[0].target_text = "می رود".into();
     assert!(review::acknowledged(&edited.regions[0]).is_empty());
     assert_eq!(review::acknowledged_spans(&edited.regions[0]), Some(vec![]));
-    let carried = worksheet::page_worksheet(&ComicDocument::default(), &approved);
+    let carried =
+        worksheet::page_worksheet(&ComicDocument::default(), &approved).expect("valid glossary");
     let old = worksheet::parse(&carried)?.blocks[0].fields["reviewed"].clone();
     let cleared = carried.replace(&format!("reviewed: {old}"), "reviewed:");
     let mut page = approved;
@@ -443,7 +456,11 @@ fn legacy_span_approvals_are_not_promoted_to_whole_text_approval() {
         review::acknowledged_spans(&page.regions[0]),
         Some(vec!["می ناب"])
     );
-    assert!(!worksheet::page_worksheet(&ComicDocument::default(), &page).contains("reviewed:"));
+    assert!(
+        !worksheet::page_worksheet(&ComicDocument::default(), &page)
+            .expect("valid glossary")
+            .contains("reviewed:")
+    );
 }
 
 #[test]
@@ -455,7 +472,7 @@ fn compression_approval_binds_full_displayed_source_and_layout() -> Result<(), I
     assert!(review::compression_review_needed(&page.regions[0], "keep"));
     let text = format!(
         "{}reviewed: compressed-variant\n",
-        worksheet::page_worksheet(&ComicDocument::default(), &page)
+        worksheet::page_worksheet(&ComicDocument::default(), &page).expect("valid glossary")
     );
     worksheet::merge_page(&mut page, &worksheet::parse(&text)?)?;
     assert!(!review::compression_review_needed(&page.regions[0], "keep"));
@@ -845,7 +862,7 @@ fn publication_blocks_an_unreviewed_shortening_and_accepts_the_reviewed_pair() -
     );
     let reply = format!(
         "{}reviewed: compressed-variant\n",
-        worksheet::page_worksheet(&doc, &doc.pages[0])
+        worksheet::page_worksheet(&doc, &doc.pages[0]).expect("valid glossary")
     );
     worksheet::merge_page(&mut doc.pages[0], &worksheet::parse(&reply)?)?;
     stages::stamp_stage(&mut doc, "typeset", Default::default(), None, None)?;

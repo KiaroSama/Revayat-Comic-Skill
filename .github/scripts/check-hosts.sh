@@ -103,11 +103,11 @@ mv "$active" "$scratch/removed"
 cline_listing removed
 ;;
 vtcode)
-echo "VT Code 0.190.0 / portable plugin"
+echo "VT Code 0.191.1 / portable plugin"
 curl --fail --silent --show-error --location --retry 2 --max-time 120 --proto '=https' \
-    'https://github.com/vinhnx/VTCode/releases/download/0.190.0/vtcode-0.190.0-x86_64-unknown-linux-gnu.tar.gz' \
+    'https://github.com/vinhnx/VTCode/releases/download/0.191.1/vtcode-0.191.1-x86_64-unknown-linux-gnu.tar.gz' \
     --output "$scratch/vtcode.tar.gz"
-printf '%s  %s\n' adb59da2d1208b3d5c8b011356a2b7fe197d532105d88a177058f2bca110a275 \
+printf '%s  %s\n' 9a4e72f31d42307bd9b9ca66aaae11bcf83784a5dc34955c1d182a9784a421d1 \
     "$scratch/vtcode.tar.gz" | sha256sum -c -
 mkdir "$scratch/vt"
 tar -xzf "$scratch/vtcode.tar.gz" -C "$scratch/vt"

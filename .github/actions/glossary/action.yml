@@ -1,0 +1,141 @@
+name: Check glossary decisions
+description: Compare glossary validation, dialogue order and strict QA in the packaged CLI.
+runs:
+  using: composite
+  steps:
+    - name: Check glossary decisions from import to publication
+      shell: bash
+      run: |
+        set -euo pipefail
+        python -I -X utf8 - <<'PY'
+        import json
+        import os
+        from pathlib import Path
+        import struct
+        import subprocess
+        import tempfile
+        from zipfile import ZipFile
+        import zlib
+
+        if not __debug__:
+            raise RuntimeError("Glossary checks require Python assertions")
+
+        def image_bytes(color):
+            def chunk(kind, data):
+                return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+            header = struct.pack(">2I5B", 64, 64, 8, 2, 0, 0, 0)
+            pixels = (b"\0" + bytes([color, 240, 240]) * 64) * 64
+            return (bytes.fromhex("89504e470d0a1a0a") + chunk(b"IHDR", header)
+                    + chunk(b"IDAT", zlib.compress(pixels)) + chunk(b"IEND", b""))
+
+        def exercise(binary, root):
+            root.mkdir()
+            source = root / "فصل"
+            source.mkdir()
+            for i in (1, 2, 3):
+                (source / f"{i}.png").write_bytes(image_bytes(i * 70))
+            doc = root / "work" / "comic.json"
+
+            def run(*args):
+                return subprocess.run([str(binary), *map(str, args)], cwd=root, stdin=subprocess.DEVNULL,
+                                      capture_output=True, timeout=30)
+
+            def report(*args):
+                result = run(*args, "--doc", doc)
+                if result.returncode:
+                    raise AssertionError((args, result.returncode, result.stderr))
+                return json.loads(result.stdout)
+
+            run("import", source, "--out", doc.parent).check_returncode()
+            chapter = json.loads(doc.read_bytes())
+            term = {"locked": True, "target": "الکساندرا", "aliases": ["Lex"], "target_forms": ["لکس"]}
+            chapter["glossary"] = {"entries": {"Alexandra": term}}
+            for index in (0, 2):
+                page = chapter["pages"][index]
+                page["regions"] = [
+                    {"id": page["id"] + "_r002", "kind": "speech", "bbox": [2, 33, 60, 60],
+                     "reading_order": 2, "source_text": "Hello!", "target_text": "سلام", "speaker": "Alexandra"},
+                    {"id": page["id"] + "_r001", "kind": "speech", "bbox": [2, 2, 60, 30],
+                     "reading_order": 1, "source_text": "Hi Lex", "target_text": "سلام لکس"},
+                ]
+
+            def reset():
+                doc.write_text(json.dumps(chapter, ensure_ascii=False), encoding="utf-8")
+                return doc.read_bytes()
+
+            checks = {}
+            for key, bad in (("bad_flag", {"Alexandra": dict(term, locked="false")}),
+                             ("blank_target", {"Alexandra": dict(term, target=" ")}),
+                             ("bad_table", [])):
+                chapter["glossary"]["entries"] = bad
+                before = reset()
+                folder = root / key
+                for command in (("glossary", "check"), ("glossary", "scan"),
+                                ("context", "--page", "p0001", "--allow-unmerged"),
+                                ("worksheet", "build", "--worksheets", folder)):
+                    reset()
+                    proc = run(*command, "--doc", doc)
+                    label = command[1] if command[0] == "glossary" else command[0]
+                    checks[f"{key}_{label}"] = (
+                        proc.returncode != 0 and b"invalid_glossary" in proc.stderr
+                        and doc.read_bytes() == before and not folder.exists())
+
+            chapter["glossary"]["entries"] = {"Alexandra": term}
+            reset()
+            clean = run("glossary", "check", "--doc", doc)
+            checks["speaker_and_form"] = clean.returncode == 0 and json.loads(clean.stdout)["drift"] == []
+            packet = report("context", "--page", "p0002", "--allow-unmerged")
+            checks["context_forms"] = packet["constraints"]["glossary"]["Alexandra"] == {
+                "target": term["target"], "source_aliases": ["Lex"], "forms": ["لکس"]}
+            for key, page in (("translation_memory", "p0001"), ("next_page", "p0003")):
+                checks[key] = [r["region"] for r in packet["context"][key]] == [page + "_r001", page + "_r002"]
+            run("worksheet", "build", "--doc", doc).check_returncode()
+            text = (doc.parent / "worksheets/p0001.txt").read_text(encoding="utf-8")
+            checks["worksheet_order"] = text.index("@@ p0001_r001") < text.index("@@ p0001_r002")
+            checks["worksheet_forms"] = any(line.startswith("# glossary: Alexandra = " + term["target"])
+                                            and "Lex" in line and "لکس" in line for line in text.splitlines())
+            speaker, mention = chapter["pages"][0]["regions"]
+            mention["target_text"] = "سلام"
+            reset()
+            mismatch = run("glossary", "check", "--doc", doc)
+            checks["real_drift"] = (mismatch.returncode == 1 and
+                                    [d["region"] for d in json.loads(mismatch.stdout)["drift"]] == [mention["id"]])
+            qa = run("qa", "check", "--strict", "--doc", doc)
+            checks["strict_qa"] = qa.returncode == 1 and b"glossary-drift" in qa.stdout
+
+            delivery = root / "chapter.cbz"
+            blocked = run("export", "--doc", doc, "--out", delivery)
+            checks["publication"] = (blocked.returncode != 0 and b"glossary-drift" in blocked.stderr
+                                     and not delivery.exists())
+            draft = root / "proof.cbz"
+            proof = run("export", "--doc", doc, "--draft", "--out", draft)
+            checks["draft"] = proof.returncode == 0 and draft.is_file()
+
+            speaker.update(source_text="New", speaker="New")
+            mention.update(source_text="Lex", speaker="Lex")
+            reset()
+            first = report("glossary", "scan", "--minimum", 1)
+            after = doc.read_bytes()
+            second = report("glossary", "scan", "--minimum", 1)
+            entries = json.loads(after)["glossary"]["entries"]
+            checks["scan_counts"] = entries["New"]["counts"]["repeated"] == 1 and after == doc.read_bytes()
+            checks["scan_alias"] = "Lex" not in entries and entries["Alexandra"]["counts"]["speaker"] == 2
+            checks["scan_delta"] = ("New" in first["added"] and second["added"] == []
+                                    and "New" in second.get("needs_target", []))
+            return checks
+
+        with tempfile.TemporaryDirectory(prefix="Revayat واژه ") as tmp:
+            root = Path(tmp)
+            if archive := os.environ.get("CLI_COMPARISON_ZIP"):
+                old = root / "release/bin/revayat-comic"
+                old.parent.mkdir(parents=True)
+                with ZipFile(archive) as bundle:
+                    old.write_bytes(bundle.read("bin/revayat-comic"))
+                old.chmod(0o755)
+                baseline = exercise(old, root / "baseline")
+                print(f"Glossary baseline {Path(archive).name}: {json.dumps(baseline, sort_keys=True)}")
+            binary = Path("bin", os.environ["BIN_NAME"]).resolve(strict=True)
+            current = exercise(binary, root / "candidate")
+            print(f"Glossary candidate {os.environ['PLATFORM']}: {json.dumps(current, sort_keys=True)}")
+            assert all(current.values()), [name for name, passed in current.items() if not passed]
+        PY

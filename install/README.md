@@ -34,7 +34,7 @@ Version pins below apply to the host checks, not to the CLI's runtime.
 | --- | --- | --- |
 | Claude Code 2.1.347, Antigravity 1.5.31 | Ubuntu x64, Claude directory validation, marketplace install and removal, native Antigravity validation | Trust prompts and activation |
 | Cline Core 0.2.2 | Ubuntu x64, SDK discovery, full instructions, resources, upgrade, disable, restore and removal | IDE activation |
-| VT Code 0.190.0 | Ubuntu x64, native validation and installation, one discovered skill, comparison of all skill files, upgrade, rollback and removal | Interactive skill use |
+| VT Code 0.191.1 | Ubuntu x64, native validation and installation, one discovered skill, comparison of all skill files, upgrade, rollback and removal | Interactive skill use |
 | Hermes 1.0.4, Pi 1.10.0 | Ubuntu x64, upstream portable loader and fresh Pi resource listing with install and removal | Interactive commands |
 | OpenCode 2.5.1 and 1.19.6 | Ubuntu x64, project API and legacy debug listing from another directory | Model invocation |
 | Kiro CLI 3.10.3, Muse Code 1.4.28-R10562.1 | Ubuntu x64, local Power and generated catalog in isolated profiles | Editor activation |
@@ -144,7 +144,7 @@ Review the folder before placing it there and avoid a second standalone copy.
 | Client | Discovery and scope |
 | --- | --- |
 | [Cline Core](https://github.com/cline/cline/blob/v4.1.28/sdk/packages/core/src/extensions/agent-plugin/loader.ts) | The SDK scans the user directory. Expect one plugin and one main skill. The separate `--agent cline` installer writes a standalone skill. |
-| [VT Code](https://github.com/vinhnx/VTCode/blob/0.190.0/docs/user-guide/agent-plugins.md) | For a project only, place the folder at `<project>/.agents/plugins/revayat-comic/`. For a user install, follow the [VT Code commands](#vt-code) below. |
+| [VT Code](https://github.com/vinhnx/VTCode/blob/0.191.1/docs/user-guide/agent-plugins.md) | For a project only, place the folder at `<project>/.agents/plugins/revayat-comic/`. For a user install, follow the [VT Code commands](#vt-code) below. |
 | [OpenHands SDK](https://github.com/OpenHands/software-agent-sdk/blob/v1.71.1/openhands-sdk/openhands/sdk/plugin/discovery.py) | For a project-only install, use `<project>/.agents/plugins/revayat-comic/` instead. Start a new conversation from that project. |
 | [Goose](https://github.com/block/goose/blob/v1.63.0/documentation/docs/guides/context-engineering/plugins.md#plugin-locations) | The project directory works here too. Update manually copied folders yourself. A recursive listing may also show the voice guides. |
 | [Command Code](https://commandcode.ai/docs/plugins) | Run `cmd plugins list`. For a private copy outside the shared directory, use `cmd plugins add ./revayat-comic` from the extracted directory's parent. Remove that copy with `cmd plugins remove revayat-comic`. |
