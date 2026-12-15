@@ -102,6 +102,49 @@ cline_listing custom
 mv "$active" "$scratch/removed"
 cline_listing removed
 ;;
+vtcode)
+echo "VT Code 0.190.0 / portable plugin"
+curl --fail --silent --show-error --location --retry 2 --max-time 120 --proto '=https' \
+    'https://github.com/vinhnx/VTCode/releases/download/0.190.0/vtcode-0.190.0-x86_64-unknown-linux-gnu.tar.gz' \
+    --output "$scratch/vtcode.tar.gz"
+printf '%s  %s\n' adb59da2d1208b3d5c8b011356a2b7fe197d532105d88a177058f2bca110a275 \
+    "$scratch/vtcode.tar.gz" | sha256sum -c -
+mkdir "$scratch/vt"
+tar -xzf "$scratch/vtcode.tar.gz" -C "$scratch/vt"
+vt_plugins() {
+    # Plugin commands still check provider credentials at startup. No model runs here.
+    timeout -k 5s 45s "$scratch/vt/vtcode" --provider ollama --model qwen4:35b-a3b plugins "$@" </dev/null
+}
+active="$HOME/.agents/plugins/revayat-comic"
+skill="$active/skills/revayat-comic"
+vt_discovery() {
+    vt_plugins list | tee "$scratch/list"
+    [[ $(grep -Fc 'revayat-comic (v' "$scratch/list") == 1 ]]
+    grep -F "revayat-comic (v$version)" "$scratch/list" | grep -F ' 1 skill(s), 0 MCP server(s)'
+    vt_plugins info revayat-comic | tee "$scratch/info"
+    grep -Fx "Root: $active" "$scratch/info"
+    grep -Fx "  - revayat-comic ($skill/SKILL.md)" "$scratch/info"
+    diff -qr --no-dereference "$1" "$skill"
+}
+# The validator skips invalid skills, so require an explicit discovery count.
+vt_plugins validate "$portable" | tee "$scratch/validation"
+grep -Fx 'Valid plugin: revayat-comic' "$scratch/validation"
+grep -Fx 'Skills: 1' "$scratch/validation"
+vt_plugins add "$portable" --name revayat-comic
+vt_discovery "$repo/skills/revayat-comic"
+cp -R "$repo/skills/revayat-comic" "$scratch/custom"
+printf '\nLocal customization.\n' >> "$scratch/custom/SKILL.md"
+cp "$scratch/custom/SKILL.md" "$skill/SKILL.md"
+mv "$active" "$scratch/backup"
+vt_plugins add "$portable" --name revayat-comic
+vt_discovery "$repo/skills/revayat-comic"
+vt_plugins remove revayat-comic
+mv "$scratch/backup" "$active"
+vt_discovery "$scratch/custom"
+vt_plugins remove revayat-comic
+remaining=$(vt_plugins list)
+[[ ! -e "$active" && "$remaining" != *revayat-comic* ]]
+;;
 hermes)
 # Load the official Hermes compatibility module without starting a model session.
 echo "Hermes Agent 1.0.4 / Agent Plugins loader"
@@ -185,4 +228,4 @@ check_resources "$(jq -er .record.cache_path inspected.json)/skills/revayat-comi
 ;;
 *) echo "Unknown loader" >&2; exit 1 ;;
 esac
-[[ $(cat chapter.txt) == "Keep this chapter." ]]
+printf '%s\n' 'Keep this chapter.' | cmp - chapter.txt

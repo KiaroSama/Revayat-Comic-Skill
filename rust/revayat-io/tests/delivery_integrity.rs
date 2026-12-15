@@ -74,6 +74,9 @@ fn paired_review_matches_the_committed_snapshot_for_every_format() -> Result {
             )?;
             let companion = companion.ok_or("missing review")?;
             assert_eq!(companion.path, review);
+            assert_eq!((companion.pages, companion.regions), (1, 0));
+            assert!(companion.review_only);
+            assert_eq!(companion.sha256, revayat_ir::ir::sha256_file(&review)?);
             assert_eq!(
                 companion.snapshot_sha256,
                 revayat_ir::ir::sha256_file(&doc)?
@@ -85,6 +88,57 @@ fn paired_review_matches_the_committed_snapshot_for_every_format() -> Result {
             );
             assert!(check_package(&out, &doc)?.ok);
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn occupied_review_stage_preserves_a_previous_pair_in_every_format() -> Result {
+    use revayat_ir::{journal, workspace};
+
+    for name in ["issue.cbz", "issue.pdf", "pages out"] {
+        let dir = tempfile::tempdir()?;
+        let chapter = source(dir.path())?;
+        let output = dir.path().join(name);
+        let review = if name == "pages out" {
+            output.join("notes.docx")
+        } else {
+            dir.path().join("notes.docx")
+        };
+        let export = || {
+            export_document_with_review(
+                &chapter,
+                &output,
+                None,
+                &ExportOptions::default(),
+                Some(&review),
+                |_| Ok(()),
+            )
+        };
+        export()?;
+        let before = fs::read(&chapter)?;
+        let comic = if output.is_dir() {
+            output.join("0001.png")
+        } else {
+            output.clone()
+        };
+        let previous = fs::read(&comic)?;
+        fs::write(&review, b"editor's copy")?;
+        let stage = workspace::suffix(&review, ".revayat-part")?;
+        fs::write(&stage, b"foreign stage")?;
+        assert!(export().is_err());
+        assert_eq!(fs::read(&chapter)?, before);
+        assert_eq!(fs::read(&comic)?, previous);
+        assert_eq!(fs::read(&review)?, b"editor's copy");
+        assert_eq!(fs::read(&stage)?, b"foreign stage");
+        assert!(!journal::path_for(&chapter)?.exists());
+        assert!(!workspace::suffix(&output, ".revayat-part")?.exists());
+        for path in [&output, &review] {
+            assert!(!workspace::suffix(path, ".revayat-claim")?.exists());
+        }
+        fs::remove_file(stage)?;
+        export()?;
+        assert!(fs::read(&review)?.starts_with(b"PK"));
     }
     Ok(())
 }

@@ -29,7 +29,9 @@ revayat-comic export --doc "$WORK/comic.json" --out "$OUTPUT" \
   --review-docx "$REVIEW_OUTPUT"
 ```
 
-Paired export stages both outputs before replacing existing files. The
+Unlike a standalone review, paired export can replace an existing book and
+companion. Save manual Word edits under another name before repeating it.
+Paired export stages both outputs before publication. The
 companion records the digest of the committed chapter, including its
 primary edition record. For an interrupted export, follow the
 [publication recovery instructions](recovery.md#interrupted-publication).
@@ -45,13 +47,42 @@ Recorded review codes are history, not fresh semantic approval.
 Text is editable Word text, not a screenshot. Persian remains in logical
 Unicode order with its ZWNJ, ezafe and deliberate blank lines. Paragraph and
 run direction are separate so Latin identifiers are not blindly forced RTL.
-The document requests Vazirmatn for complex-script text and Arial for Latin;
-fonts are not embedded. A viewer may substitute an installed font.
+The writer emits editable Word tabs, including consecutive and trailing
+tabs. It requests Vazir for Persian and Latin text. Fonts are not embedded.
+A viewer may substitute an installed font.
 
 The JSON result includes `path`, `sha256`, `snapshot_sha256`, `pages`, `regions`
-and `review_only: true`. These counts describe the source snapshot, not Word's
+and `review_only: true`. A paired export puts these fields under `review`.
+Compare `sha256` with the DOCX and `snapshot_sha256` with the exact bytes of
+the chapter. Even a change to JSON whitespace affects the chapter digest.
+These counts describe the source snapshot, not Word's
 rendered pagination. Word can repaginate editable text; this companion makes
 no claim to preserve the comic's physical layout or to certify its artwork.
+
+### Check an existing review
+
+Keep an untouched copy of the DOCX, the chapter and the JSON receipt before
+editing. If you saved the command's JSON output as `receipt.json`, this
+read-only check works for either form of receipt in Bash with jq and OpenSSL.
+Set `REVIEW_OUTPUT` to the file you want to check. The receipt never chooses
+which file to open.
+
+```bash
+(
+  set -euo pipefail
+  hash_file() { openssl dgst -sha256 -r < "$1" | cut -d' ' -f1; }
+  word_hash=$(hash_file "$REVIEW_OUTPUT")
+  chapter_hash=$(hash_file "$WORK/comic.json")
+  jq -se --arg word "$word_hash" --arg chapter "$chapter_hash" '
+    length == 1 and (.[0] | (.review // .) |
+      .review_only == true and .sha256 == $word and .snapshot_sha256 == $chapter)
+  ' receipt.json
+)
+```
+
+A result of `true` means both files match this receipt. If either changed,
+compare the two digests separately before applying corrections. Use the
+primary package check for the comic itself.
 
 ## Make corrections without losing identity
 
@@ -67,15 +98,23 @@ file edited after export also no longer has the hash printed by that export.
 
 ## Safe publication and practical limits
 
-The helper holds the workspace claim while reading the snapshot, then uses a
+Standalone `review-docx` holds the workspace claim while reading the chapter, then uses a
 separate destination claim and publishes a complete staged file without
 replacing an existing destination. It rechecks the input generation before
 publication. It never writes the document or its primary-export metadata.
-Original inputs, page assets and worksheet directories are protected destinations.
+Keep the review outside source, asset and worksheet directories, including
+any folder set with `--worksheets`. Reserve the folder's parent directories
+even before you create the folder. If you open the chapter through a
+symlink, keep deliveries outside the worksheet folders beside both the
+link and the actual chapter. Rust callers with a relative worksheet
+setting must pass the chapter path to `export_review_document`.
+If another process holds a claim, wait for
+it to finish. If an earlier export is pending, follow the [recovery guide](recovery.md#interrupted-publication).
+A standalone review leaves that journal intact.
 
 | Limit | Reason |
 | --- | --- |
-| 16 MiB input `comic.json` | Bound the JSON read before parsing. |
+| 64 MiB input `comic.json` | Bound the JSON read before parsing. |
 | 2,000 pages and 20,000 regions | Bound chapter traversal and document structure. |
 | 2,000,000 emitted text characters | Bound transcript content, including headings and repeated review material. |
 | 100,000 paragraphs and 100,000 text runs | Bound blank-line and mixed-direction markup expansion. |
@@ -83,10 +122,12 @@ Original inputs, page assets and worksheet directories are protected destination
 
 Exceeding a limit fails rather than truncating. Review exceptionally large work
 as separate chapter workspaces. No images or font binaries are embedded.
-On POSIX, atomic publication uses a same-directory hard link; a filesystem
-without that operation fails safely. Windows uses a non-replacing rename.
+The standalone writer stages the complete file in the destination directory
+and uses a no-replace operation. It never falls back to overwriting a file
+that appeared while the document was being prepared.
 
-The CLI emits JSON with `ok: false` and a nonzero status for a refused export.
+If a standalone export fails at runtime, the CLI returns a nonzero status,
+writes a diagnostic to stderr and emits JSON with `ok: false` on stdout.
 Invalid XML control characters are errors, never silently deleted or substituted.
 Resolve the reported issue and use a new output path when an existing artifact
 must be kept. Preserve evidence from an interrupted write for inspection.

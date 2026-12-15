@@ -1,4 +1,4 @@
-# Revayat Comic CLI 2.1.9
+# Revayat Comic CLI 2.1.10
 
 `revayat-comic` imports comic pages, prepares translation worksheets, sets Persian lettering in the cleaned artwork, and exports CBZ, PDF, or page images. The executable uses Rust for the local pipeline and includes the Vazir fonts and Persian terminology data. Hosted OCR and translation are optional.
 
@@ -54,7 +54,9 @@ revayat-comic export --doc work/comic.json --out translated.cbz --review-docx re
 revayat-comic qa package --doc work/comic.json --package translated.cbz
 ```
 
-Use `.pdf` for a PDF or a directory path for page images. Export checks the original and rendered artifacts against their committed digests. Use `--draft` only for an unfinished edition. `review-docx --doc work/comic.json --out review.docx` creates the bilingual review file separately.
+Use `.pdf` for a PDF or a directory path for page images. Export checks the original and rendered artifacts against their committed digests. Use `--draft` only for an unfinished edition. `review-docx --doc work/comic.json --out review.docx` creates a separate bilingual review under a new name. If the output exists or a chapter write is in progress, this command refuses to publish. Paired export can replace both outputs together.
+
+Check the review receipt's `sha256` against the Word file and `snapshot_sha256` against the chapter bytes. Paired export returns the receipt under `review` and uses the committed chapter. See the [Word review guide](../../skills/revayat-comic/references/native-documents.md).
 
 The two cleanup editions are optional. Each is a lossless PDF tied to the
 captured stage, with native image and paper dimensions. Run `qa package` on

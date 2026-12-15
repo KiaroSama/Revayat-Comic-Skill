@@ -85,7 +85,7 @@ impl Claim {
         &self.path
     }
     pub fn owns(&self) -> bool {
-        read_claim(&self.path).is_ok_and(|current| current.token == self.record.token)
+        read_claim(&self.path).is_ok_and(|current| current == self.record)
     }
     pub fn remember_staging(&mut self, path: &Path) -> Result<(), IrError> {
         if !self.owns() {
@@ -94,8 +94,11 @@ impl Claim {
                 "destination ownership changed before assembly",
             ));
         }
-        self.record.scratch = Some(std::path::absolute(path)?);
-        ir::write_bytes(&self.path, &ir::json_bytes(&self.record)?)
+        let mut next = self.record.clone();
+        next.scratch = Some(std::path::absolute(path)?);
+        ir::write_bytes(&self.path, &ir::json_bytes(&next)?)?;
+        self.record = next;
+        Ok(())
     }
 }
 impl Drop for Claim {

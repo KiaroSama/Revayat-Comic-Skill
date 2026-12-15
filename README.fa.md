@@ -65,6 +65,8 @@
 
 ## انتشارها و برچسب‌ها
 
+‏⁧در نسخهٔ `2.1.10`، فرمان `review-docx` فایل Word قبلی را جایگزین نمی‌کند. [گزارش خروجی](skills/revayat-comic/references/native-documents.md#export-an-editable-word-companion) برای فصل و فایل Word دو هش جداگانه دارد. برای هر بازبینی نام تازه‌ای انتخاب کنید. اگر کمیک و فایل Word را با هم خروجی می‌گیرید، اول از فایل ویرایش‌شده یک کپی بگیرید.⁩
+
 ‏⁧در نسخهٔ `2.1.9`، تغییر شیوهٔ پایان سطرها دیگر باعث حذف پاسخ برگه نمی‌شود. یادداشت بازبین از متن ترجمه جدا می‌ماند و `worksheet status --pages` فقط صفحه‌های انتخابی را بررسی می‌کند. اگر ادغام نیمه‌کاره ماند یا پوشهٔ پاسخ‌ها را جابه‌جا کردید، [راهنمای بازیابی برگه‌ها](skills/revayat-comic/references/recovery.md#interrupted-worksheet-merge) را بخوانید.⁩
 
 ‏⁧در نسخهٔ `2.1.8`، هر ۱۱ مرحله در Antigravity خوانده می‌شود. هنگام کپی کردن مهارت، پوشهٔ [راهنماها](skills/revayat-comic/references/) را هم کنار آن نگه دارید. [سرور محلی MCP](integrations/mcp.md) درخواست‌های گروهی را طبق نسخهٔ `2025-03-26` می‌پذیرد و خطای درخواست را جدا از نتیجهٔ اجرای ابزار گزارش می‌دهد.⁩
@@ -98,14 +100,14 @@ openssl dgst -sha256 publisher-key.der
 
 ‏⁧اثر انگشت کلید عمومی باید `bf9c3a3c5117f4bf82749dd587657b51acb22534c2b61d11c774ba3a5a0d4415` باشد. آن را با مقدار `public_key_sha256` در پروندهٔ ناشر از نسخه‌ای مطمئن از مخزن مقایسه کنید. [پروندهٔ ناشر](docs/signing/publisher.json)⁩
 
-‏⁧در این مثال نام فایل‌های نسخهٔ `2.1.9` برای لینوکس x64 آمده است. نام فایل ZIP و امضای آن را مطابق نسخه‌ای که دانلود کرده‌اید جایگزین کنید.⁩
+‏⁧در این مثال نام فایل‌های نسخهٔ `2.1.10` برای لینوکس x64 آمده است. نام فایل ZIP و امضای آن را مطابق نسخه‌ای که دانلود کرده‌اید جایگزین کنید.⁩
 
 </div>
 
 ```sh
 openssl dgst -sha256 -verify publisher-key.pem -signature SHA256SUMS.sig SHA256SUMS
-openssl dgst -sha256 -verify publisher-key.pem -signature revayat-comic-v2.1.9-linux-x64.zip.sig revayat-comic-v2.1.9-linux-x64.zip
-openssl dgst -sha256 revayat-comic-v2.1.9-linux-x64.zip
+openssl dgst -sha256 -verify publisher-key.pem -signature revayat-comic-v2.1.10-linux-x64.zip.sig revayat-comic-v2.1.10-linux-x64.zip
+openssl dgst -sha256 revayat-comic-v2.1.10-linux-x64.zip
 ```
 
 <div dir="rtl">
@@ -129,7 +131,7 @@ openssl dgst -sha256 revayat-comic-v2.1.9-linux-x64.zip
 
 ‏⁧در هرمس، افزونه را با `hermes plugins install KiaroSama/Revayat-Comic-Skill --no-enable` نصب کنید. بعد از بررسی، با `hermes plugins enable revayat-comic` فعالش کنید.⁩
 
-‏⁧[راهنمای نصب](install/README.md#install-a-plugin) روش نصب در کدکس، کرسر، جمنای، کیمی، موس، پی، اوپن‌کد، Mistral Vibe و OpenClaw را توضیح می‌دهد. برای Cline Core، OpenHands، Goose و Command Code می‌توانید از [یک پوشهٔ مشترک](install/README.md#shared-agent-plugins-directory) استفاده کنید. [نصب‌کنندهٔ مستقل](install/README.md#standalone-destinations) ۲۲ نام را می‌شناسد. برای هر برنامه فقط یک روش را انتخاب کنید.⁩
+‏⁧[راهنمای نصب](install/README.md#install-a-plugin) روش نصب در کدکس، کرسر، جمنای، کیمی، موس، پی، اوپن‌کد، Mistral Vibe و OpenClaw را توضیح می‌دهد. برای Cline Core، VT Code، OpenHands، Goose و Command Code می‌توانید از [یک پوشهٔ مشترک](install/README.md#shared-agent-plugins-directory) استفاده کنید. [نصب‌کنندهٔ مستقل](install/README.md#standalone-destinations) ۲۲ نام را می‌شناسد. برای هر برنامه فقط یک روش را انتخاب کنید.⁩
 
 در Claude Code:
 

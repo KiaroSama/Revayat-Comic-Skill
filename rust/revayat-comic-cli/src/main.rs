@@ -69,6 +69,12 @@ fn run_stage(
         Ok(0) => (0, "complete"),
         Ok(code) => (u8::try_from(code).unwrap_or(1), "stage_reported_failure"),
         Err(StageError { kind, message }) => {
+            // Keep the dispatcher error intact for MCP and HTTP callers.
+            if name == "review-docx" && kind == "stage-failed" {
+                let mut stdout = io::stdout().lock();
+                let refusal = serde_json::json!({"ok": false, "error": message});
+                let _ = writeln!(stdout, "{refusal}");
+            }
             diagnostic(&message);
             (if kind == "invalid-arguments" { 2 } else { 4 }, kind)
         }

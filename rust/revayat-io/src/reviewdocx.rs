@@ -1,4 +1,8 @@
-use std::{collections::HashSet, ffi::OsStr, fs, io::Write, path::Path};
+use std::{collections::HashSet, fs::File, io::Write};
+
+mod publication;
+pub use publication::{export_review_document, export_review_docx};
+pub(crate) use publication::{stage_review, validate_destination};
 
 use quick_xml::{
     Writer,
@@ -13,13 +17,7 @@ use serde_json::Value;
 use unicode_bidi::{BidiClass, bidi_class};
 use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
 
-use crate::{
-    IoError,
-    fsutil::{atomic_file, canonical_destination, digest, parent, read_file},
-    geometry::pdf_points,
-    inputs::MAX_PAGES,
-    invalid,
-};
+use crate::{IoError, geometry::pdf_points, inputs::MAX_PAGES, invalid};
 
 const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const CONTENT: &str = r#"<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>"#;
@@ -31,7 +29,11 @@ pub struct ReviewReport {
     pub path: std::path::PathBuf,
     pub pages: usize,
     pub regions: usize,
+    /// Hash of the source chapter, independent of the ZIP representation.
     pub snapshot_sha256: String,
+    /// Hash of the finished DOCX, including its ZIP directory.
+    pub sha256: String,
+    pub review_only: bool,
 }
 
 pub(crate) fn valid_xml(text: &str) -> Result<(), IoError> {
@@ -169,9 +171,16 @@ impl Review {
             start(&mut self.xml, "w:rtl", &[], true)?;
         }
         end(&mut self.xml, "w:rPr")?;
-        start(&mut self.xml, "w:t", &[("xml:space", "preserve")], false)?;
-        self.xml.write_event(Event::Text(BytesText::new(text)))?;
-        end(&mut self.xml, "w:t")?;
+        for (i, part) in text.split('\t').enumerate() {
+            if i != 0 {
+                start(&mut self.xml, "w:tab", &[], true)?;
+            }
+            if !part.is_empty() {
+                start(&mut self.xml, "w:t", &[("xml:space", "preserve")], false)?;
+                self.xml.write_event(Event::Text(BytesText::new(part)))?;
+                end(&mut self.xml, "w:t")?;
+            }
+        }
         end(&mut self.xml, "w:r")
     }
 
@@ -428,28 +437,11 @@ fn styles() -> Result<Vec<u8>, IoError> {
     Ok(xml.into_inner())
 }
 
-fn validate_output(out: &Path) -> Result<(), IoError> {
-    if !out
-        .extension()
-        .and_then(OsStr::to_str)
-        .is_some_and(|e| e.eq_ignore_ascii_case("docx"))
-    {
-        return Err(invalid("Review destination must have the .docx extension"));
-    }
-    if out
-        .symlink_metadata()
-        .is_ok_and(|md| md.file_type().is_symlink())
-    {
-        return Err(invalid("Refusing to replace a review symlink"));
-    }
-    if out.is_dir() {
-        return Err(invalid("Review output is a directory"));
-    }
-    Ok(())
-}
-
-fn export_snapshot(doc: &Value, out: &Path, snapshot: String) -> Result<ReviewReport, IoError> {
-    validate_output(out)?;
+fn render_snapshot(
+    doc: &Value,
+    file: &mut File,
+    snapshot: &str,
+) -> Result<(usize, usize), IoError> {
     let meta = &doc["meta"];
     let pages = doc["pages"]
         .as_array()
@@ -494,7 +486,7 @@ fn export_snapshot(doc: &Value, out: &Path, snapshot: String) -> Result<ReviewRe
         source.rsplit(['/', '\\']).next().unwrap_or_default(),
         false,
     )?;
-    review.field("Snapshot SHA-256", &snapshot, false)?;
+    review.field("Snapshot SHA-256", snapshot, false)?;
     for page in pages {
         review.page(page, policy)?;
     }
@@ -523,106 +515,18 @@ fn export_snapshot(doc: &Value, out: &Path, snapshot: String) -> Result<ReviewRe
     end(&mut review.xml, "w:body")?;
     end(&mut review.xml, "w:document")?;
     let styles = styles()?;
-    atomic_file(out, |file| {
-        let mut zip = ZipWriter::new(file);
-        let entry = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
-        for (name, data) in [
-            ("[Content_Types].xml", CONTENT.as_bytes()),
-            ("_rels/.rels", ROOT_RELS.as_bytes()),
-            ("word/_rels/document.xml.rels", DOC_RELS.as_bytes()),
-            ("word/styles.xml", styles.as_slice()),
-            ("word/document.xml", review.xml.get_ref().as_slice()),
-        ] {
-            zip.start_file(name, entry)?;
-            zip.write_all(data)?;
-        }
-        zip.finish()?;
-        Ok(())
-    })?;
-    Ok(ReviewReport {
-        path: out.to_path_buf(),
-        pages: pages.len(),
-        regions: review.regions,
-        snapshot_sha256: snapshot,
-    })
-}
-
-pub fn export_review_docx(doc: &Value, out: &Path) -> Result<ReviewReport, IoError> {
-    let target = canonical_destination(out)?;
-    if let Some(pages) = doc["pages"].as_array() {
-        for page in pages {
-            crate::images::validate_scan_fields(page)?;
-        }
+    let mut zip = ZipWriter::new(file);
+    let entry = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+    for (name, data) in [
+        ("[Content_Types].xml", CONTENT.as_bytes()),
+        ("_rels/.rels", ROOT_RELS.as_bytes()),
+        ("word/_rels/document.xml.rels", DOC_RELS.as_bytes()),
+        ("word/styles.xml", styles.as_slice()),
+        ("word/document.xml", review.xml.get_ref().as_slice()),
+    ] {
+        zip.start_file(name, entry)?;
+        zip.write_all(data)?;
     }
-    if let Some(source) = doc["source"]["path"].as_str()
-        && let Ok(source) = canonical_destination(Path::new(source))
-        && (target == source || (source.is_dir() && target.starts_with(source)))
-    {
-        return Err(invalid("Review export overlaps the source"));
-    }
-    export_snapshot(doc, out, digest(&serde_json::to_vec(doc)?))
-}
-
-pub(crate) fn validate_destination(
-    doc_path: &Path,
-    doc: &Value,
-    out: &Path,
-) -> Result<std::path::PathBuf, IoError> {
-    validate_output(out)?;
-    let root = fs::canonicalize(parent(doc_path))?;
-    let target = canonical_destination(out)?;
-    if target == fs::canonicalize(doc_path)?
-        || [
-            "pages",
-            "crops",
-            "sheets",
-            "masks",
-            "clean",
-            "cleaned",
-            "rendered",
-            "final",
-            "worksheets",
-        ]
-        .into_iter()
-        .any(|part| target.starts_with(root.join(part)))
-    {
-        return Err(invalid("Review export overlaps workspace assets"));
-    }
-    revayat_ir::ir::validate_doc_schema(doc).map_err(|_| invalid("Unsupported chapter schema"))?;
-    if let Some(pages) = doc["pages"].as_array() {
-        for page in pages {
-            crate::images::validate_scan_fields(page)?;
-        }
-    }
-    if let Some(source) = doc["source"]["path"].as_str()
-        && let Ok(source) = canonical_destination(Path::new(source))
-        && (target == source || (source.is_dir() && target.starts_with(source)))
-    {
-        return Err(invalid("Review export overlaps the source"));
-    }
-    Ok(target)
-}
-
-pub fn export_review_document(doc_path: &Path, out: &Path) -> Result<ReviewReport, IoError> {
-    let payload = read_file(doc_path, 64 << 20)?;
-    let doc: Value = serde_json::from_slice(&payload)?;
-    let target = validate_destination(doc_path, &doc, out)?;
-    let _claim = revayat_ir::workspace::destination_claim(&target, doc_path)?;
-    export_snapshot(&doc, out, digest(&payload))
-}
-
-pub(crate) fn stage_review(
-    snapshot: &[u8],
-    target: &Path,
-    staged: &Path,
-) -> Result<ReviewReport, IoError> {
-    let temp = tempfile::Builder::new()
-        .suffix(".docx")
-        .tempfile_in(parent(target))?
-        .into_temp_path();
-    let mut report = export_snapshot(&serde_json::from_slice(snapshot)?, &temp, digest(snapshot))?;
-    temp.persist_noclobber(staged)
-        .map_err(|error| error.error)?;
-    report.path = target.to_path_buf();
-    Ok(report)
+    zip.finish()?;
+    Ok((pages.len(), review.regions))
 }

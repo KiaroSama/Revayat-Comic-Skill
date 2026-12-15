@@ -173,11 +173,11 @@ host "$scratch/v1/package/bin/opencode" debug skill --print-logs > removed.json
 jq -e 'all(.[]; .name != "revayat-comic")' removed.json >/dev/null
 ;;
 kiro)
-echo "Kiro CLI 3.10.2 on Linux x64, local Power"
+echo "Kiro CLI 3.10.3 on Linux x64, local Power"
 profile="$scratch/home/kiro"
 mkdir "$profile"
-download 'https://prod.download.cli.kiro.dev/stable/3.10.2/kirocli-x86_64-linux.zip' "$scratch/kiro.zip"
-printf '%s  %s\n' '5247f4bbef326c63afdb97f333f46477f49cb3e746df85cf331c1aae741a5d59' \
+download 'https://prod.download.cli.kiro.dev/stable/3.10.3/kirocli-x86_64-linux.zip' "$scratch/kiro.zip"
+printf '%s  %s\n' '046d199839e8b3f29b354b7f28ca3c863996d386a76b6c4f48a68248350096d1' \
   "$scratch/kiro.zip" | sha256sum -c -
 unzip -q "$scratch/kiro.zip" kirocli/bin/kiro-cli -d "$scratch"
 kiro="$scratch/kirocli/bin/kiro-cli"
