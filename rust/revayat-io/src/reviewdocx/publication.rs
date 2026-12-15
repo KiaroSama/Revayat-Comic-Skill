@@ -12,7 +12,10 @@ use tempfile::NamedTempFile;
 use super::{ReviewReport, render_snapshot};
 use crate::{
     IoError,
-    fsutil::{canonical_destination, digest, parent, protect_worksheet_folder, read_file},
+    fsutil::{
+        canonical_destination, digest, parent, protect_worksheet_folder, protect_worksheet_root,
+        read_file,
+    },
     invalid,
 };
 
@@ -79,7 +82,7 @@ pub(crate) fn validate_destination(
         return Err(invalid("Review export overlaps workspace assets"));
     }
     revayat_ir::ir::validate_doc_schema(doc).map_err(|_| invalid("Unsupported chapter schema"))?;
-    protect_worksheet_folder(doc, doc_path, &target, false)?;
+    protect_worksheet_folder(doc, doc_path, &target)?;
     validate_sources(doc, &target)?;
     Ok(target)
 }
@@ -124,9 +127,21 @@ impl PreparedReview {
     }
 }
 
+/// For a chapter-relative worksheet setting, use [`export_review_document`].
 pub fn export_review_docx(doc: &Value, out: &Path) -> Result<ReviewReport, IoError> {
     validate_output(out)?;
-    validate_sources(doc, &canonical_destination(out)?)?;
+    let target = canonical_destination(out)?;
+    if let Some(folder) =
+        revayat_ir::worksheet_paths::explicit_folder(doc["meta"]["worksheets"].as_str())
+    {
+        if !folder.is_absolute() {
+            return Err(invalid(
+                "Relative worksheet folders require export_review_document with a chapter path",
+            ));
+        }
+        protect_worksheet_root(&folder, &target)?;
+    }
+    validate_sources(doc, &target)?;
     PreparedReview::render(doc, out, digest(&serde_json::to_vec(doc)?))?.publish(out)
 }
 

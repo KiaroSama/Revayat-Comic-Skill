@@ -26,7 +26,7 @@ restore the previous verified plugin and its matching CLI together.
 
 ## Use the Agent Plugins directory
 
-Cline Core, OpenHands, Goose and Command Code can read this folder from
+Cline Core, VT Code, OpenHands, Goose and Command Code can read this folder from
 `~/.agents/plugins/revayat-comic/`. Check that `plugin.json` is directly
 inside it. This location can expose the plugin to several clients. Choose
 one installation per client. Keep backups outside the discovery directory.

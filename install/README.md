@@ -32,11 +32,12 @@ Version pins below apply to the host checks, not to the CLI's runtime.
 
 | Client or package | Hosted environment and check | What still needs a client session |
 | --- | --- | --- |
-| Claude Code 2.1.347, Antigravity 1.5.30 | Ubuntu x64, Claude directory validation, marketplace install and removal, native Antigravity validation | Trust prompts and activation |
+| Claude Code 2.1.347, Antigravity 1.5.31 | Ubuntu x64, Claude directory validation, marketplace install and removal, native Antigravity validation | Trust prompts and activation |
 | Cline Core 0.2.2 | Ubuntu x64, SDK discovery, full instructions, resources, upgrade, disable, restore and removal | IDE activation |
+| VT Code 0.190.0 | Ubuntu x64, native validation and installation, one discovered skill, comparison of all skill files, upgrade, rollback and removal | Interactive skill use |
 | Hermes 1.0.4, Pi 1.10.0 | Ubuntu x64, upstream portable loader and fresh Pi resource listing with install and removal | Interactive commands |
 | OpenCode 2.5.1 and 1.19.6 | Ubuntu x64, project API and legacy debug listing from another directory | Model invocation |
-| Kiro CLI 3.10.2, Muse Code 1.4.28-R10562.1 | Ubuntu x64, local Power and generated catalog in isolated profiles | Editor activation |
+| Kiro CLI 3.10.3, Muse Code 1.4.28-R10562.1 | Ubuntu x64, local Power and generated catalog in isolated profiles | Editor activation |
 | Gemini CLI 0.73.0 | Ubuntu x64, link a local extension, replace a customized copy with the extracted release, check the skill listing, references and fonts, roll back and unlink | Interactive trust prompts and model invocation |
 | Desktop, Gemini, Zed and Antigravity | [Protocol and client checks](../integrations/mcp.md#what-the-hosted-checks-cover) | Desktop and Zed user interfaces |
 | Standalone installer | Windows and Linux on x64 and arm64, 22 host names in both scopes, including upgrade, rollback and removal. Linux x64 also exercises the portable archive. | Other clients' own plugin loaders |
@@ -143,7 +144,8 @@ Review the folder before placing it there and avoid a second standalone copy.
 | Client | Discovery and scope |
 | --- | --- |
 | [Cline Core](https://github.com/cline/cline/blob/v4.1.28/sdk/packages/core/src/extensions/agent-plugin/loader.ts) | The SDK scans the user directory. Expect one plugin and one main skill. The separate `--agent cline` installer writes a standalone skill. |
-| [OpenHands SDK](https://github.com/OpenHands/software-agent-sdk/blob/v1.70.0/openhands-sdk/openhands/sdk/plugin/discovery.py) | For a project-only install, use `<project>/.agents/plugins/revayat-comic/` instead. Start a new conversation from that project. |
+| [VT Code](https://github.com/vinhnx/VTCode/blob/0.190.0/docs/user-guide/agent-plugins.md) | For a project only, place the folder at `<project>/.agents/plugins/revayat-comic/`. For a user install, follow the [VT Code commands](#vt-code) below. |
+| [OpenHands SDK](https://github.com/OpenHands/software-agent-sdk/blob/v1.71.1/openhands-sdk/openhands/sdk/plugin/discovery.py) | For a project-only install, use `<project>/.agents/plugins/revayat-comic/` instead. Start a new conversation from that project. |
 | [Goose](https://github.com/block/goose/blob/v1.63.0/documentation/docs/guides/context-engineering/plugins.md#plugin-locations) | The project directory works here too. Update manually copied folders yourself. A recursive listing may also show the voice guides. |
 | [Command Code](https://commandcode.ai/docs/plugins) | Run `cmd plugins list`. For a private copy outside the shared directory, use `cmd plugins add ./revayat-comic` from the extracted directory's parent. Remove that copy with `cmd plugins remove revayat-comic`. |
 
@@ -152,6 +154,27 @@ search path, put the verified replacement at the same path and reopen.
 Check that the main skill reaches step 11 and opens `references/delivery.md`
 and `assets/fonts/Vazir-Regular.ttf`. To restore, swap the saved directory
 back. To remove a manual copy, move it outside the search path and restart.
+
+### VT Code
+
+Run these commands from the parent of the extracted portable folder. Skip
+`add` if you already placed a copy in a shared or project plugin directory.
+
+```sh
+vtcode plugins validate ./revayat-comic
+vtcode plugins add ./revayat-comic
+vtcode plugins info revayat-comic
+```
+
+Check for `Skills: 1` in the validation output. VT Code can accept a manifest
+and skip an invalid skill. The info command should show the installed version
+and the path to `skills/revayat-comic/SKILL.md`. Start a new session to use it.
+
+The `add` command copies the folder into `~/.agents/plugins/`. To upgrade,
+move that copy outside the search path and run the commands again with the
+new release. Keep the original until you have checked the new installation.
+To remove the user copy, run `vtcode plugins remove revayat-comic`. For a
+rollback, restore the saved folder after removal and restart the client.
 
 ### Other Agent Plugins workflows
 

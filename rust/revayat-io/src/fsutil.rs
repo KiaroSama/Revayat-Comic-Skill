@@ -56,28 +56,68 @@ pub fn write_file(path: &Path, bytes: &[u8]) -> Result<(), IoError> {
 }
 
 pub fn canonical_destination(path: &Path) -> Result<PathBuf, IoError> {
-    match fs::canonicalize(path) {
-        Ok(path) => Ok(path),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            let name = path.file_name().ok_or(error)?;
-            Ok(canonical_destination(parent(path))?.join(name))
+    resolve_path(path, false)
+}
+
+fn resolve_path(path: &Path, follow_dangling_links: bool) -> Result<PathBuf, IoError> {
+    let mut cursor = path.to_owned();
+    let mut missing = Vec::new();
+    let mut links = 0;
+    loop {
+        match fs::canonicalize(&cursor) {
+            Ok(mut base) => {
+                base.extend(missing.into_iter().rev());
+                return Ok(base);
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                // A worksheet link becomes live as soon as the export creates its target.
+                if follow_dangling_links && cursor.is_symlink() {
+                    links += 1;
+                    if links > 40 {
+                        return Err(invalid("Too many worksheet directory links"));
+                    }
+                    cursor = parent(&cursor).join(fs::read_link(&cursor)?);
+                } else {
+                    missing.push(cursor.file_name().ok_or(error)?.to_owned());
+                    cursor = parent(&cursor).to_owned();
+                }
+            }
+            Err(error) => return Err(error.into()),
         }
-        Err(error) => Err(error.into()),
     }
 }
 
-/// Both comic and Word deliveries must stay outside the active reply tree.
+fn overlaps(a: &Path, b: &Path) -> bool {
+    if cfg!(windows) {
+        // Missing components keep the caller's spelling. Compare through the shorter path.
+        return a.components().zip(b.components()).all(|(left, right)| {
+            left == right
+                || left.as_os_str().to_string_lossy().to_uppercase()
+                    == right.as_os_str().to_string_lossy().to_uppercase()
+        });
+    }
+    a.starts_with(b) || b.starts_with(a)
+}
+
+pub(crate) fn protect_worksheet_root(folder: &Path, target: &Path) -> Result<(), IoError> {
+    // Even a single file can occupy a missing parent and block future worksheet saves.
+    if overlaps(target, &resolve_path(folder, true)?) {
+        return Err(invalid("Export overlaps the worksheet directory"));
+    }
+    Ok(())
+}
+
+/// Reserve both the default directory and the chapter's active reply tree.
 pub(crate) fn protect_worksheet_folder(
     doc: &serde_json::Value,
     doc_path: &Path,
     target: &Path,
-    directory: bool,
 ) -> Result<(), IoError> {
     let recorded = doc["meta"]["worksheets"].as_str();
     let folder = revayat_ir::worksheet_paths::recorded_folder(doc_path, recorded);
-    let replies = canonical_destination(&folder)?;
-    if target.starts_with(&replies) || (directory && replies.starts_with(target)) {
-        return Err(invalid("Export overlaps the worksheet directory"));
+    protect_worksheet_root(&folder, target)?;
+    if recorded.is_some_and(|s| !s.is_empty()) {
+        protect_worksheet_root(&parent(doc_path).join("worksheets"), target)?;
     }
     Ok(())
 }

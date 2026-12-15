@@ -57,7 +57,7 @@ Prebuilt release binaries and CI cover four 64-bit targets:
 
 ## Releases and Tags
 
-Version `2.1.10` protects existing Word files when you run `review-docx`. The [review receipt](skills/revayat-comic/references/native-documents.md#export-an-editable-word-companion) identifies the chapter and the finished DOCX separately. Choose a new filename to keep an earlier review.
+Version `2.1.10` protects existing Word files when you run `review-docx`. The [review receipt](skills/revayat-comic/references/native-documents.md#export-an-editable-word-companion) identifies the chapter and the finished DOCX separately. Choose a new filename for each review. If you export the comic and review together, save a copy of your edits first.
 
 Version `2.1.9` preserves worksheet replies across different line endings, keeps review notes out of translated dialogue and respects `worksheet status --pages`. See [worksheet recovery](skills/revayat-comic/references/recovery.md#interrupted-worksheet-merge) before retrying an interrupted merge or moving a reply folder.
 
@@ -123,7 +123,7 @@ with the exact archive and signature filenames.
 
 For GitHub Copilot, run `copilot plugin marketplace add KiaroSama/Revayat-Comic-Skill` and then `copilot plugin install revayat-comic@revayat-comic-skill`. For Hermes, run `hermes plugins install KiaroSama/Revayat-Comic-Skill --no-enable`, review the entry and enable it with `hermes plugins enable revayat-comic`.
 
-The [installation guide](install/README.md#install-a-plugin) covers Codex, Cursor, Antigravity, Kimi, Devin, Muse, Pi, OpenCode, Gemini CLI, Mistral Vibe, OpenClaw and other hosts. Cline Core, OpenHands, Goose and Command Code can use [one shared plugin directory](install/README.md#shared-agent-plugins-directory). The [standalone installer](install/README.md#standalone-destinations) accepts 22 names. Pick one method per host.
+The [installation guide](install/README.md#install-a-plugin) covers Codex, Cursor, Antigravity, Kimi, Devin, Muse, Pi, OpenCode, Gemini CLI, Mistral Vibe, OpenClaw and other hosts. Cline Core, VT Code, OpenHands, Goose and Command Code can use [one shared plugin directory](install/README.md#shared-agent-plugins-directory). The [standalone installer](install/README.md#standalone-destinations) accepts 22 names. Pick one method per host.
 
 In Claude Code:
 

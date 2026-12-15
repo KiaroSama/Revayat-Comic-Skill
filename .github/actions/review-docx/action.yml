@@ -8,10 +8,14 @@ runs:
       run: |
         set -euo pipefail
         python -I -X utf8 - <<'PY'
+        import asyncio
         import hashlib
+        import http.client
         import json
         import os
         from pathlib import Path
+        import re
+        import secrets
         import subprocess
         import tempfile
         from xml.etree import ElementTree as ET
@@ -23,7 +27,54 @@ runs:
         def digest(data):
             return hashlib.sha256(data).hexdigest()
 
-        def exercise(cli, root):
+        async def http_refusal(cli, folder, args):
+            token = secrets.token_hex(24)
+            server = await asyncio.create_subprocess_exec(
+                str(cli), "serve", "--http", "127.0.0.1:0", cwd=folder,
+                env={**os.environ, "REVAYAT_HTTP_TOKEN": token},
+                stdin=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            try:
+                line = await asyncio.wait_for(server.stderr.readline(), timeout=15)
+                port = re.search(rb"HTTP listening on 127\.0\.0\.1:(\d+);", line)
+                assert port, "Loopback server did not announce a port"
+                connection = http.client.HTTPConnection("127.0.0.1", int(port[1]), timeout=15)
+                try:
+                    connection.request("POST", "/tools/review-docx", json.dumps({"args": args}),
+                                       {"X-Revayat-Token": token, "Content-Type": "application/json"})
+                    reply = connection.getresponse()
+                    assert reply.status == 400
+                    return json.loads(reply.read())
+                finally:
+                    connection.close()
+            finally:
+                if server.returncode is None:
+                    server.kill()
+                await server.wait()
+
+        def check_dispatch(cli, folder, doc):
+            args = ["--doc", str(doc), "--out", "wrong.pdf"]
+            help_text = subprocess.check_output([cli, "review-docx", "--help"], cwd=folder, timeout=15)
+            assert b"--out" in help_text and b"--doc" in help_text
+            frames = [
+                {"id": 1, "method": "initialize", "params": {
+                    "protocolVersion": "2025-03-26", "capabilities": {},
+                    "clientInfo": {"name": "review-check", "version": "1"}}},
+                {"method": "notifications/initialized"},
+                {"id": 2, "method": "tools/call",
+                 "params": {"name": "revayat_review-docx", "arguments": {"args": args}}},
+            ]
+            wire = "".join(json.dumps({"jsonrpc": "2.0", **f}) + "\n" for f in frames)
+            rpc = subprocess.check_output([cli, "serve", "--stdio"], input=wire.encode(),
+                                          cwd=folder, timeout=20)
+            hello, reply = map(json.loads, rpc.splitlines())
+            assert hello["id"] == 1 and reply["id"] == 2 and reply["result"]["isError"] is True
+            error = json.loads(reply["result"]["content"][0]["text"])
+            assert error["ok"] is False and error["kind"] == "stage-failed"
+            assert error["stage"] == "review-docx" and "extension" in error["error"]
+            assert asyncio.run(http_refusal(cli, folder, args)) == error
+            assert not (folder / "wrong.pdf").exists()
+
+        def exercise(cli, root, *, candidate):
             root.mkdir()
             doc = root / "comic.json"
             target = "می‌روم\t\tABC & <x>\n\nخانهٔ من"
@@ -87,6 +138,34 @@ runs:
             checks["retry"] = run(retry).returncode == 0 and retry.is_file()
             checks["chapter_unchanged"] = doc.read_bytes() == raw
             checks["cleanup"] = set(root.iterdir()) == {doc, out, retry}
+            if candidate:
+                assert Path(receipt["path"]) == out
+                assert b"Review destination must have the .docx extension" in bad.stderr
+                assert receipt["sha256"] != digest(out.read_bytes())
+                check_dispatch(cli, root, doc)
+                # Preserve legacy spelling and whitespace in the chapter, including an RTL isolate.
+                region["source"] = region.pop("source_text")
+                region["target"] = "\t\u2067" + region.pop("target_text") + "\u2069\t"
+                region["review"] = ["\tNote\t\t<&>\t"]
+                raw = json.dumps(chapter, ensure_ascii=False, indent=4).encode() + b"\r\n"
+                doc.write_bytes(raw)
+                legacy = root / "legacy.docx"
+                result = run(legacy)
+                result.check_returncode()
+                receipt = json.loads(result.stdout)
+                assert doc.read_bytes() == raw and receipt["snapshot_sha256"] == digest(raw)
+                assert receipt["sha256"] == digest(legacy.read_bytes())
+                with ZipFile(legacy) as archive:
+                    xml = ET.fromstring(archive.read("word/document.xml"))
+                lines = [paragraph(p) for p in xml.iter(w+"p")]
+                start = lines.index("Displayed Persian:") + 1
+                assert "\n".join(lines[start:start+3]) == region["target"]
+                assert lines[lines.index("Source:")+1] == region["source"]
+                assert lines[lines.index("Review note:")+1] == region["review"][0]
+                assert len(list(xml.iter(w+"tab"))) == 8
+                fonts = list(xml.iter(w+"rFonts"))
+                assert fonts and all(f.get(w+k) == "Vazir" for f in fonts for k in ("ascii", "cs", "hAnsi"))
+                print("Verified Word aliases, bidi text, edge tabs, fonts, help, MCP and HTTP refusals")
             return checks
 
         with tempfile.TemporaryDirectory(prefix="Revayat Word برگه ") as scratch:
@@ -97,10 +176,10 @@ runs:
                 with ZipFile(archive) as bundle:
                     old.write_bytes(bundle.read("bin/revayat-comic"))
                 old.chmod(0o755)
-                baseline = exercise(old, root / "baseline")
+                baseline = exercise(old, root / "baseline", candidate=False)
                 print(f"Review baseline {Path(archive).name}: {json.dumps(baseline, sort_keys=True)}")
             cli = Path("bin", os.environ["BIN_NAME"]).resolve(strict=True)
-            result = exercise(cli, root / "candidate")
+            result = exercise(cli, root / "candidate", candidate=True)
             print(f"Review candidate {os.environ['PLATFORM']}: {json.dumps(result, sort_keys=True)}")
             assert all(result.values()), [name for name, passed in result.items() if not passed]
         PY

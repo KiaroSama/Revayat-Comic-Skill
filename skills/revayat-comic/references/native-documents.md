@@ -59,6 +59,31 @@ These counts describe the source snapshot, not Word's
 rendered pagination. Word can repaginate editable text; this companion makes
 no claim to preserve the comic's physical layout or to certify its artwork.
 
+### Check an existing review
+
+Keep an untouched copy of the DOCX, the chapter and the JSON receipt before
+editing. If you saved the command's JSON output as `receipt.json`, this
+read-only check works for either form of receipt in Bash with jq and OpenSSL.
+Set `REVIEW_OUTPUT` to the file you want to check. The receipt never chooses
+which file to open.
+
+```bash
+(
+  set -euo pipefail
+  hash_file() { openssl dgst -sha256 -r < "$1" | cut -d' ' -f1; }
+  word_hash=$(hash_file "$REVIEW_OUTPUT")
+  chapter_hash=$(hash_file "$WORK/comic.json")
+  jq -se --arg word "$word_hash" --arg chapter "$chapter_hash" '
+    length == 1 and (.[0] | (.review // .) |
+      .review_only == true and .sha256 == $word and .snapshot_sha256 == $chapter)
+  ' receipt.json
+)
+```
+
+A result of `true` means both files match this receipt. If either changed,
+compare the two digests separately before applying corrections. Use the
+primary package check for the comic itself.
+
 ## Make corrections without losing identity
 
 1. Review the source/Persian pair and notes under the unchanged region ID.
@@ -78,7 +103,10 @@ separate destination claim and publishes a complete staged file without
 replacing an existing destination. It rechecks the input generation before
 publication. It never writes the document or its primary-export metadata.
 Keep the review outside source, asset and worksheet directories, including
-any folder set with `--worksheets`. If another process holds a claim, wait for
+any folder set with `--worksheets`. Reserve the folder's parent directories
+even before you create the folder. Rust callers with a relative worksheet
+setting must pass the chapter path to `export_review_document`.
+If another process holds a claim, wait for
 it to finish. If an earlier export is pending, follow the [recovery guide](recovery.md#interrupted-publication).
 A standalone review leaves that journal intact.
 

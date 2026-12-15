@@ -65,7 +65,7 @@
 
 ## انتشارها و برچسب‌ها
 
-‏⁧در نسخهٔ `2.1.10`، فرمان `review-docx` فایل Word قبلی را جایگزین نمی‌کند. [گزارش خروجی](skills/revayat-comic/references/native-documents.md#export-an-editable-word-companion) برای فصل و فایل Word دو هش جداگانه دارد. برای نگه داشتن بازبینی قبلی، نام تازه‌ای انتخاب کنید.⁩
+‏⁧در نسخهٔ `2.1.10`، فرمان `review-docx` فایل Word قبلی را جایگزین نمی‌کند. [گزارش خروجی](skills/revayat-comic/references/native-documents.md#export-an-editable-word-companion) برای فصل و فایل Word دو هش جداگانه دارد. برای هر بازبینی نام تازه‌ای انتخاب کنید. اگر کمیک و فایل Word را با هم خروجی می‌گیرید، اول از فایل ویرایش‌شده یک کپی بگیرید.⁩
 
 ‏⁧در نسخهٔ `2.1.9`، تغییر شیوهٔ پایان سطرها دیگر باعث حذف پاسخ برگه نمی‌شود. یادداشت بازبین از متن ترجمه جدا می‌ماند و `worksheet status --pages` فقط صفحه‌های انتخابی را بررسی می‌کند. اگر ادغام نیمه‌کاره ماند یا پوشهٔ پاسخ‌ها را جابه‌جا کردید، [راهنمای بازیابی برگه‌ها](skills/revayat-comic/references/recovery.md#interrupted-worksheet-merge) را بخوانید.⁩
 
@@ -131,7 +131,7 @@ openssl dgst -sha256 revayat-comic-v2.1.10-linux-x64.zip
 
 ‏⁧در هرمس، افزونه را با `hermes plugins install KiaroSama/Revayat-Comic-Skill --no-enable` نصب کنید. بعد از بررسی، با `hermes plugins enable revayat-comic` فعالش کنید.⁩
 
-‏⁧[راهنمای نصب](install/README.md#install-a-plugin) روش نصب در کدکس، کرسر، جمنای، کیمی، موس، پی، اوپن‌کد، Mistral Vibe و OpenClaw را توضیح می‌دهد. برای Cline Core، OpenHands، Goose و Command Code می‌توانید از [یک پوشهٔ مشترک](install/README.md#shared-agent-plugins-directory) استفاده کنید. [نصب‌کنندهٔ مستقل](install/README.md#standalone-destinations) ۲۲ نام را می‌شناسد. برای هر برنامه فقط یک روش را انتخاب کنید.⁩
+‏⁧[راهنمای نصب](install/README.md#install-a-plugin) روش نصب در کدکس، کرسر، جمنای، کیمی، موس، پی، اوپن‌کد، Mistral Vibe و OpenClaw را توضیح می‌دهد. برای Cline Core، VT Code، OpenHands، Goose و Command Code می‌توانید از [یک پوشهٔ مشترک](install/README.md#shared-agent-plugins-directory) استفاده کنید. [نصب‌کنندهٔ مستقل](install/README.md#standalone-destinations) ۲۲ نام را می‌شناسد. برای هر برنامه فقط یک روش را انتخاب کنید.⁩
 
 در Claude Code:
 

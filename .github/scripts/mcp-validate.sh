@@ -26,8 +26,8 @@ timeout -k 5s 30s "$tools/mcpb" validate "$repo/integrations/claude-desktop/mani
 GEMINI_CLI_TRUST_WORKSPACE=true timeout -k 5s 60s "$tools/gemini" mcp list </dev/null 2>&1 | tee "$work/gemini-list"
 grep -E 'revayat-comic: .*serve --stdio .*Connected' "$work/gemini-list"
 
-url=https://github.com/google-antigravity/antigravity-cli/releases/download/1.5.30/agy_cli_linux_x64.tar.gz
-digest=716f4af3c71492cb6b42a71bce39cce7f861c301f6919ba5348c295adb036060
+url=https://github.com/google-antigravity/antigravity-cli/releases/download/1.5.31/agy_cli_linux_x64.tar.gz
+digest=5aa8b7ef5fe9c5d008bfceeb9db6ad9519f5a4be4b32d15711e5991e9138d076
 curl --proto '=https' --retry 2 --retry-max-time 120 --max-time 90 -fsSL "$url" -o "$work/agy.tar.gz"
 printf '%s  %s\n' "$digest" "$work/agy.tar.gz" | sha256sum --check --strict
 tar -xOzf "$work/agy.tar.gz" antigravity > "$work/agy"
