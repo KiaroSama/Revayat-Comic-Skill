@@ -3,7 +3,7 @@ name: revayat-comic
 description: Translate manga, manhwa, manhua and Western comics into Persian and produce a finished CBZ, PDF or folder of pages. Detects panels, speech balloons and sound effects, reads them with your own eyes from rendered crops, removes the original lettering without altering the artwork, and typesets real right-to-left Persian into each balloon. Use for translating a manga chapter, a webtoon, a comic, a CBZ/CBR archive or a comic PDF into Persian (فارسی).
 license: GPL-3.0-or-later
 compatibility: Requires the matching revayat-comic executable on PATH and a host that can read images and run local commands.
-metadata: {"homepage":"https://github.com/KiaroSama/Revayat-Comic-Skill","version":"2.1.10"}
+metadata: {"homepage":"https://github.com/KiaroSama/Revayat-Comic-Skill","version":"2.1.11"}
 ---
 
 # Revayat Comic: comics into Persian
@@ -84,7 +84,7 @@ choice beside the output and retain it on resume.
 revayat-comic doctor --json
 ```
 
-Continue when `ok` is `true`. If it is `false` or the command is missing, check which `revayat-comic` is on `PATH`, then reinstall or build the binary and retry. The CLI includes the Vazir fonts and shapes Persian itself.
+Continue only when `ok` is `true` and the reported `version` matches the version in this skill’s metadata. Otherwise check which `revayat-comic` is on `PATH`, install the matching CLI and retry. An older CLI may miss glossary drift. The CLI includes the Vazir fonts and shapes Persian itself.
 
 ## Step 2: Import the chapter
 
@@ -204,6 +204,7 @@ it cannot waive pixel, glyph, geometry, freshness or package integrity failures.
 | `delivery-unverified` | A derived image has no committed file evidence. | Regenerate clean and/or rendered output from the immutable source. |
 | `stale-stages` | Current inputs differ from a recorded prerequisite. | Rerun the named stage and its downstream stages; rerun QA before export. |
 | `unverified-stages` | Required clean/typeset evidence is absent or from an older scheme. | Establish current evidence by rerunning the named stage and its dependents. |
+| `glossary-drift` | A name or alias in the source lacks an approved translation. | Check the indicated region, correct its Persian or confirm a valid variant in `target_forms`, then rerun `glossary check` and strict QA. |
 | `compressed-variant` | Displayed Persian differs from full wording without a current review. | Compare `fa_full` and `fa` against the source and layout, then record `reviewed: compressed-variant`; changed wording or layout reopens it. |
 | `artwork-changed` | Native color or alpha samples changed outside authorized masks. | Restore the source, correct edit boundaries, regenerate output and confirm zero outside-mask changes. |
 | `page-dimensions` | Original, cleaned and rendered page dimensions differ. | Restore native dimensions and regenerate the affected artifact. |

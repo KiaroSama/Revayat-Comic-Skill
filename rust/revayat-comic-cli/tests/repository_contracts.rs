@@ -79,7 +79,7 @@ fn tracked_text_and_packaged_skill_have_valid_utf8() {
 fn readme_badges_and_plugin_versions_match_the_cli_release() {
     let repo = root();
     let version = env!("CARGO_PKG_VERSION");
-    let ci = "https://github.com/KiaroSama/Revayat-Comic-Skill/actions/workflows/ci.yml/badge.svg?branch=main";
+    let workflows = "https://github.com/KiaroSama/Revayat-Comic-Skill/actions/workflows";
     let shields = "https://img.shields.io/";
     let github_repo = "KiaroSama/Revayat-Comic-Skill";
     for (path, size_anchor, tail) in [
@@ -106,10 +106,27 @@ fn readme_badges_and_plugin_versions_match_the_cli_release() {
             .map(|line| line.split_once("](").unwrap().1.split_once(")](").unwrap())
             .map(|(image, target)| (image, target.strip_suffix(')').unwrap()))
             .collect();
-        assert_eq!(badges.len(), 14, "{path}");
-        assert_eq!(badges[0], (ci, ".github/workflows/ci.yml"), "{path}");
+        assert_eq!(badges.len(), 15, "{path}");
+        for (index, workflow, filters) in [
+            (0, "ci", "branch=main"),
+            (2, "gitleaks", "branch=main&event=push"),
+        ] {
+            let (image, link) = badges[index];
+            assert_eq!(link, format!("{workflows}/{workflow}.yml"), "{path}");
+            assert!(image.starts_with(&format!(
+                "{shields}github/actions/workflow/status/{github_repo}/{workflow}.yml?{filters}&style=flat-square&color="
+            )), "{path}");
+        }
+        let (coverage, link) = badges[1];
+        assert_eq!(link, format!("{workflows}/ci.yml"), "{path}");
+        assert!(coverage.starts_with("https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.github.com%2Frepos%2FKiaroSama%2FRevayat-Comic-Skill%2Fcommits%2Fmain%2Fstatus&query="));
+        assert!(
+            coverage.contains(
+                "%22coverage%22%29%5D.description&label=coverage&style=flat-square&color="
+            )
+        );
         assert_eq!(
-            badges[1],
+            badges[3],
             (
                 "https://img.shields.io/badge/license-GPL--3.0-2563eb?style=flat-square",
                 "LICENSE"
@@ -117,7 +134,7 @@ fn readme_badges_and_plugin_versions_match_the_cli_release() {
             "{path}"
         );
         assert_eq!(
-            badges[2],
+            badges[4],
             (
                 format!("{shields}github/v/tag/{github_repo}?style=flat-square&color=ea580c")
                     .as_str(),
@@ -126,7 +143,7 @@ fn readme_badges_and_plugin_versions_match_the_cli_release() {
             "{path}"
         );
         assert_eq!(
-            badges[3],
+            badges[5],
             (
                 format!("{shields}github/v/release/{github_repo}?style=flat-square&color=dc2626")
                     .as_str(),
@@ -135,7 +152,7 @@ fn readme_badges_and_plugin_versions_match_the_cli_release() {
             "{path}"
         );
         assert_eq!(
-            badges[9],
+            badges[10],
             (
                 format!("{shields}github/repo-size/{github_repo}?style=flat-square&color=ca8a04")
                     .as_str(),
@@ -144,24 +161,28 @@ fn readme_badges_and_plugin_versions_match_the_cli_release() {
             "{path}"
         );
         assert_eq!(
-            badges[13],
+            badges[14],
             (
                 "https://img.shields.io/badge/Support-donations-d04a9a?style=flat-square",
                 "#donate"
             ),
             "{path}"
         );
-        let colors: BTreeSet<_> = badges[1..]
+        let colors: BTreeSet<_> = badges
             .iter()
             .map(|(image, _)| {
                 let label = image.strip_prefix(shields).unwrap();
-                let color = if let Some(payload) = label.strip_prefix("badge/") {
-                    let payload = payload.strip_suffix("?style=flat-square").unwrap();
-                    payload.rsplit_once('-').unwrap().1
-                } else {
-                    let label = label.strip_prefix("github/").unwrap();
-                    label.split_once("?style=flat-square&color=").unwrap().1
-                };
+                let color =
+                    if label.starts_with("github/") || label.starts_with("badge/dynamic/json?") {
+                        label.split_once("style=flat-square&color=").unwrap().1
+                    } else {
+                        let payload = label
+                            .strip_prefix("badge/")
+                            .unwrap()
+                            .strip_suffix("?style=flat-square")
+                            .unwrap();
+                        payload.rsplit_once('-').unwrap().1
+                    };
                 assert_eq!(color.len(), 6, "{path}: {image}");
                 assert!(
                     color.bytes().all(|b| b.is_ascii_hexdigit()),
@@ -170,7 +191,7 @@ fn readme_badges_and_plugin_versions_match_the_cli_release() {
                 color
             })
             .collect();
-        assert_eq!(colors.len(), 13, "{path}: duplicate badge colors");
+        assert_eq!(colors.len(), badges.len(), "{path}: duplicate badge colors");
         let headings: Vec<_> = text
             .lines()
             .filter(|line| line.starts_with("## "))
@@ -217,6 +238,7 @@ fn complete_workflow_fits_the_smallest_host_and_ships_its_procedures() {
         "Antigravity truncates the {}-byte body",
         body.len()
     );
+    assert!(body.contains("matches the version in this skill’s metadata"));
     let steps: Vec<_> = body
         .lines()
         .filter_map(|line| {

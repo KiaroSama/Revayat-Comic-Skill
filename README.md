@@ -4,11 +4,12 @@
 
 **Translate manga, manhwa, manhua and Western comics into Persian, and deliver a lossless CBZ or PDF with verified artwork preservation.**
 
-[![GitHub Actions CI workflow status](https://github.com/KiaroSama/Revayat-Comic-Skill/actions/workflows/ci.yml/badge.svg?branch=main)](.github/workflows/ci.yml)
+[![Continuous integration](https://img.shields.io/github/actions/workflow/status/KiaroSama/Revayat-Comic-Skill/ci.yml?branch=main&style=flat-square&color=0369a1)](https://github.com/KiaroSama/Revayat-Comic-Skill/actions/workflows/ci.yml)
+[![Workspace function coverage](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.github.com%2Frepos%2FKiaroSama%2FRevayat-Comic-Skill%2Fcommits%2Fmain%2Fstatus&query=%24.statuses%5B%3F%28%40.context%3D%3D%22coverage%22%29%5D.description&label=coverage&style=flat-square&color=047857)](https://github.com/KiaroSama/Revayat-Comic-Skill/actions/workflows/ci.yml)
+[![Gitleaks push scan](https://img.shields.io/github/actions/workflow/status/KiaroSama/Revayat-Comic-Skill/gitleaks.yml?branch=main&event=push&style=flat-square&color=be123c)](https://github.com/KiaroSama/Revayat-Comic-Skill/actions/workflows/gitleaks.yml)
 [![GNU General Public License v3.0 or later](https://img.shields.io/badge/license-GPL--3.0-2563eb?style=flat-square)](LICENSE)
 [![Latest GitHub version tag](https://img.shields.io/github/v/tag/KiaroSama/Revayat-Comic-Skill?style=flat-square&color=ea580c)](#releases-and-tags)
 [![Latest GitHub release](https://img.shields.io/github/v/release/KiaroSama/Revayat-Comic-Skill?style=flat-square&color=dc2626)](https://github.com/KiaroSama/Revayat-Comic-Skill/releases)
-[![Automated Cargo workspace tests](https://img.shields.io/badge/tests-Cargo%20workspace-0d9488?style=flat-square)](#development)
 [![Rust 1.100.1 pinned toolchain](https://img.shields.io/badge/Rust-1.100.1-8b5cf6?style=flat-square)](rust-toolchain.toml)
 [![Supported platforms: Linux and Windows 64-bit x64 and arm64](https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%28x64%20%7C%20arm64%29-0891b2?style=flat-square)](.github/workflows/ci.yml)
 [![Install an agent plugin or the standalone CLI](https://img.shields.io/badge/install-plugins%20%7C%20CLI%20binary-4f46e5?style=flat-square)](#install)
@@ -57,6 +58,8 @@ Prebuilt release binaries and CI cover four 64-bit targets:
 
 ## Releases and Tags
 
+Version `2.1.11` puts approved aliases and Persian variants on the [worksheet](skills/revayat-comic/references/worksheet-translation.md). A character can say “Hello” without naming herself. If the line mentions her by name, strict QA checks the translation against the glossary.
+
 Version `2.1.10` protects existing Word files when you run `review-docx`. The [review receipt](skills/revayat-comic/references/native-documents.md#export-an-editable-word-companion) identifies the chapter and the finished DOCX separately. Choose a new filename for each review. If you export the comic and review together, save a copy of your edits first.
 
 Version `2.1.9` preserves worksheet replies across different line endings, keeps review notes out of translated dialogue and respects `worksheet status --pages`. See [worksheet recovery](skills/revayat-comic/references/recovery.md#interrupted-worksheet-merge) before retrying an interrupted merge or moving a reply folder.
@@ -92,12 +95,12 @@ openssl dgst -sha256 publisher-key.der
 
 The public key fingerprint must be `bf9c3a3c5117f4bf82749dd587657b51acb22534c2b61d11c774ba3a5a0d4415`. Compare it with `public_key_sha256` in the publisher record from a trusted repository checkout. [Publisher record](docs/signing/publisher.json)
 
-The example uses the `v2.1.10` Linux x64 filenames. Substitute the ZIP and signature names from the release you downloaded.
+The example uses the `v2.1.11` Linux x64 filenames. Substitute the ZIP and signature names from the release you downloaded.
 
 ```sh
 openssl dgst -sha256 -verify publisher-key.pem -signature SHA256SUMS.sig SHA256SUMS
-openssl dgst -sha256 -verify publisher-key.pem -signature revayat-comic-v2.1.10-linux-x64.zip.sig revayat-comic-v2.1.10-linux-x64.zip
-openssl dgst -sha256 revayat-comic-v2.1.10-linux-x64.zip
+openssl dgst -sha256 -verify publisher-key.pem -signature revayat-comic-v2.1.11-linux-x64.zip.sig revayat-comic-v2.1.11-linux-x64.zip
+openssl dgst -sha256 revayat-comic-v2.1.11-linux-x64.zip
 ```
 
 Extract the archive after both signatures verify and the ZIP's SHA-256 digest matches its entry in `SHA256SUMS`. Windows Authenticode uses the same self-signed publisher certificate and requires explicit trust in that certificate.
@@ -239,8 +242,10 @@ Pipeline commands write UTF-8 logs under `logs/revayat-comic_YYYY-MM-DD_HH-mm-ss
 Run `cargo fmt --all --check` and `git diff --check` for local checks. Dispatch the full build, Clippy and test suite on GitHub Actions. Use the candidate branch in place of `main` during review.
 
 ```powershell
-gh workflow run ci.yml --ref main
+gh workflow run ci.yml --ref main -f compare_release=true
 ```
+
+The Linux x64 suite must exercise more than 85% of workspace functions. The CI log reports both line and function coverage. Packaging checks also exercise OpenHands installation and removal at both user and project scope.
 
 Tests generate synthetic fixtures. CI verifies all four 64-bit Linux and Windows targets and checks plugin manifest versions. Separate workflows run CodeQL, Gitleaks, Semgrep and dependency review.
 

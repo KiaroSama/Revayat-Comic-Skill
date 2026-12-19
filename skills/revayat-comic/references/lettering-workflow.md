@@ -8,11 +8,32 @@ Resolve `references/` paths from the [skill directory](../SKILL.md). Keep the sa
 revayat-comic glossary scan --doc "$WORK/comic.json"
 ```
 
-Open `$WORK/comic.json` and, for each entry under `glossary.entries` that has an
-empty `target`, fill in the Persian and set `"locked": true`. This is the one
-hand-edit that *is* expected. A worksheet header can show up to 40 locked
-terms as they stood when you built it. Check `constraints.glossary` in fresh
-`context` output for the full set of locked translations.
+Read `needs_target` for entries with a blank or missing text target. Review
+unlocked suggestions separately, even if they already contain text. The
+`added` list covers only this scan. Speaker labels, proposed names and short
+source lines count separately. If a source spelling belongs to one locked
+entry and has no entry of its own, the scan credits that name.
+
+In `$WORK/comic.json`, edit `glossary.entries`. Set a Persian `target` before
+you set `"locked": true`. Leave undecided terms unlocked. Use a JSON boolean,
+never a quoted string. For example, this entry lets the translator use either
+Persian spelling when the source actually mentions Alexandra or Lex.
+
+```json
+{"Alexandra":{"target":"الکساندرا","locked":true,"aliases":["Lex"],"target_forms":["لکس"]}}
+```
+
+Run `revayat-comic glossary check --doc "$WORK/comic.json"` after merging.
+If you see `invalid_glossary`, correct the entry or explicitly unlock it.
+The check skips blank translations. Use strict QA to find unfinished lines.
+If you see drift, review the indicated words in the bubble. A speaker label
+alone never requires a name in the translation. Strict QA and normal comic
+export require a valid glossary and a matching translation for each active
+mention. A canonical name takes priority over another character’s nickname.
+For a nickname shared by two characters, use an approved form for the
+character in this scene. A missing rendering produces one finding for that
+nickname. Check the panel to decide who the speaker means.
+Keep the worksheet and run lettering again when you change dialogue.
 
 Run the scan **after each page**. Locking a name on page 1 keeps it in
 the context for every later page. Carry the locked entries into the next

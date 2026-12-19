@@ -131,21 +131,10 @@ fn limit(
 pub fn build(doc: &ComicDocument, id: &str, budget: usize) -> Result<Value, IrError> {
     let index = page_index(doc, id)?;
     let mut terms = ir::Fields::new();
-    for (term, entry) in glossary::entries(doc) {
-        let Some(target) = entry["target"].as_str().filter(|s| !s.trim().is_empty()) else {
-            continue;
-        };
-        if !glossary::is_locked(entry)? {
-            continue;
-        }
-        let source_aliases = glossary::forms(term, entry)
-            .into_iter()
-            .skip(1)
-            .collect::<Vec<_>>();
-        let forms = glossary::target_forms(entry)
-            .into_iter()
-            .filter(|form| form != target.trim())
-            .collect::<Vec<_>>();
+    for decision in glossary::locked_entries(doc)? {
+        let target = decision.target;
+        let source_aliases = &decision.sources[1..];
+        let forms = &decision.targets[1..];
         let value = if source_aliases.is_empty() && forms.is_empty() {
             json!(target)
         } else {
@@ -158,12 +147,12 @@ pub fn build(doc: &ComicDocument, id: &str, budget: usize) -> Result<Value, IrEr
             }
             row
         };
-        terms.insert(term.clone(), value);
+        terms.insert(decision.term.into(), value);
     }
     let mut speakers: Map<String, Value> = Map::new();
     let mut active = BTreeSet::new();
     for (position, page) in doc.pages[..=index].iter().enumerate() {
-        for region in page.regions.iter().filter(|r| !r.dropped) {
+        for region in page.regions.iter().filter(|r| !regions::actions(r)[0]) {
             let Some(name) = region
                 .speaker
                 .as_deref()
@@ -197,10 +186,10 @@ pub fn build(doc: &ComicDocument, id: &str, budget: usize) -> Result<Value, IrEr
     let mut spent = 0usize;
     let mut truncated = false;
     'pages: for page in doc.pages[..index].iter().rev() {
-        for r in
-            page.regions.iter().rev().filter(|r| {
-                regions::translatable(r, doc.policy()) && !r.target_text.trim().is_empty()
-            })
+        for r in regions::reading_order(page)
+            .into_iter()
+            .rev()
+            .filter(|r| regions::translatable(r, doc.policy()) && !r.target_text.trim().is_empty())
         {
             let (source, target) = (r.source_text.trim(), r.target_text.trim());
             let size = source.chars().count() + target.chars().count();
@@ -213,7 +202,7 @@ pub fn build(doc: &ComicDocument, id: &str, budget: usize) -> Result<Value, IrEr
         }
     }
     previous.reverse();
-    let next=doc.pages.get(index+1).map(|page|page.regions.iter().filter(|r|!r.dropped).take(8).map(|r| {
+    let next=doc.pages.get(index+1).map(|page|regions::reading_order(page).into_iter().filter(|r| !regions::actions(r)[0]).take(8).map(|r| {
         let mut entry = json!({"region":r.id,"kind":r.kind,"speaker":r.speaker.as_deref().unwrap_or_default().trim()});
         let source=r.source_text.trim();
         if !source.is_empty() {

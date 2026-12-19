@@ -116,13 +116,18 @@ revayat-comic context --doc "$WORK/comic.json" --page pNNNN
 ```
 
 Use `constraints.glossary` for all locked translations and `constraints.policy`
-for the chapter rules. The worksheet header can predate a lock or show only
-part of the glossary. Resolve any conflict with the coordinator before drafting.
+for the chapter rules. Each worksheet shows the first 40 locked entries as of
+the build. The optional `aliases` and `forms` in a comment correspond to
+`source_aliases` and `forms` in context. Check current context after an edit.
+Keep the approved spelling when a name appears in the bubble. Use the speaker
+field to choose the voice. See [glossary decisions](lettering-workflow.md).
 
 `context.translation_memory` lists up to 24 recent translated lines in reading
 order, oldest first, within the character budget. If `budget.truncated` is true,
 check `$WORK/story.md` and the earlier pages for continuations. The result also
-includes speakers, a preview of the next page and available scene or style notes.
+includes speakers, the first eight non-dropped regions of the next page and
+available scene or style notes. Worksheets, memory and previews follow
+`reading_order`. Ties keep their original order.
 Give the assigned worker the JSON as returned. Leave unknown details open.
 
 It reads `comic.json`, so it only knows what has been **merged**. Build it

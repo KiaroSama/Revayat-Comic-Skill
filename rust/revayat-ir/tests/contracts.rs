@@ -67,7 +67,9 @@ fn worksheets_round_trip_and_refuse_moved_geometry() -> Result<(), IrError> {
         ..PageRecord::default()
     };
     let doc = ComicDocument::default();
-    let draft = worksheet::page_worksheet(&doc, &page).replace("fa:\n", "fa: سلام\nدوباره\n");
+    let draft = worksheet::page_worksheet(&doc, &page)
+        .expect("valid glossary")
+        .replace("fa:\n", "fa: سلام\nدوباره\n");
     let reply = worksheet::parse(&draft)?;
     assert_eq!(reply.blocks[0].fields["fa"], "سلام\nدوباره");
     let mut moved = page.clone();
@@ -126,7 +128,7 @@ fn repeated_names_appear_in_glossary_and_bad_renderings_conflict() -> Result<(),
     glossary::scan(&mut doc, 2)?;
     assert!(doc.glossary["entries"].get("Alice").is_some());
     glossary::set_target(&mut doc, "Alice", "آلیس", true)?;
-    assert!(!glossary::check(&doc).is_empty());
+    assert!(!glossary::check(&doc)?.is_empty());
     Ok(())
 }
 
