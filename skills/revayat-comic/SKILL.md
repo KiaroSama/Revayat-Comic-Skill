@@ -84,7 +84,7 @@ choice beside the output and retain it on resume.
 revayat-comic doctor --json
 ```
 
-Continue when `ok` is `true`. If it is `false` or the command is missing, check which `revayat-comic` is on `PATH`, then reinstall or build the binary and retry. The CLI includes the Vazir fonts and shapes Persian itself.
+Continue only when `ok` is `true` and the reported `version` matches the version in this skill’s metadata. Otherwise check which `revayat-comic` is on `PATH`, install the matching CLI and retry. An older CLI may miss glossary drift. The CLI includes the Vazir fonts and shapes Persian itself.
 
 ## Step 2: Import the chapter
 

@@ -29,7 +29,11 @@ The check skips blank translations. Use strict QA to find unfinished lines.
 If you see drift, review the indicated words in the bubble. A speaker label
 alone never requires a name in the translation. Strict QA and normal comic
 export require a valid glossary and a matching translation for each active
-mention. Keep the worksheet and run lettering again when you change dialogue.
+mention. A canonical name takes priority over another character’s nickname.
+For a nickname shared by two characters, use an approved form for the
+character in this scene. A missing rendering produces one finding for that
+nickname. Check the panel to decide who the speaker means.
+Keep the worksheet and run lettering again when you change dialogue.
 
 Run the scan **after each page**. Locking a name on page 1 keeps it in
 the context for every later page. Carry the locked entries into the next

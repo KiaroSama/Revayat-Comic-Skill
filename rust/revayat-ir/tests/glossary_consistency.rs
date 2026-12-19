@@ -376,3 +376,51 @@ fn scan_honors_the_claim_and_checks_generation_before_publication() -> Result<()
     assert_eq!(once, fs::read(&path)?);
     Ok(())
 }
+
+#[test]
+fn clearing_alternatives_during_promotion_is_permanent() -> Result<(), IrError> {
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("comic.json");
+    let edits = root.path().join("edits.json");
+    ir::save_doc(&chapter()?, &path)?;
+    for edit in [
+        json!({"target":"لکس","target_forms":[]}),
+        json!({"target":"الکس"}),
+    ] {
+        fs::write(&edits, serde_json::to_vec(&json!({"Alexandra":edit}))?)?;
+        assert_eq!(glossary::apply_file(&path, &edits)?, 1);
+        assert_eq!(glossary::apply_file(&path, &edits)?, 0);
+    }
+    let doc = ir::load_doc(&path)?;
+    assert_eq!(
+        doc.glossary["entries"]["Alexandra"]["target_forms"],
+        json!([])
+    );
+    assert_eq!(glossary::check(&doc)?[0].region, "r1");
+    Ok(())
+}
+
+#[test]
+fn shared_alias_needs_one_supported_rendering_and_canonical_names_take_priority()
+-> Result<(), IrError> {
+    let mut doc = chapter()?;
+    glossary::set_entry(
+        &mut doc,
+        "Alex",
+        &json!({"locked":true,"target":"الکس","aliases":["Lex","Alexandra"]}),
+    )?;
+    for target in ["سلام لکس", "سلام الکس", "سلام الکساندرا"] {
+        doc.pages[0].regions[1].target_text = target.into();
+        assert!(glossary::check(&doc)?.is_empty());
+    }
+    doc.pages[0].regions[1].target_text = "سلام".into();
+    let drift = glossary::check(&doc)?;
+    assert_eq!(drift.len(), 1);
+    assert_eq!(drift[0].term, "Lex");
+    doc.pages[0].regions[1].source_text = "Hi Alexandra".into();
+    doc.pages[0].regions[1].target_text = "سلام الکس".into();
+    assert_eq!(glossary::check(&doc)?[0].term, "Alexandra");
+    doc.pages[0].regions[1].target_text = "سلام الکساندرا".into();
+    assert!(glossary::check(&doc)?.is_empty());
+    Ok(())
+}

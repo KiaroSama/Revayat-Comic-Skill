@@ -272,30 +272,73 @@ pub(crate) fn visit_drift(
     doc: &ComicDocument,
     mut visit: impl FnMut(&crate::PageRecord, Drift),
 ) -> Result<(), IrError> {
-    for decision in locked_entries(doc)? {
-        let mentions = textmatch::prepare(&decision.sources);
-        let accepted = textmatch::prepare(&decision.targets);
-        for (page, r) in doc.iter_regions() {
-            // A speaker label attributes the line. Only words in the bubble need translation.
-            if !regions::translatable(r, doc.policy())
-                || r.target_text.trim().is_empty()
-                || !mentions(&r.source_text)
-                || accepted(&r.target_text)
-            {
-                continue;
-            }
-            visit(
-                page,
-                Drift {
-                    region: r.id.clone(),
-                    term: decision.term.into(),
-                    expected: decision.target.into(),
-                    actual: r.target_text.clone(),
-                },
-            );
+    let mut decisions = locked_entries(doc)?;
+    let canonical: BTreeSet<_> = decisions.iter().map(|d| d.term.trim()).collect();
+    let mut owners = BTreeMap::<String, Vec<usize>>::new();
+    for (index, decision) in decisions.iter().enumerate() {
+        for alias in &decision.sources[1..] {
+            owners.entry(alias.clone()).or_default().push(index);
         }
     }
+    // A canonical mention always has its own decision. For a shared nickname,
+    // require one approved rendering without assigning the line to either speaker.
+    for decision in &mut decisions {
+        decision.sources.retain(|name| {
+            name == decision.term.trim()
+                || (!canonical.contains(name.as_str()) && owners[name].len() == 1)
+        });
+        check_mentions(doc, decision, &mut visit);
+    }
+    for (alias, indices) in owners {
+        if indices.len() < 2 || canonical.contains(alias.as_str()) {
+            continue;
+        }
+        let targets: Vec<_> = indices
+            .iter()
+            .flat_map(|&i| decisions[i].targets.iter().cloned())
+            .collect();
+        let expected = indices
+            .iter()
+            .map(|&i| decisions[i].target)
+            .collect::<Vec<_>>()
+            .join(" / ");
+        let shared = Decision {
+            term: &alias,
+            target: &expected,
+            sources: vec![alias.clone()],
+            targets,
+        };
+        check_mentions(doc, &shared, &mut visit);
+    }
     Ok(())
+}
+
+fn check_mentions(
+    doc: &ComicDocument,
+    decision: &Decision<'_>,
+    visit: &mut impl FnMut(&crate::PageRecord, Drift),
+) {
+    let mentions = textmatch::prepare(&decision.sources);
+    let accepted = textmatch::prepare(&decision.targets);
+    for (page, r) in doc.iter_regions() {
+        // A speaker label attributes the line. Only words in the bubble need translation.
+        if !regions::translatable(r, doc.policy())
+            || r.target_text.trim().is_empty()
+            || !mentions(&r.source_text)
+            || accepted(&r.target_text)
+        {
+            continue;
+        }
+        visit(
+            page,
+            Drift {
+                region: r.id.clone(),
+                term: decision.term.into(),
+                expected: decision.target.into(),
+                actual: r.target_text.clone(),
+            },
+        );
+    }
 }
 pub fn validate(value: &Value) -> Result<ir::Fields, IrError> {
     let invalid = |why: &str| IrError::refused("invalid_glossary", why);
@@ -363,7 +406,12 @@ pub fn set_entry(doc: &mut ComicDocument, term: &str, value: &Value) -> Result<b
     approved(term, &old)?;
     // Keep the stored list and revision if the edit only repeats accepted spellings.
     for key in ["aliases", "target_forms"] {
-        if !changes.contains_key(key) {
+        let Some(replacement) = changes.get(key) else {
+            continue;
+        };
+        // A removed form must stay removed even if it becomes the primary target today.
+        let supplied: BTreeSet<_> = forms_of(replacement).collect();
+        if forms_of(&before[key]).any(|form| !supplied.contains(form)) {
             continue;
         }
         let mut original = old.clone();
