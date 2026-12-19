@@ -55,7 +55,7 @@ version = "1.54"
 features = ["rt-multi-thread"]
 
 [dev-dependencies.zip]
-version = "9.9"
+version = "9.10"
 default-features = false
 features = ["deflate"]
 

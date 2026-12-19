@@ -361,6 +361,26 @@ pub fn set_entry(doc: &mut ComicDocument, term: &str, value: &Value) -> Result<b
         }
     }
     approved(term, &old)?;
+    // Keep the stored list and revision if the edit only repeats accepted spellings.
+    for key in ["aliases", "target_forms"] {
+        if !changes.contains_key(key) {
+            continue;
+        }
+        let mut original = old.clone();
+        if let Some(list) = before.get(key) {
+            original[key] = list.clone();
+        } else if let Some(fields) = original.as_object_mut() {
+            fields.remove(key);
+        }
+        let unchanged = if key == "aliases" {
+            forms(term, &original) == forms(term, &old)
+        } else {
+            target_forms(&original) == target_forms(&old)
+        };
+        if unchanged {
+            old = original;
+        }
+    }
     if old == before {
         return Ok(false);
     }

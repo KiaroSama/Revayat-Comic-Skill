@@ -4,6 +4,8 @@ updates:
     directory: /
     schedule:
       interval: daily
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 1
     groups:
       rust-crates:
@@ -13,6 +15,8 @@ updates:
     directory: /integrations/opencode
     schedule:
       interval: daily
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 1
     groups:
       adapter-checks:
@@ -22,6 +26,16 @@ updates:
     directory: /
     schedule:
       interval: daily
+    cooldown:
+      default-days: 7
     groups:
       actions:
         patterns: ["*"]
+
+  - package-ecosystem: pip
+    directory: /.github/scripts/openhands
+    schedule:
+      interval: daily
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 1

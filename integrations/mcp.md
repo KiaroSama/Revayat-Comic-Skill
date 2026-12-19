@@ -73,7 +73,7 @@ generated bundle, compare every member with its source and launch the extracted
 executable. Release jobs repeat the Windows check after signing.
 
 In the Linux x64 artifact job, `bash .github/scripts/mcp-validate.sh` checks
-the manifest with MCPB 2.1.2 and uses temporary profiles for Gemini CLI 0.73.0
-connection checks and Antigravity CLI 1.5.31 configuration discovery. These
+the manifest with MCPB 2.1.2 and uses temporary profiles for Gemini CLI 0.74.1
+connection checks and Antigravity CLI 1.6.1 configuration discovery. These
 checks do not exercise the Claude Desktop or Zed interfaces. No hosted OCR,
 translation request or interactive account is part of this check.

@@ -6,11 +6,12 @@
 
 **ترجمهٔ مانگا، مانهوا، مانهوای چینی و کمیک به فارسی، و تحویل CBZ یا PDF بی‌افت با اثبات دست‌نخوردگی نقاشی صفحه.**
 
-[![وضعیت گردش‌کار CI در GitHub Actions](https://github.com/KiaroSama/Revayat-Comic-Skill/actions/workflows/ci.yml/badge.svg?branch=main)](.github/workflows/ci.yml)
+[![وضعیت آزمون‌ها](https://img.shields.io/github/actions/workflow/status/KiaroSama/Revayat-Comic-Skill/ci.yml?branch=main&style=flat-square&color=0369a1)](https://github.com/KiaroSama/Revayat-Comic-Skill/actions/workflows/ci.yml)
+[![پوشش تابع‌ها](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.github.com%2Frepos%2FKiaroSama%2FRevayat-Comic-Skill%2Fcommits%2Fmain%2Fstatus&query=%24.statuses%5B%3F%28%40.context%3D%3D%22coverage%22%29%5D.description&label=coverage&style=flat-square&color=047857)](https://github.com/KiaroSama/Revayat-Comic-Skill/actions/workflows/ci.yml)
+[![بررسی اطلاعات محرمانه](https://img.shields.io/github/actions/workflow/status/KiaroSama/Revayat-Comic-Skill/gitleaks.yml?branch=main&event=push&style=flat-square&color=be123c)](https://github.com/KiaroSama/Revayat-Comic-Skill/actions/workflows/gitleaks.yml)
 [![مجوز GPL نسخهٔ ۳ یا بالاتر](https://img.shields.io/badge/license-GPL--3.0-2563eb?style=flat-square)](LICENSE)
 [![آخرین برچسب نسخه در گیت‌هاب](https://img.shields.io/github/v/tag/KiaroSama/Revayat-Comic-Skill?style=flat-square&color=ea580c)](#releases-and-tags)
 [![آخرین انتشار گیت‌هاب](https://img.shields.io/github/v/release/KiaroSama/Revayat-Comic-Skill?style=flat-square&color=dc2626)](https://github.com/KiaroSama/Revayat-Comic-Skill/releases)
-[![آزمون‌های خودکار ورک‌اسپیس Cargo](https://img.shields.io/badge/tests-Cargo%20workspace-0d9488?style=flat-square)](#توسعه)
 [![نسخهٔ ثابت Rust 1.100.1](https://img.shields.io/badge/Rust-1.100.1-8b5cf6?style=flat-square)](rust-toolchain.toml)
 [![پلتفرم‌های پشتیبانی‌شده: لینوکس و ویندوز ۶۴ بیتی](https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%28x64%20%7C%20arm64%29-0891b2?style=flat-square)](.github/workflows/ci.yml)
 [![نصب افزونه یا برنامهٔ خط فرمان](https://img.shields.io/badge/install-plugins%20%7C%20CLI%20binary-4f46e5?style=flat-square)](#نصب)
@@ -262,8 +263,10 @@ cargo install --path rust/revayat-comic-cli --locked --root . --no-track
 </div>
 
 ```powershell
-gh workflow run ci.yml --ref main
+gh workflow run ci.yml --ref main -f compare_release=true
 ```
+
+‏⁧در لینوکس x64، آزمون‌ها باید بیش از ۸۵ درصد تابع‌های کل پروژه را اجرا کنند. گزارش CI پوشش خط‌ها و تابع‌ها را جداگانه نشان می‌دهد. نصب و حذف افزونهٔ OpenHands هم در هر دو سطح کاربر و پروژه بررسی می‌شود.⁩
 
 <div dir="rtl">
 

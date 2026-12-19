@@ -7,7 +7,7 @@ no servers and registers no hooks.
 
 ## Install the portable plugin
 
-Hermes Agent 1.0.4 reads the root `plugin.json` and the immediate children of
+Hermes Agent 1.0.7 reads the root `plugin.json` and the immediate children of
 `skills/`. This directory contains only the guide. Review the source before
 enabling the plugin.
 

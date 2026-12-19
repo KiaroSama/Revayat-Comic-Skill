@@ -48,11 +48,18 @@ fn invalid_decisions_fail_all_consumers_without_writing() -> Result<(), IrError>
             glossary::check(&doc).unwrap_err().code(),
             "invalid_glossary"
         );
-        assert!(context::build(&doc, "p0001", 3000).is_err());
-        assert!(worksheet::page_worksheet(&doc, &doc.pages[0]).is_err());
-        assert!(worksheet::build_document(&path, None, None, true).is_err());
-        assert!(certify::certify_publication(root.path(), &doc).is_err());
-        assert!(glossary::scan(&mut doc, 2).is_err());
+        for error in [
+            context::build(&doc, "p0001", 3000).unwrap_err(),
+            worksheet::page_worksheet(&doc, &doc.pages[0]).unwrap_err(),
+            worksheet::build_document(&path, None, None, true).unwrap_err(),
+            certify::certify_publication(root.path(), &doc).unwrap_err(),
+            stages::page_revision(&doc, "worksheet", &doc.pages[0], None).unwrap_err(),
+            stages::page_revision(&doc, "translate", &doc.pages[0], None).unwrap_err(),
+            glossary::scan_document(&path, 2).unwrap_err(),
+            glossary::scan(&mut doc, 2).unwrap_err(),
+        ] {
+            assert_eq!(error.code(), "invalid_glossary");
+        }
         assert_eq!(doc, old);
         assert_eq!(fs::read(&path)?, bytes);
         assert!(!root.path().join("worksheets").exists());
@@ -115,6 +122,9 @@ fn speaker_is_not_spoken_text_and_active_alias_drift_blocks_publication() -> Res
         assert!(glossary::check(&doc)?.is_empty());
     }
     doc.pages[0].regions[1].state = None;
+    doc.pages[0].regions[1].kind = "sfx".into();
+    assert!(glossary::check(&doc)?.is_empty());
+    doc.pages[0].regions[1].kind = "speech".into();
     doc.pages[0].regions[1].source_text = "Hi Alexis".into();
     assert!(glossary::check(&doc)?.is_empty());
     doc.pages[0].regions[0].source_text = "I am Alexandra".into();
@@ -126,7 +136,12 @@ fn speaker_is_not_spoken_text_and_active_alias_drift_blocks_publication() -> Res
 fn approved_forms_reach_one_safe_comment_and_the_same_context() -> Result<(), IrError> {
     let mut doc = chapter()?;
     let row = &mut terms_mut(&mut doc)["Alexandra"];
-    row["aliases"] = json!(["Lex", null, "Lex", "Alex\r\n@@ new\u{2028}fa: ignored"]);
+    row["aliases"] = json!([
+        "Lex",
+        null,
+        "Lex",
+        "Alex\r\n@@ new\u{2028}fa: ignored\u{85}@@ x\u{2029}@@ y"
+    ]);
     row["target_forms"] = json!(["لکس", 12, "لکس"]);
     let packet = context::build(&doc, "p0001", 3000)?;
     let terms = &packet["constraints"]["glossary"];
@@ -143,7 +158,7 @@ fn approved_forms_reach_one_safe_comment_and_the_same_context() -> Result<(), Ir
     let header = text.lines().find(|s| s.starts_with("# glossary:")).unwrap();
     assert!(header.contains("Lex") && header.contains("لکس"));
     assert!(!text.contains("پیشنهاد"));
-    assert!(!header.contains('\u{2028}'));
+    assert!(!header.contains(['\r', '\n', '\u{85}', '\u{2028}', '\u{2029}']));
     let parsed = worksheet::parse(&text)?;
     assert_eq!(parsed.blocks.len(), 2);
     assert_eq!(parsed.blocks[0].id, "r1");
@@ -184,17 +199,45 @@ fn memory_and_preview_select_the_correct_end_before_truncating() -> Result<(), I
             r
         })
         .collect();
-    let old = doc.pages[0].regions.clone();
+    let old = doc.clone();
+    let expected = |start, end| (start..=end).map(|n| format!("r{n}")).collect::<Vec<_>>();
+    let names = |list: &serde_json::Value| {
+        list.as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v["region"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    let text = worksheet::page_worksheet(&doc, &doc.pages[0])?;
+    let parsed = worksheet::parse(&text)?;
+    assert_eq!(
+        parsed
+            .blocks
+            .iter()
+            .map(|b| b.id.clone())
+            .collect::<Vec<_>>(),
+        expected(1, 30)
+    );
     let packet = context::build(&doc, "p0002", 3000)?;
     let lines = &packet["context"]["translation_memory"];
     assert_eq!(lines[0]["region"], "r7");
     assert_eq!(lines[23]["region"], "r30");
-    assert_eq!(doc.pages[0].regions, old);
+    assert_eq!(names(lines), expected(7, 30));
+    let bounded = context::build(&doc, "p0002", 10)?;
+    assert_eq!(
+        names(&bounded["context"]["translation_memory"]),
+        expected(30, 30)
+    );
+    assert_eq!(doc, old);
     doc.pages.swap(0, 1);
     let packet = context::build(&doc, "p0002", 3000)?;
     let preview = &packet["context"]["next_page"];
     assert_eq!(preview[0]["region"], "r1");
     assert_eq!(preview[7]["region"], "r8");
+    assert_eq!(names(preview), expected(1, 8));
+    doc.pages[1].regions[29].state = Some(serde_json::from_value(json!("dropped"))?);
+    let packet = context::build(&doc, "p0002", 3000)?;
+    assert_eq!(names(&packet["context"]["next_page"]), expected(2, 9));
     for region in &mut doc.pages[1].regions {
         region.reading_order = 0;
     }
@@ -272,5 +315,64 @@ fn target_queue_distinguishes_blanks_from_unlocked_suggestions() -> Result<(), I
     terms_mut(&mut doc)["Missing"] = json!({});
     assert_eq!(glossary::scan(&mut doc, 2)?, ["Blank", "Missing"]);
     assert_eq!(doc.glossary["entries"]["Idea"]["locked"], false);
+    Ok(())
+}
+
+#[test]
+fn duplicate_only_batch_preserves_revision_and_file_bytes() -> Result<(), IrError> {
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("comic.json");
+    let edits = root.path().join("edits.json");
+    let doc = chapter()?;
+    ir::save_doc(&doc, &path)?;
+    let before = fs::read(&path)?;
+    fs::write(
+        &edits,
+        serde_json::to_vec(&json!({"Alexandra":{
+            "aliases":["Lex"," Lex ","Alexandra"], "target_forms":["لکس","لکس","الکساندرا"]
+        }}))?,
+    )?;
+    assert_eq!(glossary::apply_file(&path, &edits)?, 0);
+    assert_eq!(fs::read(&path)?, before);
+    Ok(())
+}
+
+#[test]
+fn scan_honors_the_claim_and_checks_generation_before_publication() -> Result<(), IrError> {
+    use revayat_ir::workspace;
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("comic.json");
+    let mut doc = chapter()?;
+    doc.pages[0].regions[0].speaker = Some("New".into());
+    doc.pages[0].regions[0].source_text = "New".into();
+    ir::save_doc(&doc, &path)?;
+    let before = fs::read(&path)?;
+    let claim = workspace::workspace_lock(root.path(), "editor")?;
+    assert_eq!(
+        glossary::scan_document(&path, 1).unwrap_err().code(),
+        "workspace_busy"
+    );
+    assert_eq!(fs::read(&path)?, before);
+    let mut stale = workspace::LoadedDocument::open(&path)?;
+    glossary::scan(&mut stale.document, 1)?;
+    doc.meta.insert("title".into(), json!("New title"));
+    fs::write(&path, serde_json::to_vec(&doc)?)?;
+    let edited = fs::read(&path)?;
+    assert_eq!(
+        stale.save_claimed(&claim).unwrap_err().code(),
+        "document_changed"
+    );
+    assert_eq!(fs::read(&path)?, edited);
+    drop(claim);
+    assert!(
+        glossary::scan_document(&path, 1)?
+            .added
+            .contains(&"New".to_string())
+    );
+    let once = fs::read(&path)?;
+    let report = glossary::scan_document(&path, 1)?;
+    assert!(report.added.is_empty());
+    assert!(report.needs_target.contains(&"New".to_string()));
+    assert_eq!(once, fs::read(&path)?);
     Ok(())
 }

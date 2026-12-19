@@ -66,11 +66,11 @@ check_skill() {
 
 case "${2:?Select one host}" in
 current)
-echo "OpenCode 2.5.1 on Linux x64, project plugin"
+echo "OpenCode 2.6.5 on Linux x64, project plugin"
 profile="$scratch/home/current"
 mkdir "$profile"
-opencode 'https://registry.npmjs.org/@opencode/cli-linux-x64/-/cli-linux-x64-2.5.1.tgz' v2 \
-  'U0NG5ofVscMnoZoDas9NUfZ+6dDc26Tm1yhBBpcR2LioteLzy4dyKjxYVFTFjS0UinqiKLn0iJfbDzG4XUONjg=='
+opencode 'https://registry.npmjs.org/@opencode/cli-linux-x64/-/cli-linux-x64-2.6.5.tgz' v2 \
+  '5BsJkHsxKG8kNRvc6vtNLAb1q5EYtJQbRKC7XaSTpuVmmKg8+8xTyBk/kDXnOoFEd1ihyn34S02mRgWzmgn9xg=='
 # A new standalone server can answer before the first plugin generation is
 # active. Keep a single authenticated loopback connection target per profile.
 timeout -k 5s 120s python -I -X utf8 - "$scratch/v2/package/bin/opencode" "$root" "$profile" <<'PY'
@@ -173,11 +173,11 @@ host "$scratch/v1/package/bin/opencode" debug skill --print-logs > removed.json
 jq -e 'all(.[]; .name != "revayat-comic")' removed.json >/dev/null
 ;;
 kiro)
-echo "Kiro CLI 3.10.3 on Linux x64, local Power"
+echo "Kiro CLI 3.13.0 on Linux x64, local Power"
 profile="$scratch/home/kiro"
 mkdir "$profile"
-download 'https://prod.download.cli.kiro.dev/stable/3.10.3/kirocli-x86_64-linux.zip' "$scratch/kiro.zip"
-printf '%s  %s\n' '046d199839e8b3f29b354b7f28ca3c863996d386a76b6c4f48a68248350096d1' \
+download 'https://prod.download.cli.kiro.dev/stable/3.13.0/kirocli-x86_64-linux.zip' "$scratch/kiro.zip"
+printf '%s  %s\n' '19440f0d36c9812a8707687c57f35bce4568d2d4cec5ef7d2e078c89f8b77cd4' \
   "$scratch/kiro.zip" | sha256sum -c -
 unzip -q "$scratch/kiro.zip" kirocli/bin/kiro-cli -d "$scratch"
 kiro="$scratch/kirocli/bin/kiro-cli"

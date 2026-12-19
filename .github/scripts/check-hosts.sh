@@ -47,8 +47,8 @@ claude plugin marketplace remove revayat-comic-skill
 ;;
 cline)
 # Use Cline's Agent Plugins search path, separate from its executable plugins.
-echo "Cline Core 0.2.2 / Agent Plugins discovery and rollback"
-npm install --prefix "$scratch" --ignore-scripts --no-save --no-fund --no-audit @cline/core@0.2.2
+echo "Cline Core 0.2.3 / Agent Plugins discovery and rollback"
+npm install --prefix "$scratch" --ignore-scripts --no-save --no-fund --no-audit @cline/core@0.2.3
 cat > "$scratch/discover.mts" <<'CLINE'
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -103,11 +103,11 @@ mv "$active" "$scratch/removed"
 cline_listing removed
 ;;
 vtcode)
-echo "VT Code 0.191.1 / portable plugin"
+echo "VT Code 0.192.3 / portable plugin"
 curl --fail --silent --show-error --location --retry 2 --max-time 120 --proto '=https' \
-    'https://github.com/vinhnx/VTCode/releases/download/0.191.1/vtcode-0.191.1-x86_64-unknown-linux-gnu.tar.gz' \
+    'https://github.com/vinhnx/VTCode/releases/download/0.192.3/vtcode-0.192.3-x86_64-unknown-linux-gnu.tar.gz' \
     --output "$scratch/vtcode.tar.gz"
-printf '%s  %s\n' 9a4e72f31d42307bd9b9ca66aaae11bcf83784a5dc34955c1d182a9784a421d1 \
+printf '%s  %s\n' a3753739df8de9ef5c0edaab9d8e633e054748976eed917aa18b23c6e66ef9db \
     "$scratch/vtcode.tar.gz" | sha256sum -c -
 mkdir "$scratch/vt"
 tar -xzf "$scratch/vtcode.tar.gz" -C "$scratch/vt"
@@ -147,9 +147,9 @@ remaining=$(vt_plugins list)
 ;;
 hermes)
 # Load the official Hermes compatibility module without starting a model session.
-echo "Hermes Agent 1.0.4 / Agent Plugins loader"
-git clone --quiet --depth=1 --branch v1.0.4 https://github.com/NousResearch/hermes-agent.git "$scratch/hermes"
-[[ $(git -C "$scratch/hermes" rev-parse HEAD) == 3158e0779add50282a6fa69e16e4eb2a26a9a623 ]]
+echo "Hermes Agent 1.0.7 / Agent Plugins loader"
+git clone --quiet --depth=1 --branch v1.0.7 https://github.com/NousResearch/hermes-agent.git "$scratch/hermes"
+[[ $(git -C "$scratch/hermes" rev-parse HEAD) == 364f6582025d4c9c85690e1030924699f175b02d ]]
 # Only the YAML reader is needed for portable skills. Use its pure Python wheel.
 python3 -m pip install --disable-pip-version-check --no-deps --only-binary=:all: \
     --target "$scratch/yaml" --require-hashes -r /dev/stdin <<'REQUIREMENTS'

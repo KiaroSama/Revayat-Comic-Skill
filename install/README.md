@@ -32,13 +32,14 @@ Version pins below apply to the host checks, not to the CLI's runtime.
 
 | Client or package | Hosted environment and check | What still needs a client session |
 | --- | --- | --- |
-| Claude Code 2.1.347, Antigravity 1.5.31 | Ubuntu x64, Claude directory validation, marketplace install and removal, native Antigravity validation | Trust prompts and activation |
-| Cline Core 0.2.2 | Ubuntu x64, SDK discovery, full instructions, resources, upgrade, disable, restore and removal | IDE activation |
-| VT Code 0.191.1 | Ubuntu x64, native validation and installation, one discovered skill, comparison of all skill files, upgrade, rollback and removal | Interactive skill use |
-| Hermes 1.0.4, Pi 1.10.0 | Ubuntu x64, upstream portable loader and fresh Pi resource listing with install and removal | Interactive commands |
-| OpenCode 2.5.1 and 1.19.6 | Ubuntu x64, project API and legacy debug listing from another directory | Model invocation |
-| Kiro CLI 3.10.3, Muse Code 1.4.28-R10562.1 | Ubuntu x64, local Power and generated catalog in isolated profiles | Editor activation |
-| Gemini CLI 0.73.0 | Ubuntu x64, link a local extension, replace a customized copy with the extracted release, check the skill listing, references and fonts, roll back and unlink | Interactive trust prompts and model invocation |
+| Claude Code 2.1.353, Antigravity 1.6.1 | Ubuntu x64, Claude directory validation, marketplace install and removal, native Antigravity validation | Trust prompts and activation |
+| OpenHands SDK 1.73.1 | Ubuntu x64, native user and project discovery, complete skill text, every resource, upgrade, rollback and removal | Interactive conversations |
+| Cline Core 0.2.3 | Ubuntu x64, SDK discovery, full instructions, resources, upgrade, disable, restore and removal | IDE activation |
+| VT Code 0.192.3 | Ubuntu x64, native validation and installation, one discovered skill, comparison of all skill files, upgrade, rollback and removal | Interactive skill use |
+| Hermes 1.0.7, Pi 1.10.0 | Ubuntu x64, upstream portable loader and fresh Pi resource listing with install and removal | Interactive commands |
+| OpenCode 2.6.5 and 1.19.6 | Ubuntu x64, project API and legacy debug listing from another directory | Model invocation |
+| Kiro CLI 3.13.0, Muse Code 1.4.28-R10562.1 | Ubuntu x64, local Power and generated catalog in isolated profiles | Editor activation |
+| Gemini CLI 0.74.1 | Ubuntu x64, link a local extension, replace a customized copy with the extracted release, check the skill listing, references and fonts, roll back and unlink | Interactive trust prompts and model invocation |
 | Desktop, Gemini, Zed and Antigravity | [Protocol and client checks](../integrations/mcp.md#what-the-hosted-checks-cover) | Desktop and Zed user interfaces |
 | Standalone installer | Windows and Linux on x64 and arm64, 22 host names in both scopes, including upgrade, rollback and removal. Linux x64 also exercises the portable archive. | Other clients' own plugin loaders |
 
@@ -99,7 +100,7 @@ hermes plugins enable revayat-comic
 ```
 
 See [installation and removal in Hermes](../.hermes-plugin/INSTALL.md).
-Hermes v1.0.4 loads the [Agent Plugins manifest](../plugin.json) directly.
+Hermes v1.0.7 loads the [Agent Plugins manifest](../plugin.json) directly.
 Its loader reads the top-level skill and requires string values in
 `metadata`. In a new session, check `skills_list` and open
 `skill_view("revayat-comic:revayat-comic")`. The plugin registers no hooks
@@ -144,8 +145,8 @@ Review the folder before placing it there and avoid a second standalone copy.
 | Client | Discovery and scope |
 | --- | --- |
 | [Cline Core](https://github.com/cline/cline/blob/v4.1.28/sdk/packages/core/src/extensions/agent-plugin/loader.ts) | The SDK scans the user directory. Expect one plugin and one main skill. The separate `--agent cline` installer writes a standalone skill. |
-| [VT Code](https://github.com/vinhnx/VTCode/blob/0.191.1/docs/user-guide/agent-plugins.md) | For a project only, place the folder at `<project>/.agents/plugins/revayat-comic/`. For a user install, follow the [VT Code commands](#vt-code) below. |
-| [OpenHands SDK](https://github.com/OpenHands/software-agent-sdk/blob/v1.71.1/openhands-sdk/openhands/sdk/plugin/discovery.py) | For a project-only install, use `<project>/.agents/plugins/revayat-comic/` instead. Start a new conversation from that project. |
+| [VT Code](https://github.com/vinhnx/VTCode/blob/0.192.3/docs/user-guide/agent-plugins.md) | For a project only, place the folder at `<project>/.agents/plugins/revayat-comic/`. For a user install, follow the [VT Code commands](#vt-code) below. |
+| [OpenHands SDK](https://github.com/OpenHands/software-agent-sdk/blob/v1.73.1/openhands-sdk/openhands/sdk/plugin/discovery.py) | For a project-only install, use `<project>/.agents/plugins/revayat-comic/` instead. Start a new conversation from that project. |
 | [Goose](https://github.com/block/goose/blob/v1.63.0/documentation/docs/guides/context-engineering/plugins.md#plugin-locations) | The project directory works here too. Update manually copied folders yourself. A recursive listing may also show the voice guides. |
 | [Command Code](https://commandcode.ai/docs/plugins) | Run `cmd plugins list`. For a private copy outside the shared directory, use `cmd plugins add ./revayat-comic` from the extracted directory's parent. Remove that copy with `cmd plugins remove revayat-comic`. |
 
@@ -154,6 +155,17 @@ search path, put the verified replacement at the same path and reopen.
 Check that the main skill reaches step 11 and opens `references/delivery.md`
 and `assets/fonts/Vazir-Regular.ttf`. To restore, swap the saved directory
 back. To remove a manual copy, move it outside the search path and restart.
+
+### OpenHands SDK
+
+Extract the portable plugin into exactly one of two directories.
+Use `~/.agents/plugins/revayat-comic/` for your user or
+`<project>/.agents/plugins/revayat-comic/` for one project. The directory
+must contain `plugin.json` and `skills/`. Start a fresh conversation.
+The [host check](../.github/scripts/openhands/check.sh) calls
+`openhands.sdk.plugin.discovery.load_available_plugins` in strict mode.
+It compares the loaded body and the entire resource inventory, then restores
+a customized copy and checks removal. No extra skill registration is needed.
 
 ### VT Code
 

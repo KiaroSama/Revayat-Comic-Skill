@@ -69,7 +69,7 @@ jobs:
           package-manager-cache: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          # Hermes 1.0.4 requires Python below 3.15.
+          # Hermes 1.0.7 requires Python below 3.15.
           python-version: '3.14.11'
       - name: Check the OpenCode adapter for both loader versions
         working-directory: integrations/opencode
@@ -81,7 +81,7 @@ jobs:
           CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
         run: |
           npm install --prefix "$RUNNER_TEMP/claude" --no-save --no-audit --no-fund --ignore-scripts \
-            @anthropic-ai/claude-code-linux-x64@2.1.347
+            @anthropic-ai/claude-code-linux-x64@2.1.353
           export PATH="$RUNNER_TEMP/claude/node_modules/@anthropic-ai/claude-code-linux-x64:$PATH"
           claude plugin validate .
           echo "$RUNNER_TEMP/claude/node_modules/@anthropic-ai/claude-code-linux-x64" >> "$GITHUB_PATH"
@@ -185,11 +185,30 @@ jobs:
         if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
         run: bash integrations/opencode/verify-hosts.sh "$PORTABLE" kiro
 
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12.16'
+      - name: Verify the OpenHands SDK in both scopes
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          HOME=$(mktemp -d "$RUNNER_TEMP/openhands.XXXXXXXX")
+          export HOME
+          python -m venv "$HOME/sdk"
+          source "$HOME/sdk/bin/activate"
+          python -m pip install --only-binary=:all: -r .github/scripts/openhands/requirements.txt
+          bash .github/scripts/openhands/check.sh "$PORTABLE"
+
   workspace:
     name: Rust workspace (${{ matrix.platform }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 35
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      statuses: write
     env:
+      RUST_TARGET: ${{ matrix.target }}
       BIN_NAME: ${{ matrix.bin }}
     strategy:
       fail-fast: false
@@ -220,16 +239,33 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy --target "${{ matrix.target }}"
+          rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy --target "$RUST_TARGET"
           rustup default 1.100.1
           rustc --version | grep -E '^rustc 1\.100\.1 '
       - name: Lint workspace
         shell: bash
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Test workspace
-        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' && matrix.platform != 'linux-x64' }}
         shell: bash
         run: cargo test --workspace --no-fail-fast --locked
+      - name: Test workspace and measure function coverage
+        id: coverage
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' && matrix.platform == 'linux-x64' }}
+        shell: bash
+        run: bash .github/scripts/coverage.sh
+      - name: Publish measured coverage on main
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.coverage.outputs.percent != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PERCENT: ${{ steps.coverage.outputs.percent }}
+          RESULT: ${{ steps.coverage.outcome }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" --silent \
+            -f context=coverage -f state="$RESULT" -f description="$PERCENT" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
       - name: Build and stage the release binary
         shell: bash
         run: |
@@ -241,9 +277,9 @@ jobs:
           fi
           release_target=$(mktemp -d "$RUNNER_TEMP/revayat-release-target.XXXXXX")
           trap 'rm -rf -- "$release_target"' EXIT
-          cargo build --release --locked -p revayat-comic-cli --target "${{ matrix.target }}" --target-dir "$release_target"
+          cargo build --release --locked -p revayat-comic-cli --target "$RUST_TARGET" --target-dir "$release_target"
           mkdir -p bin
-          mv "$release_target/${{ matrix.target }}/release/$BIN_NAME" "bin/$BIN_NAME"
+          mv "$release_target/$RUST_TARGET/release/$BIN_NAME" "bin/$BIN_NAME"
           cd bin
           sha256sum --binary -- "$BIN_NAME" > "$BIN_NAME.sha256"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

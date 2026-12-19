@@ -19,15 +19,15 @@ jq --arg binary "$binary" '.mcpServers["revayat-comic"].command = $binary' \
   "$repo/integrations/antigravity/mcp_config.example.json" > "$HOME/.gemini/config/mcp_config.json"
 cd "$work/پروژه آزمایشی"
 timeout -k 10s 150s npm install --prefix "$work/tools" --ignore-scripts --no-save --no-audit --no-fund \
-  @anthropic-ai/mcpb@2.1.2 @google/gemini-cli@0.73.0
+  @anthropic-ai/mcpb@2.1.2 @google/gemini-cli@0.74.1
 tools="$work/tools/node_modules/.bin"
 timeout -k 5s 30s "$tools/mcpb" validate "$repo/integrations/claude-desktop/manifest.json"
 # Restrict workspace trust to this invocation in the empty test directory.
 GEMINI_CLI_TRUST_WORKSPACE=true timeout -k 5s 60s "$tools/gemini" mcp list </dev/null 2>&1 | tee "$work/gemini-list"
 grep -E 'revayat-comic: .*serve --stdio .*Connected' "$work/gemini-list"
 
-url=https://github.com/google-antigravity/antigravity-cli/releases/download/1.5.31/agy_cli_linux_x64.tar.gz
-digest=5aa8b7ef5fe9c5d008bfceeb9db6ad9519f5a4be4b32d15711e5991e9138d076
+url=https://github.com/google-antigravity/antigravity-cli/releases/download/1.6.1/agy_cli_linux_x64.tar.gz
+digest=773d7e6bdcd48d5d522e09ffa100b56d3247a95d570f41ad72fe4ce4dd2f963b
 curl --proto '=https' --retry 2 --retry-max-time 120 --max-time 90 -fsSL "$url" -o "$work/agy.tar.gz"
 printf '%s  %s\n' "$digest" "$work/agy.tar.gz" | sha256sum --check --strict
 tar -xOzf "$work/agy.tar.gz" antigravity > "$work/agy"

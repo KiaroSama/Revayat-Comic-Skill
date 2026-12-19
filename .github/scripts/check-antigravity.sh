@@ -6,9 +6,9 @@ trap 'rm -rf -- "$scratch"' EXIT
 export HOME="$scratch/home" XDG_CONFIG_HOME="$scratch/config" XDG_CACHE_HOME="$scratch/cache"
 mkdir "$HOME"
 curl --proto '=https' --retry 3 --max-time 180 -fsSL \
-    https://github.com/google-antigravity/antigravity-cli/releases/download/1.5.31/agy_cli_linux_x64.tar.gz \
+    https://github.com/google-antigravity/antigravity-cli/releases/download/1.6.1/agy_cli_linux_x64.tar.gz \
     -o "$scratch/cli.tar.gz"
-printf '%s  %s\n' 5aa8b7ef5fe9c5d008bfceeb9db6ad9519f5a4be4b32d15711e5991e9138d076 "$scratch/cli.tar.gz" | sha256sum -c -
+printf '%s  %s\n' 773d7e6bdcd48d5d522e09ffa100b56d3247a95d570f41ad72fe4ce4dd2f963b "$scratch/cli.tar.gz" | sha256sum -c -
 tar -xzf "$scratch/cli.tar.gz" -C "$scratch" antigravity
 unzip -q dist/*-antigravity.zip -d "$scratch/نسخه آزمایشی"
 cd "$scratch/نسخه آزمایشی/revayat-comic"
