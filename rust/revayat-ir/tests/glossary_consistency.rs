@@ -138,11 +138,10 @@ fn approved_forms_reach_one_safe_comment_and_the_same_context() -> Result<(), Ir
     let row = &mut terms_mut(&mut doc)["Alexandra"];
     row["aliases"] = json!([
         "Lex",
-        null,
         "Lex",
         "Alex\r\n@@ new\u{2028}fa: ignored\u{85}@@ x\u{2029}@@ y"
     ]);
-    row["target_forms"] = json!(["لکس", 12, "لکس"]);
+    row["target_forms"] = json!(["لکس", "لکس"]);
     let packet = context::build(&doc, "p0001", 3000)?;
     let terms = &packet["constraints"]["glossary"];
     assert_eq!(
@@ -260,8 +259,10 @@ fn alternative_edits_change_revisions_without_a_version_bump() -> Result<(), IrE
         terms_mut(&mut doc)["Alexandra"]["target_forms"] = json!(["لکس", "ال"]);
         let accepted = revision(&doc)?;
         assert_ne!(revised, accepted);
-        terms_mut(&mut doc)["Alexandra"]["target_forms"] = json!(["لکس", "ال", "ال", null]);
+        terms_mut(&mut doc)["Alexandra"]["target_forms"] = json!(["لکس", "ال", "ال"]);
         assert_eq!(accepted, revision(&doc)?);
+        terms_mut(&mut doc)["Alexandra"]["target_forms"] = json!(["لکس", "ال", null]);
+        assert_eq!(revision(&doc).unwrap_err().code(), "invalid_glossary");
         doc = chapter()?;
     }
     Ok(())
@@ -449,6 +450,7 @@ fn locked_glossary_contract() -> Result<(), IrError> {
     let mut doc = ComicDocument::default();
     for (key, value) in [
         ("aliases", json!("invalid")),
+        ("aliases", json!(["Hello", null])),
         ("target_forms", json!(["سلام", 12])),
     ] {
         doc.glossary.insert(

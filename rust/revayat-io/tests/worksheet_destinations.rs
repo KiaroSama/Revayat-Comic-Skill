@@ -133,19 +133,20 @@ fn linked_chapters_protect_both_the_actual_relative_tree_and_the_default_alias()
     symlink("work/comic.json", &chapter)?;
     let drafts = revayat_ir::worksheet::build_document(&chapter, None, None, false)?;
     assert_eq!(drafts.len(), 1);
-    let replies = root.join("replies");
+    let replies = work.join("replies");
+    let legacy_replies = root.join("replies");
     assert_eq!(drafts[0].parent(), Some(replies.as_path()));
     let before = fs::read(&drafts[0])?;
     let original = fs::read(&chapter)?;
     expect_overlap(export_review_document(
         &chapter,
-        &work.join("replies/notes.docx"),
+        &legacy_replies.join("notes.docx"),
     ));
     expect_overlap(export_review_document(
         &chapter,
         &archive.join("notes.docx"),
     ));
-    assert!(!work.join("replies").exists());
+    assert!(!legacy_replies.exists());
     assert_eq!(fs::read_dir(archive)?.count(), 0);
     let blocked = replies.join("notes.docx");
     let book = root.join("previous.cbz");
@@ -165,6 +166,7 @@ fn linked_chapters_protect_both_the_actual_relative_tree_and_the_default_alias()
     expect_overlap(pair(&book, &blocked));
     expect_overlap(pair(&replies.join("book.cbz"), &safe));
     expect_overlap(pair(&replies, &safe));
+    expect_overlap(pair(&legacy_replies, &safe));
     assert!(!safe.exists());
     assert_eq!(fs::read(&book)?, b"previous comic");
     assert_eq!(fs::read(&chapter)?, original);

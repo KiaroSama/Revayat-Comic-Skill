@@ -1,5 +1,7 @@
 use super::*;
 
+const COMPACT_REPAIR_SIDE: u32 = 220;
+
 pub(super) fn local_ring_fill(
     page: &RgbImage,
     mask: &RegionMask,
@@ -192,7 +194,7 @@ impl TexturedRingEligibility {
             .max()
             .zip(side_means.iter().min())
             .is_some_and(|(&hi, &lo)| hi.saturating_sub(lo) <= 28);
-        let wide = b.width() > 220 || b.height() > 220;
+        let wide = b.width().max(b.height()) > COMPACT_REPAIR_SIDE;
         let edge_count = edges.into_iter().flatten().sum::<u64>();
         // Sparse dots can cover only 10% of the paper. Demand stronger distribution on a flat median.
         let density = if flat * 100 >= count * 62 { 8 } else { 9 };
@@ -268,7 +270,11 @@ pub(super) fn continue_art_edges(crop: &RgbImage, mask: &GrayImage, paint: &mut 
                     *run = (left, right);
                 }
                 let (left, right) = *run;
-                if left == 0 || right == width {
+                // shortcut: long runs use diffusion, revisit when surface continuity can be verified.
+                if left == 0
+                    || right == width
+                    || (right - left).max(y - start) > COMPACT_REPAIR_SIDE
+                {
                     continue;
                 }
                 let (a, b) = (color(left - 1, i), color(right, i));

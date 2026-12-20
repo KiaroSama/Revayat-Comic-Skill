@@ -1,4 +1,4 @@
-# Revayat Comic CLI 2.5.1
+# Revayat Comic CLI 2.5.2
 
 ## Before import
 

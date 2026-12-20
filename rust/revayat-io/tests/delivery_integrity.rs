@@ -312,7 +312,8 @@ fn paired_journal_refuses_a_document_edited_during_staging() -> Result {
         .insert("export".into(), json!({"tested":true}));
     let record = prepare(&edited_sha, &edited)?;
     assert_eq!(record.document, edited_sha);
-    assert_eq!(record.schema, 3);
+    assert_eq!(record.schema, 5);
+    assert_eq!(record.review_destination(), Some(review.as_path()));
     Ok(())
 }
 

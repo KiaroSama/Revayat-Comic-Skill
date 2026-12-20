@@ -199,14 +199,19 @@ fn rar_block(archive: &mut Vec<u8>, body: &[u8]) {
 fn cbr_reads_rar4_and_refuses_parent_paths() -> Result<(), Box<dyn std::error::Error>> {
     let temp = tempfile::tempdir()?;
     let payload = png()?;
-    for name in ["folder/page.png", "..\\escape.png"] {
+    for (name, workspace) in [
+        ("folder/page.png", "chapter"),
+        ("..\\escape.png", "unsafe-chapter"),
+    ] {
         let arc = stored_rar(name, &payload);
         let input = temp.path().join("chapter.cbr");
-        let work = temp.path().join("chapter");
+        let work = temp.path().join(workspace);
         fs::write(&input, arc)?;
         let result = import_input(&input, &work, &ImportOptions::default());
         if name.starts_with("..") {
             assert!(matches!(result, Err(IoError::ArchivePath(_))));
+            assert!(!work.join("comic.json").exists());
+            assert!(!work.join("pages").exists());
         } else {
             let report = result?;
             assert_eq!(fs::read(work.join(&report.pages[0].image))?, payload);

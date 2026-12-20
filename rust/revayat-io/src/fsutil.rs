@@ -122,8 +122,7 @@ pub(crate) fn protect_worksheet_folder(
         Ok(())
     };
     reserve(doc_path)?;
-    // Worksheet commands resolve relative settings beside the path supplied
-    // by the user, which can be a symlink in another directory.
+    // Earlier worksheet commands could leave replies beside a chapter alias.
     if fs::canonicalize(parent(requested))? != parent(doc_path) {
         reserve(requested)?;
     }

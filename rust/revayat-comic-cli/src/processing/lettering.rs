@@ -166,7 +166,9 @@ pub fn clean(
                         record_balloon(&image, region, balloon)?;
                         balloons.push(balloon);
                         balloon_regions.push(index);
-                    } else if (capture_editions || bubbles_only) && bubble_kind(region) {
+                    } else if bubble_kind(region)
+                        && (capture_editions || (bubbles_only && balloon(region)?.is_some()))
+                    {
                         return Err(failed(format!(
                             "No verified balloon interior for {} on {}",
                             region.id, page.id
