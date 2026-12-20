@@ -347,6 +347,7 @@ pub fn apply(
             region.bbox = bbox;
             region.mask = None;
             region.polygon.clear();
+            region.extra.remove("reviewed_paper");
             region.typeset.clear();
             if let Some(balloon) = region.extra.get("balloon")
                 && let Some(old) = balloon
@@ -533,7 +534,9 @@ mod tests {
         };
         let adjusted = block("33,34,19,21");
         let moved = block("90,91,10,12");
+        region.extra.insert("reviewed_paper".into(), json!({}));
         apply(&mut region, &adjusted, 150, 150)?;
+        assert!(!region.extra.contains_key("reviewed_paper"));
         assert!(region.extra.contains_key("balloon"));
         apply(&mut region, &moved, 150, 150)?;
         assert!(!region.extra.contains_key("balloon"));

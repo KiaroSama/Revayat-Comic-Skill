@@ -189,6 +189,7 @@ fn kept_dark_mark_excluded_before_otsu_still_cleans_faint_glyph_in_open_balloon(
         Rgb([v; 3])
     });
     let balloon = masks::Balloon {
+        reviewed_points: None,
         bounds: Rect([16, 16, 164, 108]),
         text_bounds: Rect([76, 56, 44, 26]),
         dark: false,
@@ -221,6 +222,7 @@ fn closed_balloon_cleanup_qa_catches_rim_ink_within_two_pixel_cleanup_inset() ->
         }
     }
     let balloon = masks::Balloon {
+        reviewed_points: None,
         bounds: Rect([16, 16, 268, 268]),
         text_bounds: Rect([100, 100, 80, 60]),
         dark: false,

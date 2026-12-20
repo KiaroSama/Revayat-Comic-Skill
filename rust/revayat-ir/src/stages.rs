@@ -158,11 +158,14 @@ pub fn facet_revision(page: &PageRecord, facet: &str) -> Result<String, IrError>
                 let _ = write!(data, "panels:{}|", sorted_json(&json!(panels))?);
             }
             for region in &page.regions {
-                data.push_str(&if facet == "render" {
-                    region_render(region)?
+                if facet == "render" {
+                    if let Some(paper) = region.extra.get("reviewed_paper") {
+                        let _ = write!(data, "reviewed_paper:{}|", sorted_json(paper)?);
+                    }
+                    data.push_str(&region_render(region)?);
                 } else {
-                    region_text(region)?
-                });
+                    data.push_str(&region_text(region)?);
+                }
                 data.push('|');
             }
         }

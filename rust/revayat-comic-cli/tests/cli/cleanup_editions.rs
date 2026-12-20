@@ -188,3 +188,54 @@ fn exports_both_cleanup_editions_with_independent_evidence() {
     assert!(!export("balloons", "balloons.pdf").status.success());
     assert_eq!(fs::read(first).unwrap(), first_bytes);
 }
+
+#[test]
+fn reviewed_paper_is_explicit_and_bound_to_the_mask() {
+    let fixture = Fixture::staged();
+    RgbImage::from_fn(120, 100, |x, y| {
+        Rgb([if (51..58).contains(&x) && (43..56).contains(&y) {
+            0
+        } else {
+            250
+        }; 3])
+    })
+    .save(fixture.cwd.join("open.png"))
+    .unwrap();
+    success(&fixture.run(&["import", "open.png", "--out", "work"], b""));
+    let path = fixture.cwd.join(DOC);
+    let read = || serde_json::from_slice::<serde_json::Value>(&fs::read(&path).unwrap()).unwrap();
+    let write =
+        |doc: &serde_json::Value| fs::write(&path, serde_json::to_vec(doc).unwrap()).unwrap();
+    let mut doc = read();
+    doc["pages"][0]["regions"] = json!([{
+      "id":"p0001_r001","kind":"speech","bbox":[38,34,42,32],"locked":true,
+      "source_text":"I","target_text":"من"
+    }]);
+    write(&doc);
+    let mask = || fixture.run(&["mask", "--doc", DOC], b"");
+    let clean = || {
+        fixture.run(
+            &[
+                "clean",
+                "--doc",
+                DOC,
+                "--bubbles-only",
+                "--capture-editions",
+            ],
+            b"",
+        )
+    };
+    success(&mask());
+    assert!(!clean().status.success());
+    let review = json!({"text_bounds":[38,34,42,32],"points":[[38,17],[84,17],[98,32],[98,70],[84,86],[38,86],[24,70],[24,32]]});
+    doc = read();
+    doc["pages"][0]["regions"][0]["reviewed_paper"] = review;
+    write(&doc);
+    assert!(!clean().status.success());
+    success(&mask());
+    success(&clean());
+    doc = read();
+    doc["pages"][0]["regions"][0]["locked"] = json!(false);
+    write(&doc);
+    assert!(!mask().status.success());
+}

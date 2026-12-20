@@ -112,6 +112,7 @@ fn saved_search_window_cannot_promote_the_whole_panel_to_a_balloon() -> Result<(
     let luma = masks::page_luminance(&page);
     assert!(masks::resolve_balloon_with_interior(&luma, text, None, Some(panel), false)?.is_none());
     let saved = Balloon {
+        reviewed_points: None,
         bounds: panel,
         text_bounds: text,
         dark: false,
@@ -121,5 +122,50 @@ fn saved_search_window_cannot_promote_the_whole_panel_to_a_balloon() -> Result<(
             .is_none(),
         "cached search geometry must not waive the live component's size/coverage checks"
     );
+    Ok(())
+}
+
+#[test]
+fn open_paper_requires_an_explicit_checked_interior() -> Result<()> {
+    let mut img = RgbImage::from_pixel(120, 100, Rgb([250; 3]));
+    for y in 43..56 {
+        for x in 51..58 {
+            img.put_pixel(x, y, Rgb([0; 3]));
+        }
+    }
+    let text = Rect([38, 34, 42, 32]);
+    assert!(masks::resolve_balloon(&img, text, None, None, false)?.is_none());
+    let points = [
+        [38, 17],
+        [84, 17],
+        [98, 32],
+        [98, 70],
+        [84, 86],
+        [38, 86],
+        [24, 70],
+        [24, 32],
+    ];
+    let b = Balloon::reviewed(text, points, false)?;
+    let found = masks::resolve_balloon(&img, text, Some(b), None, false)?.unwrap();
+    let clean = clean::clean_page_bubbles(&img, &[found])?;
+    assert_eq!(clean.image.get_pixel(55, 45)[0], 250);
+    assert_eq!(clean.mask.get_pixel(24, 17)[0], 0);
+    assert_eq!(clean.mask.get_pixel(60, 17)[0], 0);
+    let luma = masks::page_luminance(&img);
+    let (_, interior) =
+        masks::resolve_balloon_with_interior(&luma, text, Some(b), None, false)?.unwrap();
+    assert_eq!(interior.pixels, masks::balloon_paper(&img, b)?.0.pixels);
+    let cached: Balloon = serde_json::from_value(masks::balloon_geometry(&img, b)?)?;
+    assert!(masks::resolve_balloon(&img, text, Some(cached), None, false)?.is_none());
+    assert!(masks::resolve_balloon(&img, Rect([39, 34, 42, 32]), Some(b), None, false).is_err());
+    assert!(
+        masks::resolve_balloon(&img, text, Some(b), Some(Rect([0, 0, 81, 80])), false).is_err()
+    );
+    assert!(masks::resolve_balloon(&img, text, Some(b), None, true).is_err());
+    let mut bad = points;
+    bad.swap(2, 5);
+    assert!(Balloon::reviewed(text, bad, false).is_err());
+    assert!(Balloon::reviewed(text, [[1, 1]; 8], false).is_err());
+    assert!(Balloon::reviewed(Rect([1, 1, 2, 2]), points, false).is_err());
     Ok(())
 }

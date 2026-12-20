@@ -30,6 +30,7 @@ fn bubble() -> (RgbImage, Balloon) {
     }
     page.put_pixel(105, 81, Rgb([195; 3]));
     let balloon = Balloon {
+        reviewed_points: None,
         bounds: Rect([22, 15, 117, 101]),
         text_bounds: Rect([66, 58, 25, 13]),
         dark: false,

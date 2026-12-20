@@ -318,7 +318,24 @@ fn resolve_region_balloon<T>(
         .copied()
         .filter(|panel| panel.contains(x, y))
         .min_by_key(|panel| panel.area());
-    let saved = detected.or(balloon(region)?);
+    let saved = if let Some(value) = region.extra.get("reviewed_paper") {
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Review {
+            text_bounds: Rect,
+            points: [[u32; 2]; 8],
+        }
+        let review: Review = serde_json::from_value(value.clone()).map_err(failed)?;
+        if !region.locked || review.text_bounds != text {
+            return Err(failed(format!(
+                "{} requires a locked, current paper review",
+                region.id
+            )));
+        }
+        Some(masks::Balloon::reviewed(text, review.points, dark(region)).map_err(failed)?)
+    } else {
+        detected.or(balloon(region)?)
+    };
     if let Some(balloon) = resolve(text, saved, panel, dark(region))? {
         return Ok(Some(balloon));
     }

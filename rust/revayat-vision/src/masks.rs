@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 
 mod ink;
+mod reviewed;
 pub(crate) use ink::free_lettering_cleared;
 use ink::{free_ink, free_ink_guard};
 
@@ -16,6 +17,9 @@ pub struct Balloon {
     pub text_bounds: Rect,
     #[serde(default)]
     pub dark: bool,
+    // Cached detection geometry is never an editor approval.
+    #[serde(skip)]
+    pub reviewed_points: Option<[[u32; 2]; 8]>,
 }
 
 pub(crate) fn open_balloon_cleanup_window(balloon: Balloon, size: (u32, u32)) -> Rect {
@@ -150,6 +154,9 @@ fn seeded_interior(
     clip: Option<Rect>,
     luma: impl Fn(u32, u32) -> u8,
 ) -> Result<(RegionMask, bool)> {
+    if let Some(points) = balloon.reviewed_points {
+        return Ok((reviewed::paper(balloon, points, luma)?, true));
+    }
     let b = balloon.bounds;
     let empty = || RegionMask {
         bounds: b,
@@ -355,6 +362,18 @@ fn resolve_balloon_paper(
     text.checked(size)?;
     let clip = panel.unwrap_or(Rect([0, 0, size.0, size.1]));
     clip.checked(size)?;
+    if let Some(b) = saved
+        && b.reviewed_points.is_some()
+    {
+        if b.text_bounds != text || b.dark != dark || b.bounds.intersection(clip) != Some(b.bounds)
+        {
+            return Err(VisionError::invalid(
+                "reviewed paper no longer matches the region or panel",
+            ));
+        }
+        let (paper, _) = seeded_interior(b, Some(clip), luma)?;
+        return Ok(Some((b, paper)));
+    }
     let Some(seed) = clip.intersection(text) else {
         return Ok(None);
     };
@@ -367,6 +386,7 @@ fn resolve_balloon_paper(
     {
         // Saved geometry is only a search window; current placement determines authorization.
         let candidate = Balloon {
+            reviewed_points: None,
             bounds,
             text_bounds: seed,
             dark,
@@ -392,6 +412,7 @@ fn resolve_balloon_paper(
             continue;
         }
         let probe = Balloon {
+            reviewed_points: None,
             bounds,
             text_bounds: seed,
             dark,

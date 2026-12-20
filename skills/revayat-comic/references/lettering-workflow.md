@@ -86,6 +86,22 @@ revayat-comic qa package --doc "$WORK/comic.json" --package "$OUT_DIR/01-balloon
 revayat-comic qa package --doc "$WORK/comic.json" --package "$OUT_DIR/02-all-lettering.pdf"
 ```
 
+If capture cannot verify a speech or thought balloon, inspect the original at native size.
+First correct the ink box and check the panel edge. For an open or irregular balloon,
+a reviewer can trace a smaller, safe area of paper. In that locked region, set
+`reviewed_paper` to an object with `text_bounds` equal to its current `bbox` and
+`points` containing eight distinct `[x, y]` vertices in clockwise page order.
+Trace a strictly convex shape inside the outline. Leave clearance for the two-pixel
+cleanup inset and check every glyph, corner, and adjacent drawing. Never reuse a
+detector's cached contour as approval.
+
+The shape must fit the panel, cover the ink center and at least three quarters
+of its box, and contain at least half paper by brightness. Its bounding box can
+cover up to 16 times the ink box area and at most 16,777,216 pixels. If the shape
+cannot safely cover all the letters, stop and record the region. Moving the
+worksheet box clears the review. After every edit, run `mask` again, repeat
+both cleanup captures, and inspect the source, clean page and lettering at 1:1.
+
 Use approved external repairs with the relevant `clean` call when required.
 For a line interrupted by source lettering, record both visible source endpoints
 on the same straight stroke. In the region record, add a `restored_lines` array
