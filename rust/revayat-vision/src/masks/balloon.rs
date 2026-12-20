@@ -114,6 +114,18 @@ fn resolve_balloon_paper(
         let bounds = trim_bounds(tight, size, clip);
         let paper = restrict(inside, bounds);
         if has_interior(&paper)? {
+            // Recovery without a saved detector hint must reproduce its sampling
+            // window, but a clipped tail can change the flood or its open edge.
+            if bounds != candidate.bounds {
+                let compact = probe(bounds, seed, dark, panel);
+                let (check, compact_open) = seeded_interior(compact, Some(clip), &luma)?;
+                if compact_open == open
+                    && check.bounds == paper.bounds
+                    && check.pixels == paper.pixels
+                {
+                    return Ok(Some((compact, paper)));
+                }
+            }
             return Ok(Some((
                 Balloon {
                     bounds,

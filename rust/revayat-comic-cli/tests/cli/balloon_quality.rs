@@ -158,6 +158,7 @@ fn synthetic_cbz_round_trip_preserves_artwork_and_exports_all_formats() {
     let [bx, by, bw, bh]: [u32; 4] =
         serde_json::from_value(bubble["balloon"]["bounds"].clone()).unwrap();
     assert!(bubble["balloon"]["contour"].as_array().unwrap().len() > 4);
+    let prior_geometry = bubble["balloon"].clone();
     bubble.as_object_mut().unwrap().remove("balloon");
     fs::write(&doc_path, serde_json::to_vec_pretty(&work).unwrap()).unwrap();
     fs::create_dir(fixture.cwd.join("external")).unwrap();
@@ -185,7 +186,8 @@ fn synthetic_cbz_round_trip_preserves_artwork_and_exports_all_formats() {
     let mut stale = output;
     let regions = stale["pages"][0]["regions"].as_array_mut().unwrap();
     let bubble = regions.iter_mut().find(|r| r["id"] == bubble_id).unwrap();
-    assert!(bubble.get("balloon").is_some());
+    assert_eq!(bubble["balloon"]["sampling"], prior_geometry["sampling"]);
+    assert_eq!(bubble["balloon"], prior_geometry);
     bubble.as_object_mut().unwrap().remove("balloon");
     let mut tampered = final_page.clone();
     let (x, y) = page
