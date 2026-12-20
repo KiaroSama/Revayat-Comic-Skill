@@ -1,5 +1,21 @@
 use image::GrayImage;
 
+pub(crate) fn page_threshold(image: &GrayImage) -> u8 {
+    if let Some(bytes) = pixcore_rs::compute::run(
+        pixcore_rs::compute::Kernel::Histogram,
+        image.width() as usize,
+        image.as_raw(),
+        &[],
+        &[],
+        0,
+    ) {
+        let bins = bytes.as_chunks::<4>().0;
+        let histogram = std::array::from_fn(|i| u64::from(u32::from_le_bytes(bins[i])));
+        return histogram_otsu_threshold(&histogram);
+    }
+    masked_otsu_threshold(image, |_, _| true)
+}
+
 /// Otsu's between-class variance over a permitted pixel mask using wide `u64`/`f64` counts.
 pub(crate) fn masked_otsu_threshold(
     oriented: &GrayImage,

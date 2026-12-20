@@ -1,6 +1,7 @@
 //! Rust pixel kernels for packed RGB and single-channel masks.
 #![forbid(unsafe_code)]
 
+use crate::compute::{Kernel, run};
 use serde_json::Value;
 
 pub const BUFFER: &str = "ValueError: pixel buffer has the wrong length or type";
@@ -62,6 +63,23 @@ pub fn outside_mask_diff(
     check_length(orig_rgb, size, 3)?;
     check_length(clean_rgb, size, 3)?;
     check_length(mask_l, size, 1)?;
+    if let Ok(t) = usize::try_from(threshold)
+        && let Some(bytes) = run(
+            Kernel::Outside,
+            width as usize,
+            orig_rgb,
+            clean_rgb,
+            mask_l,
+            t,
+        )
+    {
+        return Ok(bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| i64::from(u32::from_le_bytes(*b)))
+            .collect());
+    }
     let (mut changed, mut max_diff) = (0, 0);
     for ((a, b), &m) in orig_rgb
         .as_chunks::<3>()
@@ -89,6 +107,11 @@ pub fn changed_mask_rgb(
     let size = pixel_count(width, height)?;
     check_length(a_rgb, size, 3)?;
     check_length(b_rgb, size, 3)?;
+    if let Ok(t) = usize::try_from(threshold)
+        && let Some(bytes) = run(Kernel::Changed, width as usize, a_rgb, b_rgb, &[], t)
+    {
+        return Ok(bytes);
+    }
     Ok(a_rgb
         .as_chunks::<3>()
         .0

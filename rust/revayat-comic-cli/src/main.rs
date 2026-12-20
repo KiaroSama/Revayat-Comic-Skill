@@ -23,6 +23,10 @@ const INPUT_LIMIT: u64 = 1 << 20;
 fn main() -> ExitCode {
     let started = Instant::now();
     let mut args = std::env::args_os().skip(1).peekable();
+    if args.peek().is_some_and(|arg| arg == "--cpu-only") {
+        args.next();
+        pixcore_rs::compute::cpu_only();
+    }
     if let Some(name) = args.peek().and_then(|arg| arg.to_str()).map(str::to_owned)
         && (stage::registered(&name) || name == "serve")
     {

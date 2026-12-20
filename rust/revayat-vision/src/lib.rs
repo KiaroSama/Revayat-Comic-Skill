@@ -149,6 +149,17 @@ pub(crate) fn luminance(pixel: &Rgb<u8>) -> u8 {
 }
 
 pub(crate) fn gray(page: &RgbImage, dark: bool) -> GrayImage {
+    if let Some(bytes) = pixcore_rs::compute::run(
+        pixcore_rs::compute::Kernel::Gray,
+        page.width() as usize,
+        page.as_raw(),
+        &[],
+        &[],
+        if dark { 255 } else { 0 },
+    ) && let Some(gray) = GrayImage::from_raw(page.width(), page.height(), bytes)
+    {
+        return gray;
+    }
     GrayImage::from_fn(page.width(), page.height(), |x, y| {
         let value = luminance(page.get_pixel(x, y));
         image::Luma([if dark { 255 - value } else { value }])

@@ -351,6 +351,16 @@ fn falint_check_and_fix_apply_the_selected_digits() {
 }
 
 #[test]
+fn cpu_only_bypasses_gpu_discovery() {
+    let fixture = Fixture::staged();
+    let output = fixture.run(&["--cpu-only", "doctor", "--json"], b"");
+    success(&output);
+    let report = json_stdout(&output);
+    assert_eq!(report["compute"]["backend"], "cpu");
+    assert_eq!(report["compute"]["reason"], "CPU-only requested");
+}
+
+#[test]
 fn doctor_reports_all_nine_kernels_without_path_tools() {
     let fixture = Fixture::staged();
     let output = fixture.run(&["doctor", "--json"], b"");

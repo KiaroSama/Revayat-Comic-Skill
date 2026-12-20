@@ -164,6 +164,15 @@ See [the voice index](skills/revayat-comic/references/voice/index.md) for licens
 
 ## Usage
 
+Run `revayat-comic doctor --json` to see the selected compute adapter. Version 2.5 uses a compatible Vulkan GPU automatically for large pixel operations. A dedicated GPU is optional. For CPU-only operation, put `--cpu-only` before the command or set `REVAYAT_DEVICE=cpu` in the process environment. This also works for `serve`.
+
+```bash
+revayat-comic --cpu-only doctor --json
+revayat-comic --cpu-only detect --doc work/comic.json
+```
+
+See [compute limits and fallback](rust/revayat-comic-cli/README.md#compute-device) for eligible operations and cold-start costs.
+
 ### Pipeline commands
 
 `import` creates `comic.json` and stores the original pages in `pages/`. Later stages write their own files and leave those originals untouched.

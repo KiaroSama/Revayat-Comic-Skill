@@ -1,6 +1,7 @@
 use std::io::{self, Read};
 
 use image::{DynamicImage, GrayImage, RgbImage};
+use pixcore_rs::compute::{Kernel, run};
 use revayat_ir::ir::sha256_reader;
 
 use crate::{IoError, geometry::validate_pixels, inputs::MAX_PAGE_PIXELS, invalid};
@@ -148,10 +149,22 @@ pub fn compose_original(
         ));
     }
     let count = (u64::from(original.width()) * u64::from(original.height())) as usize;
+    let width = original.width() as usize;
     let promote = native.channels <= 2
-        && (0..count).any(|index| {
-            let color = &edited.as_raw()[index * 3..index * 3 + 3];
-            allowed.as_raw()[index] != 0 && (color[0] != color[1] || color[1] != color[2])
+        && run(
+            Kernel::Promote,
+            width,
+            edited.as_raw(),
+            &[],
+            allowed.as_raw(),
+            0,
+        )
+        .map(|bytes| bytes[0] != 0)
+        .unwrap_or_else(|| {
+            (0..count).any(|index| {
+                let color = &edited.as_raw()[index * 3..index * 3 + 3];
+                allowed.as_raw()[index] != 0 && (color[0] != color[1] || color[1] != color[2])
+            })
         });
     let mut output = if promote {
         match original {
@@ -164,6 +177,36 @@ pub fn compose_original(
     } else {
         original.clone()
     };
+    let channels = usize::from(output.color().channel_count());
+    let wide = usize::from(output.color().bytes_per_pixel()) > channels;
+    let format = channels + if wide { 16 } else { 0 };
+    let kernel = if format == 3 {
+        Kernel::Replace
+    } else {
+        Kernel::Native
+    };
+    if let Some(bytes) = run(
+        kernel,
+        width,
+        output.as_bytes(),
+        edited.as_raw(),
+        allowed.as_raw(),
+        format,
+    ) {
+        let destination: &mut [u8] = match &mut output {
+            DynamicImage::ImageLuma8(data) => data.as_mut(),
+            DynamicImage::ImageLumaA8(data) => data.as_mut(),
+            DynamicImage::ImageRgb8(data) => data.as_mut(),
+            DynamicImage::ImageRgba8(data) => data.as_mut(),
+            DynamicImage::ImageLuma16(data) => bytemuck::cast_slice_mut(data.as_mut()),
+            DynamicImage::ImageLumaA16(data) => bytemuck::cast_slice_mut(data.as_mut()),
+            DynamicImage::ImageRgb16(data) => bytemuck::cast_slice_mut(data.as_mut()),
+            DynamicImage::ImageRgba16(data) => bytemuck::cast_slice_mut(data.as_mut()),
+            _ => return Err(invalid("Unsupported native image samples")),
+        };
+        destination.copy_from_slice(&bytes);
+        return Ok(output);
+    }
     for index in 0..count {
         if allowed.as_raw()[index] == 0 {
             continue;
@@ -232,6 +275,20 @@ pub fn count_changed_outside_mask(
         ));
     }
     let count = (u64::from(original.width()) * u64::from(original.height())) as usize;
+    if original.color() == candidate.color()
+        && let Some(bytes) = run(
+            Kernel::OutsideSamples,
+            dimensions.0 as usize,
+            original.as_bytes(),
+            candidate.as_bytes(),
+            allowed.as_raw(),
+            original.color().bytes_per_pixel() as usize,
+        )
+    {
+        return Ok(u64::from(u32::from_le_bytes(
+            bytes[..4].try_into().unwrap(),
+        )));
+    }
     Ok((0..count)
         .filter(|&index| {
             allowed.as_raw()[index] == 0 && before.rgba16(index) != after.rgba16(index)

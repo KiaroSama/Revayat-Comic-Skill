@@ -8,6 +8,7 @@ description = "Pure Rust comic page readers, exporters and package verification"
 build = false
 
 [dependencies]
+bytemuck = "1"
 revayat-ir = { path = "../revayat-ir" }
 packcore_rs = { package = "packcore-rs", path = "../packcore-rs", default-features = false }
 pixcore_rs = { package = "pixcore-rs", path = "../pixcore-rs", default-features = false }

@@ -1,6 +1,6 @@
 use crate::{
     Rect, Result, VisionError, gray, mask_bounds,
-    masks::{Balloon, balloon_interior, masked_otsu_threshold},
+    masks::{Balloon, balloon_interior},
 };
 use image::{GrayImage, Luma, RgbImage};
 use rayon::prelude::*;
@@ -321,13 +321,24 @@ fn free_lettering(
 ) -> Result<Vec<DetectedRegion>> {
     let (w, h) = oriented.dimensions();
     let side = f64::from(w.min(h));
-    let threshold = masked_otsu_threshold(oriented, |_, _| true);
-    let ink = GrayImage::from_fn(w, h, |x, y| {
-        Luma([if oriented.get_pixel(x, y)[0] <= threshold {
-            255
-        } else {
-            0
-        }])
+    let threshold = crate::otsu::page_threshold(oriented);
+    let ink = pixcore_rs::compute::run(
+        pixcore_rs::compute::Kernel::Threshold,
+        w as usize,
+        oriented.as_raw(),
+        &[],
+        &[],
+        usize::from(threshold),
+    )
+    .and_then(|v| GrayImage::from_raw(w, h, v))
+    .unwrap_or_else(|| {
+        GrayImage::from_fn(w, h, |x, y| {
+            Luma([if oriented.get_pixel(x, y)[0] <= threshold {
+                255
+            } else {
+                0
+            }])
+        })
     });
     let parts = detectcore_rs::port::connected_components_boxes(
         Some(ink.as_raw()),

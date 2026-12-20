@@ -84,6 +84,8 @@ choice beside the output and retain it on resume.
 revayat-comic doctor --json
 ```
 
+Read `compute` for the selected GPU or CPU fallback reason. A GPU is optional. To bypass GPU initialization, place `--cpu-only` before the command or set `REVAYAT_DEVICE=cpu` for the session.
+
 Continue only when `ok` is `true` and the reported `version` matches the version in this skill’s metadata. Otherwise check which `revayat-comic` is on `PATH`, install the matching CLI and retry. An older CLI may miss glossary drift. When checking a downloaded CLI, verify its archive signature first. Compare `logo_sha256` with the digest of `docs/brand/Logo.png` from the CLI archive if available. The logo alone cannot establish authenticity. The CLI includes the Vazir fonts and shapes Persian itself.
 
 ## Step 2: Import the chapter

@@ -10,6 +10,8 @@ description = "Rust port of `skills/revayat-comic/scripts/pixcore/`, generated b
 crate-type = ["rlib"]
 
 [dependencies]
+pollster = "0.4"
+wgpu = { version = "31.0.1", default-features = false, features = ["std", "vulkan", "wgsl"] }
 serde = "1"
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip", "unbounded_depth"] }
 

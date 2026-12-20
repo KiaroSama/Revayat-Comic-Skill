@@ -209,7 +209,7 @@ jobs:
   workspace:
     name: Rust workspace (${{ matrix.platform }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 70
     permissions:
       contents: read
       statuses: write
@@ -401,6 +401,9 @@ jobs:
           existing = set(logs.glob("revayat-comic_*.log"))
           try:
               report = json.loads(subprocess.check_output([str(binary), "doctor", "--json"]))
+              cpu = json.loads(subprocess.check_output([str(binary), "--cpu-only", "doctor", "--json"]))
+              assert cpu["compute"]["backend"] == "cpu" and cpu["ok"], cpu
+              assert report["compute"]["backend"] in {"Vulkan", "cpu"}, report
               expected = {
                   "hotcore-rs", "pixcore-rs", "maskcore-rs", "textcore-rs", "detectcore-rs",
                   "qacore-rs", "cleancore-rs", "layoutcore-rs", "packcore-rs",

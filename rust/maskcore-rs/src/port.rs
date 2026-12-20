@@ -1,6 +1,7 @@
 //! Balloon mask kernels. The Python oracle is `maskcore/kernels.py`.
 #![forbid(unsafe_code)]
 
+use pixcore_rs::compute::{Kernel, run};
 use std::collections::VecDeque;
 
 const DIMENSIONS: &str = "ValueError: invalid image dimensions";
@@ -106,6 +107,14 @@ fn scan_lines(
 }
 
 fn morph(mask: &[u8], grid: Grid, radius: usize, decisive: u8) -> Vec<u8> {
+    let op = if decisive == 0 {
+        Kernel::Erode
+    } else {
+        Kernel::Dilate
+    };
+    if let Some(bytes) = run(op, grid.width, mask, &[], &[], radius) {
+        return bytes;
+    }
     if radius == 0 {
         return mask.to_vec();
     }
@@ -162,6 +171,9 @@ pub fn dilate_l2(
         return Ok(mask.to_vec());
     }
     let (w, h) = (grid.width, grid.height);
+    if let Some(bytes) = run(Kernel::Disc, w, mask, &[], &[], radius) {
+        return Ok(bytes);
+    }
     let r2 = (radius as u128).pow(2);
     if r2 >= ((w - 1) as u128).pow(2) + ((h - 1) as u128).pow(2) {
         return Ok(vec![mask.iter().copied().max().unwrap_or(0); mask.len()]);

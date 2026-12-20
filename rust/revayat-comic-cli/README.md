@@ -1,5 +1,13 @@
 # Revayat Comic CLI 2.5.0
 
+## Compute device
+
+`revayat-comic doctor --json` reports the hardware adapter and backend under `compute`, or a reason for CPU fallback. The default is `REVAYAT_DEVICE=auto`. A leading `--cpu-only` or `REVAYAT_DEVICE=cpu` bypasses adapter discovery, including in long-lived servers. An unrecognized device setting conservatively selects CPU.
+
+The CLI shares a Vulkan compute pipeline across pages in a process. It accelerates luminance, ink histograms and thresholds, mask erosion and dilation, edge feathering, flat fill, diffusion, blending, native sample composition and pixel comparisons. Integer kernels preserve alpha, unchanged 16-bit samples and the original mask boundary. Archive and document I/O, text shaping, connected-component analysis and irregular repairs still use the CPU.
+
+The GPU path accepts 65,536 to 16,777,216 pixels and up to 64 MiB per input, radii through eight pixels and up to 64 diffusion passes. Larger or smaller work, incompatible devices and failed GPU operations use the CPU path. Hardware setup and transfers can outweigh the savings on short jobs. Reuse a process for a whole chapter where possible.
+
 ## Optional provider checks
 
 Use these commands only when the owner approves sending the relevant material to the configured endpoint.
@@ -90,7 +98,7 @@ Paired comic and Word exports stage both files before replacing a previous deliv
 
 | Command | Standard input | Standard output |
 |---|---|---|
-| `doctor [--json]` | None | Version, overall status and one result per kernel. JSON fields are `version`, `ok`, `kernels` and `logo_sha256` (the embedded PNG digest). |
+| `doctor [--json]` | None | Version, overall status and one result per kernel. JSON fields are `version`, `ok`, `kernels`, `compute` and `logo_sha256` (the embedded PNG digest). |
 | `normalize-persian` | UTF-8 text | Normalized text in logical order. |
 | `wrap-lines` | `{"word_widths":["5","5"],"space_width":"1","band_widths":["11"]}` | Zero-based `[start, end)` word-index pairs, or `[]` when the words do not fit. |
 | `sort-pages` | `["page10.png","page2.png","page2.png"]` | Names in natural order, including duplicates. Does not touch files. |

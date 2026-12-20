@@ -1,6 +1,8 @@
 //! Cleaning kernels over tightly packed row-major buffers.
 #![forbid(unsafe_code)]
 
+use pixcore_rs::compute::{Kernel, run};
+
 const DIMENSIONS: &str = "ValueError: invalid image dimensions";
 const BUFFER: &str = "ValueError: pixel buffer must be bytes and match image dimensions";
 const RADIUS: &str = "ValueError: radius must be a nonnegative integer";
@@ -162,6 +164,11 @@ pub fn compute_feather_alpha(
             .map(|&active| if active == 0 { 0 } else { 255 })
             .collect());
     }
+    if let Ok(r) = usize::try_from(radius)
+        && let Some(bytes) = run(Kernel::Feather, dim.width, mask, &[], &[], r)
+    {
+        return Ok(bytes);
+    }
     Ok(dim
         .distances(mask, true)
         .into_iter()
@@ -180,6 +187,9 @@ pub fn composite_masked_rgb(
     let orig = dim.buffer(orig_rgb, 3)?;
     let fill = dim.buffer(fill_rgb, 3)?;
     let alpha = dim.buffer(alpha, 1)?;
+    if let Some(bytes) = run(Kernel::Blend, dim.width, orig, fill, alpha, 0) {
+        return Ok(bytes);
+    }
     let mut result = orig.to_vec();
     let (pixels, _) = result.as_chunks_mut::<3>();
     let (filled, _) = fill.as_chunks::<3>();
@@ -217,6 +227,9 @@ pub fn diffuse_inpaint_rgb(
     }
     let (seed, _) = median(rgb, dim.ring(mask, 1));
     let mut current = flat_fill(rgb, mask, seed);
+    if let Some(bytes) = run(Kernel::Diffuse, dim.width, &current, &[], mask, iterations) {
+        return Ok(bytes);
+    }
     if iterations == 0 {
         return Ok(current);
     }

@@ -2,5 +2,6 @@
 
 #![forbid(unsafe_code)]
 
+pub mod compute;
 pub mod js;
 pub mod port;

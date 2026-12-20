@@ -89,6 +89,23 @@ pub fn composite_external(
 ) -> Result<RgbImage> {
     same_geometry(original.dimensions(), edited.dimensions())?;
     same_geometry(original.dimensions(), mask.dimensions())?;
+    // Keep the feather mask on-device instead of downloading and re-uploading it.
+    let op = if feather == 0 {
+        pixcore_rs::compute::Kernel::Replace
+    } else {
+        pixcore_rs::compute::Kernel::FeatherBlend
+    };
+    if let Some(bytes) = pixcore_rs::compute::run(
+        op,
+        original.width() as usize,
+        original.as_raw(),
+        edited.as_raw(),
+        mask.as_raw(),
+        feather as usize,
+    ) && let Some(result) = RgbImage::from_raw(original.width(), original.height(), bytes)
+    {
+        return Ok(result);
+    }
     let (w, h) = (i128::from(original.width()), i128::from(original.height()));
     let alpha = if feather == 0 {
         mask.as_raw()
@@ -246,6 +263,17 @@ pub fn clean_region_with_solid(
 }
 
 fn flat_fill(crop: &RgbImage, mask: &GrayImage, color: Rgb<u8>) -> RgbImage {
+    if let Some(bytes) = pixcore_rs::compute::run(
+        pixcore_rs::compute::Kernel::Fill,
+        crop.width() as usize,
+        crop.as_raw(),
+        &color.0,
+        mask.as_raw(),
+        0,
+    ) && let Some(result) = RgbImage::from_raw(crop.width(), crop.height(), bytes)
+    {
+        return result;
+    }
     RgbImage::from_fn(crop.width(), crop.height(), |x, y| {
         if mask.get_pixel(x, y)[0] == 0 {
             *crop.get_pixel(x, y)

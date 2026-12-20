@@ -9,14 +9,14 @@ use crate::VERSION;
 const ENTRY_LIMIT: usize = 4096;
 const BAND_LIMIT: usize = 128;
 const GEOMETRY_LIMIT: u64 = 1 << 53;
-const HELP: &str = "Usage: revayat-comic <command>\n\
+const HELP: &str = "Usage: revayat-comic [--cpu-only] <command>\n\
     \nCommands:\n\
     \x20 doctor [--json]     Check all nine Rust kernels (no stdin).\n\
     \x20 normalize-persian   Normalize Persian text from UTF-8 stdin.\n\
     \x20 wrap-lines          Compute line breaks from JSON on stdin.\n\
     \x20 sort-pages          Naturally sort page names from JSON on stdin.\n\
     \x20 check-geometry      Validate page dimensions from JSON on stdin.\n\
-    \nOptions: --help, --version\n";
+    \nOptions: --help, --version, --cpu-only (before command; skip GPU discovery)\n";
 
 #[derive(Clone, Copy)]
 pub enum Command {
@@ -151,17 +151,19 @@ fn doctor(as_json: bool) -> Result<(String, u8), Failure> {
         ),
     ];
     let ok = checks.iter().all(|&(_, passed)| passed);
+    let compute = pixcore_rs::compute::status();
     let output = if as_json {
         let kernels: std::collections::BTreeMap<_, _> = checks.into_iter().collect();
         let logo = include_bytes!("../../../docs/brand/Logo.png");
         json_line(&json!({
-            "version": VERSION, "ok": ok, "kernels": kernels,
+            "version": VERSION, "ok": ok, "kernels": kernels, "compute": compute,
             "logo_sha256": revayat_ir::ir::sha256_bytes(logo)
         }))?
     } else {
         use std::fmt::Write as _;
         let status = if ok { "ok" } else { "failed" };
         let mut output = format!("revayat-comic {VERSION}: {status}\n");
+        let _ = writeln!(output, "compute: {compute}");
         for (name, passed) in checks {
             let status = if passed { "ok" } else { "failed" };
             let _ = writeln!(output, "{name}: {status}");
