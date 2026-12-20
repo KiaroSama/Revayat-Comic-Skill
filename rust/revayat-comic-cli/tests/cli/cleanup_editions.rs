@@ -282,6 +282,61 @@ fn reviewed_ink_requires_current_binary_mask_and_repair() {
         .save(fixture.cwd.join("repair/p0001.png"))
         .unwrap();
     success(&fixture.run(&["clean", "--doc", DOC, "--external-dir", "repair"], b""));
+    let capture = || {
+        fixture.run(
+            &[
+                "clean",
+                "--doc",
+                DOC,
+                "--external-dir",
+                "repair",
+                "--capture-editions",
+            ],
+            b"",
+        )
+    };
+    // A correctly restored dot screen has dark pixels under the old letters.
+    let screen = RgbImage::from_fn(72, 48, |x, y| {
+        Rgb([if x % 3 == 0 && y % 3 == 0 { 0 } else { 240 }; 3])
+    });
+    screen.save(fixture.cwd.join("repair/p0001.png")).unwrap();
+    success(&mask(&doc));
+    assert!(!capture().status.success());
+    success(&fixture.run(&["clean", "--doc", DOC, "--external-dir", "repair"], b""));
+    let trial: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let cleaned = image::open(
+        fixture
+            .cwd
+            .join("work")
+            .join(trial["pages"][0]["clean"].as_str().unwrap()),
+    )
+    .unwrap()
+    .to_rgb8();
+    let crop = image::imageops::crop_imm(&cleaned, 24, 12, 24, 24).to_image();
+    let receipt = json!({"source_sha256":doc["pages"][0]["sha256"],
+        "mask_sha256":revayat_ir::ir::sha256_file(&png).unwrap(),
+        "rgb_sha256":revayat_ir::ir::sha256_bytes(crop.as_raw()),"reviewer":"fixture"});
+    doc["pages"][0]["regions"][0]["reviewed_ink"]["restoration"] = receipt;
+    success(&mask(&doc));
+    success(&capture());
+    success(&mask(&doc));
+    RgbImage::from_pixel(72, 48, Rgb([255; 3]))
+        .save(fixture.cwd.join("repair/p0001.png"))
+        .unwrap();
+    assert!(!capture().status.success());
+    source.save(fixture.cwd.join("repair/p0001.png")).unwrap();
+    doc["pages"][0]["regions"][0]["reviewed_ink"]["restoration"]["rgb_sha256"] =
+        json!(revayat_ir::ir::sha256_bytes(
+            image::imageops::crop_imm(&source, 24, 12, 24, 24)
+                .to_image()
+                .as_raw()
+        ));
+    success(&mask(&doc));
+    assert!(!capture().status.success());
+    doc["pages"][0]["regions"][0]["reviewed_ink"]
+        .as_object_mut()
+        .unwrap()
+        .remove("restoration");
     pixels.put_pixel(5, 6, image::Luma([127]));
     pixels.save(&png).unwrap();
     doc["pages"][0]["regions"][0]["reviewed_ink"]["sha256"] =

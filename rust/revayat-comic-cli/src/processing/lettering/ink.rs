@@ -19,3 +19,51 @@ pub(super) fn cleared_ink(
     }
     .map_err(failed)
 }
+
+/// A screen tone or contour can be as dark as the source lettering. In that
+/// case check the exact composite the editor inspected, including the feather.
+pub(super) fn verify_restoration(
+    review: &super::InkReview,
+    receipt: &super::Restoration,
+    source_sha256: &str,
+    original: &RgbImage,
+    cleaned: &RgbImage,
+    mask: &masks::RegionMask,
+) -> Result<()> {
+    let b = review
+        .bounds
+        .checked(original.dimensions())
+        .map_err(failed)?;
+    if receipt.reviewer.trim().is_empty()
+        || receipt.source_sha256 != source_sha256
+        || receipt.mask_sha256 != review.sha256
+        || b != mask.bounds
+        || cleaned.dimensions() != original.dimensions()
+    {
+        return Err(failed("missing or stale restoration review"));
+    }
+    let crop = image::imageops::crop_imm(cleaned, b.x(), b.y(), b.width(), b.height()).to_image();
+    if super::ir::sha256_bytes(crop.as_raw()) != receipt.rgb_sha256 {
+        return Err(failed(
+            "restored RGB crop differs from the reviewed artwork",
+        ));
+    }
+    let (mut changed, mut samples) = (0u64, 0u64);
+    for (x, y, p) in mask.pixels.enumerate_pixels() {
+        let (x, y) = (x + b.x(), y + b.y());
+        if p[0] == 0 || !review.text_bounds.contains(x, y) {
+            continue;
+        }
+        samples += 1;
+        if qachecks::pixel_changed(original.get_pixel(x, y), cleaned.get_pixel(x, y)) {
+            changed += 1;
+        }
+    }
+    // A matching digest alone must not authorize unchanged or token edits.
+    if changed < 8 || changed * 40 < samples {
+        return Err(failed(
+            "reviewed restoration did not materially change the source lettering",
+        ));
+    }
+    Ok(())
+}

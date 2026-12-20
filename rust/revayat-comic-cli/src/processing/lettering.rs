@@ -311,6 +311,28 @@ pub fn clean(
                 // Every region must pass against the same original and completed page.
                 for index in measured_regions {
                     let region = &page.regions[index];
+                    if let Some(value) = region.extra.get("reviewed_ink") {
+                        let review: InkReview =
+                            serde_json::from_value(value.clone()).map_err(failed)?;
+                        if let Some(receipt) = &review.restoration {
+                            if external.is_none() || region.fill != "external" || !region.locked {
+                                return Err(failed(
+                                    "reviewed restoration requires a local external repair",
+                                ));
+                            }
+                            let mask = local_mask(&root, region)?
+                                .ok_or_else(|| failed("missing reviewed ink mask"))?;
+                            ink::verify_restoration(
+                                &review,
+                                receipt,
+                                &page.sha256,
+                                &image,
+                                &cleaned.image,
+                                &mask,
+                            )?;
+                            continue;
+                        }
+                    }
                     let area = EraseArea::Art {
                         text: bounds(region)?,
                         dark: dark(region),

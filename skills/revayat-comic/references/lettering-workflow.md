@@ -121,6 +121,26 @@ clean page that covers **all** on-art edits on that page. Compare the repaired
 texture, adjacent strokes, and every retained detail against the source.
 Balloon and watermark cleanup use their own safeguards.
 
+Dark restored dots or outlines can trigger the ink detector. In this case,
+run ordinary `clean --external-dir` for inspection first. Have a second reviewer
+compare each source and clean crop at 1:1. Reject visible lettering, broken lines,
+texture seams and changes beyond the footprint. Record the decision in the
+activity log. For each approved textured repair only, add `restoration` inside
+`reviewed_ink` with these fields.
+
+| Field | Value |
+| --- | --- |
+| `reviewer` | Name of the independent reviewer |
+| `source_sha256` | Original page SHA-256 from the document |
+| `mask_sha256` | Reviewed ink PNG SHA-256 |
+| `rgb_sha256` | SHA-256 of the inspected final clean crop at `bounds`, decoded as row-major RGB8 bytes without headers |
+
+Rebuild masks and capture with the same external pages. For these regions the
+CLI verifies the exact approved composite in place of the brightness test.
+It rejects unchanged or token edits. The receipt records a reviewer claim.
+It cannot authenticate a person or judge the artwork. Never create receipts
+automatically from uninspected renders. All later visual checks still apply.
+
 Use approved external repairs with the relevant `clean` call when required.
 For a line interrupted by source lettering, record both visible source endpoints
 on the same straight stroke. In the region record, add a `restored_lines` array

@@ -404,6 +404,25 @@ fn region_mask(
     .map_err(failed)
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InkReview {
+    text_bounds: Rect,
+    bounds: Rect,
+    path: String,
+    sha256: String,
+    restoration: Option<Restoration>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Restoration {
+    source_sha256: String,
+    mask_sha256: String,
+    rgb_sha256: String,
+    reviewer: String,
+}
+
 fn reviewed_ink(
     root: &Path,
     region: &RegionRecord,
@@ -411,15 +430,7 @@ fn reviewed_ink(
     value: &Value,
 ) -> Result<masks::RegionMask> {
     use std::io::Read;
-    #[derive(serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct Review {
-        text_bounds: Rect,
-        bounds: Rect,
-        path: String,
-        sha256: String,
-    }
-    let review: Review = serde_json::from_value(value.clone()).map_err(failed)?;
+    let review: InkReview = serde_json::from_value(value.clone()).map_err(failed)?;
     let text = bounds(region)?.checked(size).map_err(failed)?;
     let b = review.bounds.checked(size).map_err(failed)?;
     if !region.locked
