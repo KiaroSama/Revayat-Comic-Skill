@@ -21,7 +21,11 @@ cd "$work/پروژه آزمایشی"
 timeout -k 10s 150s npm install --prefix "$work/tools" --ignore-scripts --no-save --no-audit --no-fund \
   @anthropic-ai/mcpb@2.1.2 @google/gemini-cli@0.74.1
 tools="$work/tools/node_modules/.bin"
-timeout -k 5s 30s "$tools/mcpb" validate "$repo/integrations/claude-desktop/manifest.json"
+# The validator resolves the icon relative to the manifest, as in the Windows bundle.
+mkdir "$work/desktop"
+cp "$repo/integrations/claude-desktop/manifest.json" "$work/desktop/manifest.json"
+cp "$repo/docs/brand/Logo.png" "$work/desktop/icon.png"
+timeout -k 5s 30s "$tools/mcpb" validate "$work/desktop/manifest.json"
 # Restrict workspace trust to this invocation in the empty test directory.
 GEMINI_CLI_TRUST_WORKSPACE=true timeout -k 5s 60s "$tools/gemini" mcp list </dev/null 2>&1 | tee "$work/gemini-list"
 grep -E 'revayat-comic: .*serve --stdio .*Connected' "$work/gemini-list"
