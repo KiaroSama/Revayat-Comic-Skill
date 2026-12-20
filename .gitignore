@@ -19,6 +19,7 @@
 **/.ignoreme
 
 # --- Additional local-only tooling state ---
+/.opencode/plugins/numera-hook-maker-bridge/
 /CLAUDE.local.md
 
 # --- Secrets ---

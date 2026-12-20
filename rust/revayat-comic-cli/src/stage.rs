@@ -160,6 +160,9 @@ enum Stage {
         /// Approved page repairs for solid balloon masks and editable on-art regions.
         #[arg(long, alias = "external")]
         external_dir: Option<PathBuf>,
+        /// Send a page for masked on-art repair only if a solid mask requires it.
+        #[arg(long, value_parser = ["openai"], conflicts_with_all = ["external_dir", "bubbles_only"])]
+        provider: Option<String>,
     },
     /// Place Persian lettering in the cleaned page.
     Typeset {
@@ -246,6 +249,9 @@ enum Stage {
         doc: Doc,
         #[arg(long, default_value = "openai")]
         provider: String,
+        /// Compare existing readings, including locked text, without writing the chapter.
+        #[arg(long)]
+        verify: bool,
         #[arg(long)]
         model: Option<String>,
     },
@@ -524,11 +530,13 @@ fn stage_output(stage: Stage, output: &mut dyn Write) -> Result<i32, StageError>
             bubbles_only,
             external_dir,
             capture_editions,
+            provider,
         } => processing::clean(
             &doc.doc,
             bubbles_only,
             external_dir.as_deref(),
             capture_editions,
+            provider.is_some(),
         )?,
         Stage::Typeset {
             doc,
@@ -646,7 +654,8 @@ fn stage_output(stage: Stage, output: &mut dyn Write) -> Result<i32, StageError>
             doc,
             provider,
             model,
-        } => providers::ocr(&doc.doc, &provider, model)?,
+            verify,
+        } => providers::ocr(&doc.doc, &provider, model, verify)?,
         Stage::Context {
             doc,
             page,

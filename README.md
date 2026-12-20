@@ -1,5 +1,7 @@
 <div align="center">
 
+<a href="docs/brand/Logo.svg"><img src="docs/brand/Logo.png" width="240" alt="Revayat Comic"></a>
+
 # Revayat Comic (روایت کمیک)
 
 **Translate manga, manhwa, manhua and Western comics into Persian, and deliver a lossless CBZ or PDF with verified artwork preservation.**
@@ -58,6 +60,8 @@ Prebuilt release binaries and CI cover four 64-bit targets:
 
 ## Releases and Tags
 
+Version `2.5.0` embeds the [official logo](docs/brand/Logo.svg) in each Linux and Windows CLI. Windows also displays the icon in Explorer. Run `revayat-comic doctor --json` and compare `logo_sha256` with the SHA-256 of `docs/brand/Logo.png` in the CLI archive. Verify the archive signature before running it.
+
 Version `2.1.11` puts approved aliases and Persian variants on the [worksheet](skills/revayat-comic/references/worksheet-translation.md). A character can say “Hello” without naming herself. If the line mentions her by name, strict QA checks the translation against the glossary.
 
 Version `2.1.10` protects existing Word files when you run `review-docx`. The [review receipt](skills/revayat-comic/references/native-documents.md#export-an-editable-word-companion) identifies the chapter and the finished DOCX separately. Choose a new filename for each review. If you export the comic and review together, save a copy of your edits first.
@@ -95,12 +99,12 @@ openssl dgst -sha256 publisher-key.der
 
 The public key fingerprint must be `bf9c3a3c5117f4bf82749dd587657b51acb22534c2b61d11c774ba3a5a0d4415`. Compare it with `public_key_sha256` in the publisher record from a trusted repository checkout. [Publisher record](docs/signing/publisher.json)
 
-The example uses the `v2.1.11` Linux x64 filenames. Substitute the ZIP and signature names from the release you downloaded.
+The example uses the `v2.5.0` Linux x64 filenames. Substitute the ZIP and signature names from the release you downloaded.
 
 ```sh
 openssl dgst -sha256 -verify publisher-key.pem -signature SHA256SUMS.sig SHA256SUMS
-openssl dgst -sha256 -verify publisher-key.pem -signature revayat-comic-v2.1.11-linux-x64.zip.sig revayat-comic-v2.1.11-linux-x64.zip
-openssl dgst -sha256 revayat-comic-v2.1.11-linux-x64.zip
+openssl dgst -sha256 -verify publisher-key.pem -signature revayat-comic-v2.5.0-linux-x64.zip.sig revayat-comic-v2.5.0-linux-x64.zip
+openssl dgst -sha256 revayat-comic-v2.5.0-linux-x64.zip
 ```
 
 Extract the archive after both signatures verify and the ZIP's SHA-256 digest matches its entry in `SHA256SUMS`. Windows Authenticode uses the same self-signed publisher certificate and requires explicit trust in that certificate.
@@ -204,7 +208,7 @@ Additional commands:
 - Supply licensed workspace faces with `typeset --font speech=fonts/dialogue.ttf` and select them with `font:speech` in worksheet styles. Strict QA checks font receipts and declared straight-line repairs.
 - `voice lint <file> --check --style` checks Persian prose; `voice lookup <text>` searches the terminology glossary. `falint` and `voice lint` default to Persian digits in translated text. Use `--digits latin` or `--digits keep` for a different numeral policy.
 - `serve --stdio` starts the MCP server. For loopback HTTP, set `REVAYAT_HTTP_TOKEN` and run `serve --http 127.0.0.1:8765`.
-- `ocr` and `translate`: optional hosted model helpers (require explicit HTTPS endpoint and Bearer token).
+- [Optional provider checks](rust/revayat-comic-cli/README.md#optional-provider-checks) include read-only `ocr --verify`, context-aware draft translation and `clean --provider openai`. A repair sends a whole page and its mask. Use it only with permission. For local repairs, supply `--external-dir`.
 - `install`: transactional skill installer.
 - `eval`: synthetic fixture generator and scorer.
 

@@ -1,6 +1,6 @@
 [package]
 name = "revayat-comic-cli"
-version = "2.1.11"
+version = "2.5.0"
 edition = "2024"
 rust-version = "1.100.1"
 publish = false
@@ -58,6 +58,9 @@ features = ["rt-multi-thread"]
 version = "9.10"
 default-features = false
 features = ["deflate"]
+
+[target.'cfg(windows)'.build-dependencies]
+find-msvc-tools = "0.1.18"
 
 [lints.clippy]
 all = { level = "warn", priority = -1 }

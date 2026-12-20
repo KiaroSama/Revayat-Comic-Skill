@@ -2,6 +2,8 @@
 
 <div align="center">
 
+<a href="docs/brand/Logo.svg"><img src="docs/brand/Logo.png" width="240" alt="نشان روایت کمیک"></a>
+
 # روایت کمیک (Revayat Comic)
 
 **ترجمهٔ مانگا، مانهوا، مانهوای چینی و کمیک به فارسی، و تحویل CBZ یا PDF بی‌افت با اثبات دست‌نخوردگی نقاشی صفحه.**
@@ -66,6 +68,8 @@
 
 ## انتشارها و برچسب‌ها
 
+نسخهٔ `2.5.0` [نشان رسمی روایت کمیک](docs/brand/Logo.svg) را در فایل اجرایی لینوکس و ویندوز دارد. در ویندوز این نشان در فایل اکسپلورر هم دیده می‌شود. بعد از بررسی امضای بسته، دستور `revayat-comic doctor --json` را اجرا کنید. مقدار `logo_sha256` باید با هش SHA-256 فایل `docs/brand/Logo.png` در همان بسته یکی باشد.
+
 ‏⁧در نسخهٔ `2.1.11`، [برگهٔ ترجمه](skills/revayat-comic/references/worksheet-translation.md) نام‌های جایگزین و شکل‌های تأییدشدهٔ فارسی را هم نشان می‌دهد. اگر آلیس بگوید «سلام»، لازم نیست نامش را در ترجمه بیاورید. اگر نامش در دیالوگ آمده باشد، برنامه ترجمه را با واژه‌نامه می‌سنجد.⁩
 
 ‏⁧در نسخهٔ `2.1.10`، فرمان `review-docx` فایل Word قبلی را جایگزین نمی‌کند. [گزارش خروجی](skills/revayat-comic/references/native-documents.md#export-an-editable-word-companion) برای فصل و فایل Word دو هش جداگانه دارد. برای هر بازبینی نام تازه‌ای انتخاب کنید. اگر کمیک و فایل Word را با هم خروجی می‌گیرید، اول از فایل ویرایش‌شده یک کپی بگیرید.⁩
@@ -103,14 +107,14 @@ openssl dgst -sha256 publisher-key.der
 
 ‏⁧اثر انگشت کلید عمومی باید `bf9c3a3c5117f4bf82749dd587657b51acb22534c2b61d11c774ba3a5a0d4415` باشد. آن را با مقدار `public_key_sha256` در پروندهٔ ناشر از نسخه‌ای مطمئن از مخزن مقایسه کنید. [پروندهٔ ناشر](docs/signing/publisher.json)⁩
 
-‏⁧در این مثال نام فایل‌های نسخهٔ `2.1.11` برای لینوکس x64 آمده است. نام فایل ZIP و امضای آن را مطابق نسخه‌ای که دانلود کرده‌اید جایگزین کنید.⁩
+‏⁧در این مثال نام فایل‌های نسخهٔ `2.5.0` برای لینوکس x64 آمده است. نام فایل ZIP و امضای آن را مطابق نسخه‌ای که دانلود کرده‌اید جایگزین کنید.⁩
 
 </div>
 
 ```sh
 openssl dgst -sha256 -verify publisher-key.pem -signature SHA256SUMS.sig SHA256SUMS
-openssl dgst -sha256 -verify publisher-key.pem -signature revayat-comic-v2.1.11-linux-x64.zip.sig revayat-comic-v2.1.11-linux-x64.zip
-openssl dgst -sha256 revayat-comic-v2.1.11-linux-x64.zip
+openssl dgst -sha256 -verify publisher-key.pem -signature revayat-comic-v2.5.0-linux-x64.zip.sig revayat-comic-v2.5.0-linux-x64.zip
+openssl dgst -sha256 revayat-comic-v2.5.0-linux-x64.zip
 ```
 
 <div dir="rtl">
@@ -224,7 +228,7 @@ cargo install --path rust/revayat-comic-cli --locked --root . --no-track
 - `batch plan|merge|status`: تقسیم فصل‌های بلند به بخش‌های موازی و ادغام امن.
 - `voice lint <file> --check --style` نگارش فارسی را بررسی می‌کند و `voice lookup <text>` واژه‌نامه را جست‌وجو می‌کند. `falint` و `voice lint` به‌طور پیش‌فرض اعداد متن ترجمه‌شده را با ارقام فارسی می‌نویسند. برای ارقام لاتین از `--digits latin` و برای حفظ شکل فعلی ارقام از `--digits keep` استفاده کنید.
 - `serve --stdio` سرور MCP را راه می‌اندازد. برای HTTP محلی، `REVAYAT_HTTP_TOKEN` را تنظیم کنید و `serve --http 127.0.0.1:8765` را اجرا کنید.
-- `ocr` و `translate`: کمک‌ابزار اختیاری مدل‌های میزبانی‌شده (نیازمند نشانی HTTPS و توکن Bearer).
+- برای مقایسهٔ متن بدون تغییر فایل از `ocr --verify` استفاده کنید. با تغییر زمینه، برنامه پیش‌نویس ترجمه را دوباره بررسی می‌کند. دستور `clean --provider openai` صفحهٔ کامل و ماسک ترمیم را به سرویس می‌فرستد و به اجازهٔ صاحب اثر نیاز دارد. برای ترمیم محلی از `--external-dir` استفاده کنید. [راهنمای سرویس‌های اختیاری](rust/revayat-comic-cli/README.md#optional-provider-checks)
 - `install` و `eval`: نصب تراکنشی مهارت و ارزیابی با نمونه‌های ساختگی.
 
 ### گردش‌کار شش‌مرحله‌ای چندعاملی

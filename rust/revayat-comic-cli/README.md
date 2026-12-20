@@ -1,4 +1,12 @@
-# Revayat Comic CLI 2.1.11
+# Revayat Comic CLI 2.5.0
+
+## Optional provider checks
+
+Use these commands only when the owner approves sending the relevant material to the configured endpoint.
+
+- `ocr --doc work/comic.json --verify --model MODEL` compares existing readings, including locked text, without writing the document.
+- `translate --doc work/comic.json --page p0001 --model MODEL` reuses a hosted draft while its request and answer match. A changed model, endpoint, scene, speaker, visual revision or supplied context prompts a fresh request. Manual changes and locked lines stay intact. Review `declined` before continuing.
+- `clean --doc work/comic.json --provider openai` uses `REVAYAT_IMAGE_MODEL` for solid on-art masks. It sends the entire page and combined repair mask at most once per affected page. Other pages need no network request. Run `mask` first. Use `--external-dir` separately for approved local repairs.
 
 `revayat-comic` imports comic pages, prepares translation worksheets, sets Persian lettering in the cleaned artwork, and exports CBZ, PDF, or page images. The executable uses Rust for the local pipeline and includes the Vazir fonts and Persian terminology data. Hosted OCR and translation are optional.
 
@@ -82,7 +90,7 @@ Paired comic and Word exports stage both files before replacing a previous deliv
 
 | Command | Standard input | Standard output |
 |---|---|---|
-| `doctor [--json]` | None | Version, overall status and one result per kernel. JSON fields are `version`, `ok`, and `kernels`. |
+| `doctor [--json]` | None | Version, overall status and one result per kernel. JSON fields are `version`, `ok`, `kernels` and `logo_sha256` (the embedded PNG digest). |
 | `normalize-persian` | UTF-8 text | Normalized text in logical order. |
 | `wrap-lines` | `{"word_widths":["5","5"],"space_width":"1","band_widths":["11"]}` | Zero-based `[start, end)` word-index pairs, or `[]` when the words do not fit. |
 | `sort-pages` | `["page10.png","page2.png","page2.png"]` | Names in natural order, including duplicates. Does not touch files. |

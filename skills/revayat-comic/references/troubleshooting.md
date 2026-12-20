@@ -51,7 +51,7 @@ oversized or invalid response fails the operation.
 | OCR provider name is refused | this binary supports `openai` only | use `ocr --provider openai --model MODEL`; there is no Python registration step |
 | `ocr` wrote nothing | the regions were locked, already had source text, were inactive, or the provider returned no reading | inspect the crops and eligibility; existing readings are not re-requested or compared automatically |
 | `ocr` or `translate` fails | the request timed out, failed, or returned invalid data | correct the endpoint/model and retry; the document write is transactional |
-| `clean` rejects an image-provider flag | cleaning accepts local external pages | obtain and review the repair separately, then use `clean --external-dir` |
+| A solid mask needs an external repair | the page needs replacement artwork | Supply reviewed pages through `clean --external-dir`. With permission to send the whole page, set `REVAYAT_IMAGE_MODEL` and use `clean --provider openai` instead. Inspect the result at native size. |
 | `serve --http 127.0.0.1:PORT` answers 401 | the token is missing or wrong | set `REVAYAT_HTTP_TOKEN` before starting and send that value as `X-Revayat-Token` |
 | `serve --http ADDRESS` refuses to start | the address is not loopback or the token is missing | use a loopback address and configure `REVAYAT_HTTP_TOKEN` |
 | an MCP client hangs at the handshake | it is waiting for a reply to a notification | notifications have no `id` and are never answered; check the client, this server does not reply to them |

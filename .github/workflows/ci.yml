@@ -80,11 +80,17 @@ jobs:
         env:
           CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
         run: |
-          npm install --prefix "$RUNNER_TEMP/claude" --no-save --no-audit --no-fund --ignore-scripts \
-            @anthropic-ai/claude-code-linux-x64@2.1.353
-          export PATH="$RUNNER_TEMP/claude/node_modules/@anthropic-ai/claude-code-linux-x64:$PATH"
+          mkdir -p "$RUNNER_TEMP/claude"
+          curl --proto '=https' --fail --silent --show-error --retry 3 --max-time 180 \
+            https://registry.npmjs.org/@anthropic-ai/claude-code-linux-x64/-/claude-code-linux-x64-2.1.353.tgz \
+            -o "$RUNNER_TEMP/claude.tgz"
+          printf '%s  %s\n' 2cb56b6e8e49e03e3fffa23b7488230728966b5d5c2934b852b8fad4bc84e39e0f47ca1ae239e9f719835ea4e2859f6a77ab6f1a155ac701ef501b0cda1b6a72 \
+            "$RUNNER_TEMP/claude.tgz" | sha512sum --check --strict
+          tar -xzf "$RUNNER_TEMP/claude.tgz" -C "$RUNNER_TEMP/claude" --strip-components=1 package/claude
+          chmod +x "$RUNNER_TEMP/claude/claude"
+          export PATH="$RUNNER_TEMP/claude:$PATH"
           claude plugin validate .
-          echo "$RUNNER_TEMP/claude/node_modules/@anthropic-ai/claude-code-linux-x64" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/claude" >> "$GITHUB_PATH"
       - name: Verify plugin manifests and skill-files.txt stay synchronized
         shell: bash
         run: |
@@ -331,9 +337,12 @@ jobs:
 
           binary = Path("bin", os.environ["BIN_NAME"]).resolve()
           platform = os.environ["PLATFORM"]
+          logo = Path("docs/brand/Logo.png").read_bytes()
+          executable = binary.read_bytes()
+          assert logo and logo in executable, "Missing approved PNG"
           if os.name == "nt":
               # PE32+ has separate directories for normal and delay-loaded imports.
-              pe = binary.read_bytes()
+              pe = executable
               header = struct.unpack_from("<I", pe, 0x3C)[0]
               machine, sections = struct.unpack_from("<HH", pe, header + 4)
               optional_size = struct.unpack_from("<H", pe, header + 20)[0]
@@ -349,6 +358,19 @@ jobs:
                       if address <= rva < address + size:
                           return pointer + rva - address
                   raise ValueError(f"Unmapped PE import RVA: {rva:#x}")
+
+              # Check both the icon group and every individual PNG in the PE resources.
+              resources = file_offset(struct.unpack_from("<I", pe, optional + 112 + 2 * 8)[0])
+              named, ids = struct.unpack_from("<HH", pe, resources + 12)
+              types = {struct.unpack_from("<I", pe, resources + 16 + i * 8)[0]
+                       for i in range(named, named + ids)}
+              assert {3, 14} <= types, "Missing RT_ICON or RT_GROUP_ICON"
+              ico = Path("docs/brand/Logo.ico").read_bytes()
+              count = struct.unpack_from("<H", ico, 4)[0]
+              assert count >= 2
+              for i in range(count):
+                  length, start = struct.unpack_from("<II", ico, 6 + 16 * i + 8)
+                  assert length and start + length <= len(ico) and ico[start:start+length] in pe
 
               imports = []
               directories = struct.unpack_from("<I", pe, optional + 108)[0]
@@ -385,6 +407,7 @@ jobs:
               }
               version = json.loads(Path("plugin.json").read_text(encoding="utf-8"))["version"]
               assert report["version"] == version, report
+              assert report["logo_sha256"] == hashlib.sha256(logo).hexdigest()
               assert report["ok"] is True and report["kernels"].keys() == expected, report
               assert all(result is True for result in report["kernels"].values()), report
               import shutil

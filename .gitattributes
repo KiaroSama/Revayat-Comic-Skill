@@ -14,6 +14,7 @@
 
 # Never let a filter touch these.
 *.png  binary
+*.ico  binary
 *.jpg  binary
 *.jpeg binary
 *.gif  binary

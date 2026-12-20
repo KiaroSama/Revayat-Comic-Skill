@@ -401,6 +401,26 @@ fn clearing_alternatives_during_promotion_is_permanent() -> Result<(), IrError> 
 }
 
 #[test]
+fn equivalent_latin_aliases_share_one_decision() -> Result<(), IrError> {
+    let mut doc = chapter()?;
+    terms_mut(&mut doc)["Alexandra"]["aliases"] = json!(["Red Fox", "Red  Fox"]);
+    terms_mut(&mut doc)["Alex"] = json!({"locked":true,"target":"الکس","aliases":["Red   Fox"]});
+    let line = &mut doc.pages[0].regions[1];
+    line.source_text = "Red Fox".into();
+    line.target_text = "الکس".into();
+    assert!(glossary::check(&doc)?.is_empty());
+    doc.pages[0].regions[1].target_text = "سلام".into();
+    assert_eq!(glossary::check(&doc)?.len(), 1);
+    glossary::scan(&mut doc, 1)?;
+    assert_eq!(terms_mut(&mut doc)["Alexandra"]["counts"]["repeated"], 0);
+    assert_eq!(terms_mut(&mut doc)["Red Fox"]["counts"]["repeated"], 1);
+    terms_mut(&mut doc)["Red Fox"] = json!({"locked":true,"target":"روباه"});
+    doc.pages[0].regions[1].target_text = "روباه".into();
+    assert!(glossary::check(&doc)?.is_empty());
+    Ok(())
+}
+
+#[test]
 fn shared_alias_needs_one_supported_rendering_and_canonical_names_take_priority()
 -> Result<(), IrError> {
     let mut doc = chapter()?;

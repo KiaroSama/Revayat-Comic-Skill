@@ -100,6 +100,8 @@ fn synthetic_cbz_round_trip_preserves_artwork_and_exports_all_formats() {
     );
     // The merged source text changes mask inputs; rebuild before cleaning and publication.
     run(&["mask", "--doc", DOC]);
+    // A flat balloon needs no provider configuration or network call.
+    run(&["clean", "--doc", DOC, "--provider", "openai"]);
     run(&[
         "clean",
         "--doc",

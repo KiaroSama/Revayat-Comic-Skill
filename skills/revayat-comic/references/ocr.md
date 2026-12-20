@@ -79,11 +79,13 @@ when `REVAYAT_OCR_MODEL` is set. A local endpoint can use loopback HTTP; a Beare
 key is never sent over cleartext HTTP to a non-loopback host. Redirects are
 refused, so configure the canonical endpoint.
 
-There is no confidence-threshold flag, locked-text disagreement pass, or second
-vision-provider flag in this command. To compare OCR with a committed reading,
-review the current crops separately and preserve the accepted text until a
-human or reading agent resolves the difference. Do not clear accepted source
-text just to force a request.
+For a read-only comparison of existing transcriptions, including locked ones,
+add `--verify`. This sends eligible crops to the configured endpoint. Review
+each `comparisons` row against the crop. An `agrees` value of `false` flags a
+disagreement and `null` means the provider returned no reading. Neither changes
+the chapter. Ordinary transcription records the model, endpoint digest and
+crop digest under `hosted_ocr`. Text-only replies have no measured confidence,
+so the receipt records `null` and leaves detector confidence alone.
 
 The request implementation is `rust/revayat-tools/src/providers.rs`; eligibility
 and document writes are in `rust/revayat-comic-cli/src/providers.rs`. Python

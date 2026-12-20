@@ -41,6 +41,7 @@ installed=$(jq -er --arg id "$id" '
     | .readFromFolder // .installPath' installed.json)
 [[ $(jq -er .version "$installed/.claude-plugin/plugin.json") == "$version" ]]
 check_resources "$installed/skills/revayat-comic"
+cmp "$repo/docs/brand/Logo.png" "$installed/docs/brand/Logo.png"
 claude plugin uninstall "$id" --scope user
 claude plugin list --json | jq -e --arg id "$id" 'all(.[]; .id != $id)'
 claude plugin marketplace remove revayat-comic-skill

@@ -372,6 +372,8 @@ jobs:
               f"bin/{os.environ['BIN_NAME']}",
               "LICENSE",
               "README.md",
+              "docs/brand/Logo.png",
+              "docs/brand/Logo.svg",
               "rust/revayat-comic-cli/README.md",
               "skills/revayat-comic/assets/fonts/OFL.txt",
               "skills/revayat-comic/assets/fonts/Estedad-OFL.txt",

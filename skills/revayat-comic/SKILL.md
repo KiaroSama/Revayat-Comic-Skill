@@ -3,7 +3,7 @@ name: revayat-comic
 description: Translate manga, manhwa, manhua and Western comics into Persian and produce a finished CBZ, PDF or folder of pages. Detects panels, speech balloons and sound effects, reads them with your own eyes from rendered crops, removes the original lettering without altering the artwork, and typesets real right-to-left Persian into each balloon. Use for translating a manga chapter, a webtoon, a comic, a CBZ/CBR archive or a comic PDF into Persian (فارسی).
 license: GPL-3.0-or-later
 compatibility: Requires the matching revayat-comic executable on PATH and a host that can read images and run local commands.
-metadata: {"homepage":"https://github.com/KiaroSama/Revayat-Comic-Skill","version":"2.1.11"}
+metadata: {"homepage":"https://github.com/KiaroSama/Revayat-Comic-Skill","version":"2.5.0"}
 ---
 
 # Revayat Comic: comics into Persian
@@ -84,7 +84,7 @@ choice beside the output and retain it on resume.
 revayat-comic doctor --json
 ```
 
-Continue only when `ok` is `true` and the reported `version` matches the version in this skill’s metadata. Otherwise check which `revayat-comic` is on `PATH`, install the matching CLI and retry. An older CLI may miss glossary drift. The CLI includes the Vazir fonts and shapes Persian itself.
+Continue only when `ok` is `true` and the reported `version` matches the version in this skill’s metadata. Otherwise check which `revayat-comic` is on `PATH`, install the matching CLI and retry. An older CLI may miss glossary drift. When checking a downloaded CLI, verify its archive signature first. Compare `logo_sha256` with the digest of `docs/brand/Logo.png` from the CLI archive if available. The logo alone cannot establish authenticity. The CLI includes the Vazir fonts and shapes Persian itself.
 
 ## Step 2: Import the chapter
 

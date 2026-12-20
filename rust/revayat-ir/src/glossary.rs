@@ -134,7 +134,11 @@ fn count<'a>(
     term: &str,
     page: &str,
 ) -> &'a mut Counts {
-    let term = aliases.get(term).copied().flatten().unwrap_or(term);
+    let term = aliases
+        .get(&textmatch::mention_key(term))
+        .copied()
+        .flatten()
+        .unwrap_or(term);
     counts.entry(term.to_owned()).or_insert_with(|| Counts {
         first: page.into(),
         ..Counts::default()
@@ -144,15 +148,19 @@ pub fn scan(doc: &mut ComicDocument, minimum: usize) -> Result<Vec<String>, IrEr
     // Never relabel a canonical entry or guess between competing aliases.
     let mut aliases = BTreeMap::new();
     for decision in locked_entries(doc)? {
-        for alias in decision.sources {
+        for alias in &decision.sources[1..] {
             aliases
-                .entry(alias)
-                .and_modify(|owner| *owner = None)
+                .entry(textmatch::mention_key(alias))
+                .and_modify(|owner| {
+                    if *owner != Some(decision.term) {
+                        *owner = None;
+                    }
+                })
                 .or_insert(Some(decision.term));
         }
     }
     for (term, _) in entries(doc) {
-        aliases.remove(term);
+        aliases.remove(&textmatch::mention_key(term.trim()));
     }
     let mut counts = BTreeMap::<String, Counts>::new();
     for (page, region) in doc.iter_regions().filter(|(_, r)| !regions::actions(r)[0]) {
@@ -273,19 +281,25 @@ pub(crate) fn visit_drift(
     mut visit: impl FnMut(&crate::PageRecord, Drift),
 ) -> Result<(), IrError> {
     let mut decisions = locked_entries(doc)?;
-    let canonical: BTreeSet<_> = decisions.iter().map(|d| d.term.trim()).collect();
-    let mut owners = BTreeMap::<String, Vec<usize>>::new();
+    let canonical: BTreeSet<_> = decisions
+        .iter()
+        .map(|d| textmatch::mention_key(d.term.trim()))
+        .collect();
+    let mut owners = BTreeMap::<String, BTreeSet<usize>>::new();
     for (index, decision) in decisions.iter().enumerate() {
         for alias in &decision.sources[1..] {
-            owners.entry(alias.clone()).or_default().push(index);
+            owners
+                .entry(textmatch::mention_key(alias))
+                .or_default()
+                .insert(index);
         }
     }
     // A canonical mention always has its own decision. For a shared nickname,
     // require one approved rendering without assigning the line to either speaker.
     for decision in &mut decisions {
         decision.sources.retain(|name| {
-            name == decision.term.trim()
-                || (!canonical.contains(name.as_str()) && owners[name].len() == 1)
+            let key = textmatch::mention_key(name);
+            name == decision.term.trim() || (!canonical.contains(&key) && owners[&key].len() == 1)
         });
         check_mentions(doc, decision, &mut visit);
     }

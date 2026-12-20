@@ -153,7 +153,11 @@ fn doctor(as_json: bool) -> Result<(String, u8), Failure> {
     let ok = checks.iter().all(|&(_, passed)| passed);
     let output = if as_json {
         let kernels: std::collections::BTreeMap<_, _> = checks.into_iter().collect();
-        json_line(&json!({ "version": VERSION, "ok": ok, "kernels": kernels }))?
+        let logo = include_bytes!("../../../docs/brand/Logo.png");
+        json_line(&json!({
+            "version": VERSION, "ok": ok, "kernels": kernels,
+            "logo_sha256": revayat_ir::ir::sha256_bytes(logo)
+        }))?
     } else {
         use std::fmt::Write as _;
         let status = if ok { "ok" } else { "failed" };

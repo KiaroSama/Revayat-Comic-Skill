@@ -157,6 +157,8 @@ runs:
                 offset, length = struct.unpack_from("<II", pe, header + 24 + 112 + 4 * 8)
                 assert offset > 0 and length > 8 and offset + length <= len(pe)
             payload = {"manifest.json": root / "manifest.json", entry: binary, "LICENSE": Path("LICENSE")}
+            assert manifest["icon"] == "icon.png"
+            payload["icon.png"] = Path("docs/brand/Logo.png")
             for name in ("OFL.txt", "Estedad-OFL.txt", "Estedad-NOTICE.md"):
                 path = Path("skills/revayat-comic/assets/fonts", name)
                 payload[path.as_posix()] = path

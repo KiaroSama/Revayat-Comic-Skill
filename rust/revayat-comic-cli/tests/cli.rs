@@ -1,4 +1,6 @@
 #![forbid(unsafe_code)]
+#[path = "cli/hosted.rs"]
+mod hosted;
 #[path = "cli/repeat_delivery.rs"]
 mod repeat_delivery;
 
@@ -355,6 +357,10 @@ fn doctor_reports_all_nine_kernels_without_path_tools() {
     success(&output);
     let report = json_stdout(&output);
     assert_eq!(report["version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(
+        report["logo_sha256"],
+        "08a9aeee9cac0d5b9a501fd19d4c2d8e658ecec69f1763a0c7664f0d30418d4a"
+    );
     assert_eq!(report["ok"], true);
     assert_eq!(report["kernels"].as_object().unwrap().len(), KERNELS.len());
     for name in KERNELS {

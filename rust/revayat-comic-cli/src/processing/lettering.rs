@@ -127,10 +127,11 @@ pub fn clean(
     bubbles_only: bool,
     external: Option<&Path>,
     capture_editions: bool,
+    hosted: bool,
 ) -> Result<Value> {
     write_doc(path, "clean", |loaded| {
         let root = ir::doc_dir(loaded.path()).to_owned();
-        if capture_editions {
+        if capture_editions || hosted {
             let doc = &loaded.document;
             let stage = if doc.stages.contains_key("masks") {
                 "masks"
@@ -142,7 +143,7 @@ pub fn clean(
                 || !stages::stale_pages(doc, stage).map_err(failed)?.is_empty()
             {
                 return Err(failed(
-                    "Run mask with the current region decisions before capturing cleanup",
+                    "Run mask with the current region decisions before capturing cleanup or requesting repairs",
                 ));
             }
         }
@@ -155,6 +156,7 @@ pub fn clean(
             .map(str::to_owned);
         for page in &mut loaded.document.pages {
             cleanup_editions::clear(page);
+            page.extra.remove("hosted_repair");
             let native = original_native(&root, page)?;
             images::validate_preservation_image(&native).map_err(failed)?;
             let image = native.to_rgb8();
@@ -247,6 +249,7 @@ pub fn clean(
             }
             if !bubbles_only {
                 let mut measured_regions = Vec::new();
+                let mut repair_mask = None;
                 let mut all_lettering_mask = capture_editions.then(|| cleaned.mask.clone());
                 for (index, region) in page.regions.iter_mut().enumerate() {
                     if !editable(region, &policy)
@@ -272,6 +275,16 @@ pub fn clean(
                         .get("solid_mask")
                         .and_then(Value::as_bool)
                         .unwrap_or(false);
+                    if hosted && (require_external || mask.pixels.iter().all(|&p| p != 0)) {
+                        let union = repair_mask
+                            .get_or_insert_with(|| GrayImage::new(page.width, page.height));
+                        mask.apply_to(union).map_err(failed)?;
+                        region.fill = "external".into();
+                        if expects_ink_removal(region, clean::CleanStrategy::External) {
+                            measured_regions.push(index);
+                        }
+                        continue;
+                    }
                     let (repaired, strategy) = clean::clean_region_with_solid(
                         &cleaned.image,
                         &mask,
@@ -289,6 +302,11 @@ pub fn clean(
                         .as_str()
                         .unwrap_or("cleaned")
                         .to_owned();
+                }
+                if let Some(mask) = repair_mask.filter(|m| m.iter().any(|&p| p != 0)) {
+                    let (image, receipt) = crate::providers::repair(cleaned.image, mask)?;
+                    cleaned.image = image;
+                    page.extra.insert("hosted_repair".into(), receipt);
                 }
                 // Every region must pass against the same original and completed page.
                 for index in measured_regions {
@@ -738,72 +756,5 @@ pub fn typeset(path: &Path, external: Option<&Path>, fonts: &[String]) -> Result
     })
 }
 
-pub fn fullpage(path: &Path, id: &str, model: String, all_regions: bool) -> Result<Value> {
-    use fullpage_edit::{FullPageEditRequest, FullPageReplacement, RegionKind};
-    let document = ir::load_doc(path).map_err(failed)?;
-    let root = ir::doc_dir(path);
-    let page = document
-        .find_page(id)
-        .ok_or_else(|| usage("unknown page"))?;
-    let clean_path = page
-        .cleaned
-        .as_deref()
-        .ok_or_else(|| failed("run clean --bubbles-only first"))?;
-    let source = original(&root, page)?;
-    let panels = page_panels(page)?;
-    let neighbors = on_art_bounds(page)?;
-    let source_lang = document.meta.get("source_language").and_then(Value::as_str);
-    let replacements = page
-        .regions
-        .iter()
-        .filter(|r| {
-            !protected_japanese(source_lang, r)
-                && regions::translatable(r, document.policy())
-                && !regions::uses_gloss(r, document.policy())
-                && !r.target_text.trim().is_empty()
-        })
-        .map(|r| {
-            let enclosed = resolve_balloon(&source, r, &panels, &neighbors, None)?.is_some();
-            let bbox = bounds(r)?;
-            Ok(
-                (all_regions || (!enclosed && !bubble_kind(r))).then(|| FullPageReplacement {
-                    id: r.id.clone(),
-                    source_text: r.source_text.clone(),
-                    target_persian: r.target_text.clone(),
-                    bbox,
-                    location_cue: format!(
-                        "Region {}, reading position {}",
-                        r.id,
-                        r.reading_order + 1
-                    ),
-                    style_cue: r
-                        .extra
-                        .get("style")
-                        .and_then(Value::as_str)
-                        .unwrap_or("Match the weight and emphasis of the source lettering")
-                        .to_owned(),
-                    kind: match r.kind.as_str() {
-                        "sfx" => RegionKind::Sfx,
-                        "title" => RegionKind::Title,
-                        _ if enclosed => RegionKind::Balloon,
-                        _ => RegionKind::OnArt,
-                    },
-                }),
-            )
-        })
-        .collect::<Result<Vec<_>>>()?
-        .into_iter()
-        .flatten()
-        .collect();
-    let request = FullPageEditRequest {
-        page_id: id.into(),
-        cleaned_page_path: asset(&root, clean_path)?,
-        original_page_path: asset(&root, &page.image)?,
-        page_size: [page.width, page.height],
-        model_id: model,
-        replacements,
-    };
-    Ok(json!(
-        fullpage_edit::build_fullpage_prompt(&request).map_err(failed)?
-    ))
-}
+mod fullpage;
+pub use fullpage::fullpage;

@@ -36,6 +36,15 @@ fn literal_words(form: &str) -> String {
         .collect::<Vec<_>>()
         .join(r"\s+")
 }
+
+// Alias ownership must use the same whitespace equivalence as literal_words.
+pub(crate) fn mention_key(form: &str) -> String {
+    if form.contains("  ") && BOUNDED.is_match(form) && form.chars().any(char::is_alphanumeric) {
+        form.split_whitespace().collect::<Vec<_>>().join(" ")
+    } else {
+        form.to_owned()
+    }
+}
 fn around(text: &str, start: usize, end: usize) -> (Option<char>, Option<char>) {
     (
         text[..start].chars().next_back(),

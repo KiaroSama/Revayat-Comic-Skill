@@ -1,8 +1,6 @@
-The worksheet now shows approved aliases and Persian forms beside each locked entry in the header. If Alexandra says “Hello”, the name can stay out of the translation. If a line mentions Alexandra or her nickname, strict QA and normal comic export check the Persian against the approved choices.
+Revayat Comic 2.5.0 includes the official logo in each Windows and Linux executable. Windows Explorer shows the icon at seven sizes. After verifying the archive signature, run `revayat-comic doctor --json` to compare `logo_sha256` with the SHA-256 of `docs/brand/Logo.png` in the same archive. The CLI, skill and plugin manifests share version 2.5.0.
 
-When a lock is invalid, correct it before rebuilding worksheets. Use a Boolean flag and a nonempty target for each locked term. After `glossary scan`, read `needs_target` for entries without a nonblank text target and `added` for new entries only. Review unlocked suggestions separately. Repeating an unchanged scan or adding a duplicate spelling leaves the chapter untouched.
-
-Translation memory keeps the most recent lines in reading order. The preview starts at the first line on the next page. OpenHands SDK 1.73.1 and VT Code 0.192.3 now run in the [installation checks](https://github.com/KiaroSama/Revayat-Comic-Skill/blob/main/install/README.md#what-ci-verifies).
+Shared English nicknames now accept one approved Persian form even when two glossary entries use different spacing. Hosted translation checks the current scene, speaker, model and endpoint before reusing drafts. The new `ocr --verify` reports disagreements without changing the chapter. Optional `clean --provider openai` sends the entire page for solid-mask repairs, so use it only with permission.
 
 - For the command line, choose the ZIP for Linux or Windows and your processor.
 - For the translation skill, extract the portable ZIP or the dedicated Antigravity ZIP. Keep the matching CLI on your path.

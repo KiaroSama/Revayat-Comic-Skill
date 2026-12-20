@@ -30,7 +30,7 @@ print(budget)
 if summary := os.getenv("GITHUB_STEP_SUMMARY"):
     with open(summary, "a", encoding="utf-8") as stream:
         print(budget, file=stream)
-common = ["LICENSE", *skill]
+common = ["LICENSE", "docs/brand/Logo.png", *skill]
 native = ".antigravity-plugin/plugin.json"
 portable_guide = "install/portable.md"
 portable = [
@@ -102,6 +102,9 @@ for flavor, entries in (("portable", portable), ("antigravity", [native])):
             codex = json.loads(output.read("revayat-comic/.codex-plugin/plugin.json"))
             assert all(codex[k] == plugin[k] for k in ("name", "version", "description"))
             assert codex["skills"] == "./skills/"
+            claude = json.loads(output.read("revayat-comic/.claude-plugin/plugin.json"))
+            assert claude["icon"] == codex["interface"]["logo"] == "./docs/brand/Logo.png"
+            assert codex["interface"]["composerIcon"] == claude["icon"]
             readme = output.read("revayat-comic/README.md").decode("utf-8")
             if len(readme.split()) < 40 or "revayat-comic doctor --json" not in readme:
                 raise SystemExit("The portable README must explain setup and usage in at least 40 words")
