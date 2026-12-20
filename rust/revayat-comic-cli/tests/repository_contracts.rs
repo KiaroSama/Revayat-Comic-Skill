@@ -108,8 +108,8 @@ fn readme_badges_and_plugin_versions_match_the_cli_release() {
             .collect();
         assert_eq!(badges.len(), 15, "{path}");
         for (index, workflow, filters) in [
-            (0, "ci", "branch=main"),
-            (2, "gitleaks", "branch=main&event=push"),
+            (0, "ci", "branch=main&label=CI"),
+            (2, "gitleaks", "branch=main&event=push&label=Gitleaks"),
         ] {
             let (image, link) = badges[index];
             assert_eq!(link, format!("{workflows}/{workflow}.yml"), "{path}");
@@ -120,11 +120,9 @@ fn readme_badges_and_plugin_versions_match_the_cli_release() {
         let (coverage, link) = badges[1];
         assert_eq!(link, format!("{workflows}/ci.yml"), "{path}");
         assert!(coverage.starts_with("https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.github.com%2Frepos%2FKiaroSama%2FRevayat-Comic-Skill%2Fcommits%2Fmain%2Fstatus&query="));
-        assert!(
-            coverage.contains(
-                "%22coverage%22%29%5D.description&label=coverage&style=flat-square&color="
-            )
-        );
+        assert!(coverage.contains(
+            "&query=%24.statuses%5B0%5D.description&label=coverage&style=flat-square&color="
+        ));
         assert_eq!(
             badges[3],
             (
