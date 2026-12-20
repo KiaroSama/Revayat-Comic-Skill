@@ -86,6 +86,11 @@ revayat-comic qa package --doc "$WORK/comic.json" --package "$OUT_DIR/01-balloon
 revayat-comic qa package --doc "$WORK/comic.json" --package "$OUT_DIR/02-all-lettering.pdf"
 ```
 
+The balloon pass can refine stored contours. If the next capture reports stale
+masks, keep the first PDF, run `revayat-comic mask --doc "$WORK/comic.json"`
+with the same free-lettering options and retry the full capture. Check both PDFs
+against the current evidence before delivery.
+
 If capture cannot verify a speech or thought balloon, inspect the original at native size.
 First correct the ink box and check the panel edge. For an open or irregular balloon,
 a reviewer can trace a smaller, safe area of paper. In that locked region, set
@@ -101,6 +106,20 @@ cover up to 16 times the ink box area and at most 16,777,216 pixels. If the shap
 cannot safely cover all the letters, stop and record the region. Moving the
 worksheet box clears the review. After every edit, run `mask` again, repeat
 both cleanup captures, and inspect the source, clean page and lettering at 1:1.
+
+For a locked on-art region whose automatic mask misses part of a glyph or halo,
+trace the actual ink at native size. In the workspace, save an 8-bit grayscale
+PNG at `reviewed-masks/<region_id>.png`. Use 255 only for the approved footprint
+and 0 everywhere else. Set the region's `reviewed_ink` object to the current
+`text_bounds` (its `bbox`), the crop's absolute `bounds` as `[x,y,width,height]`,
+the relative `path` above, and the PNG's lowercase file digest in `sha256`.
+Keep the crop on the page and within 32 pixels of the text box on each side.
+Moving the text box clears this approval. Rebuild masks after any change.
+
+This region needs an approved repair. Use `clean --external-dir` with a native
+clean page that covers **all** on-art edits on that page. Compare the repaired
+texture, adjacent strokes, and every retained detail against the source.
+Balloon and watermark cleanup use their own safeguards.
 
 Use approved external repairs with the relevant `clean` call when required.
 For a line interrupted by source lettering, record both visible source endpoints

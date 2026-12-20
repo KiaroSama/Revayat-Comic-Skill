@@ -348,6 +348,7 @@ pub fn apply(
             region.mask = None;
             region.polygon.clear();
             region.extra.remove("reviewed_paper");
+            region.extra.remove("reviewed_ink");
             region.typeset.clear();
             if let Some(balloon) = region.extra.get("balloon")
                 && let Some(old) = balloon

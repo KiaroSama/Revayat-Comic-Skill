@@ -239,3 +239,52 @@ fn reviewed_paper_is_explicit_and_bound_to_the_mask() {
     write(&doc);
     assert!(!mask().status.success());
 }
+
+#[test]
+fn reviewed_ink_requires_current_binary_mask_and_repair() {
+    let fixture = Fixture::staged();
+    let path = fixture.cwd.join(DOC);
+    let source = RgbImage::from_fn(72, 48, |x, y| {
+        Rgb([if (30..40).contains(&x) && (16..32).contains(&y) {
+            0
+        } else {
+            240
+        }; 3])
+    });
+    source.save(fixture.cwd.join("ink.png")).unwrap();
+    success(&fixture.run(&["import", "ink.png", "--out", "work"], b""));
+    let dir = fixture.cwd.join("work/reviewed-masks");
+    fs::create_dir(&dir).unwrap();
+    let png = dir.join("r1.png");
+    let mut pixels = image::GrayImage::from_fn(24, 24, |x, y| {
+        image::Luma([if (6..16).contains(&x) && (4..20).contains(&y) {
+            255
+        } else {
+            0
+        }])
+    });
+    pixels.save(&png).unwrap();
+    let mut doc: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    doc["pages"][0]["regions"] = json!([{"id":"r1","kind":"sign","bbox":[30,16,10,16],"locked":true,
+        "source_text":"A","target_text":"آ","reviewed_ink":{"text_bounds":[30,16,10,16],
+        "bounds":[24,12,24,24],"path":"reviewed-masks/r1.png","sha256":"wrong"}}]);
+    let mask = |d: &serde_json::Value| {
+        fs::write(&path, serde_json::to_vec(d).unwrap()).unwrap();
+        fixture.run(&["mask", "--doc", DOC], b"")
+    };
+    assert!(!mask(&doc).status.success());
+    doc["pages"][0]["regions"][0]["reviewed_ink"]["sha256"] =
+        json!(revayat_ir::ir::sha256_file(&png).unwrap());
+    success(&mask(&doc));
+    assert!(!fixture.run(&["clean", "--doc", DOC], b"").status.success());
+    fs::create_dir(fixture.cwd.join("repair")).unwrap();
+    RgbImage::from_pixel(72, 48, Rgb([240; 3]))
+        .save(fixture.cwd.join("repair/p0001.png"))
+        .unwrap();
+    success(&fixture.run(&["clean", "--doc", DOC, "--external-dir", "repair"], b""));
+    pixels.put_pixel(5, 6, image::Luma([127]));
+    pixels.save(&png).unwrap();
+    doc["pages"][0]["regions"][0]["reviewed_ink"]["sha256"] =
+        json!(revayat_ir::ir::sha256_file(&png).unwrap());
+    assert!(!mask(&doc).status.success());
+}

@@ -512,7 +512,8 @@ fn sweep_speckles(
     let residual = GrayImage::from_fn(b.width(), b.height(), |x, y| {
         Luma([
             if interior.pixels.get_pixel(x, y)[0] != 0
-                && u64::from(oriented.get_pixel(x, y)[0]) + 38 < background
+                && u64::from(oriented.get_pixel(x, y)[0]) + crate::qachecks::RESIDUAL_INK_DELTA
+                    <= background
             {
                 255
             } else {
@@ -716,6 +717,27 @@ fn flat_balloon_color(page: &RgbImage, interior: &RegionMask, dark: bool) -> Opt
 mod tests {
     use super::*;
     use crate::Rect;
+
+    #[test]
+    fn sweep_includes_the_qa_boundary_on_both_polarities() -> Result<()> {
+        for dark in [false, true] {
+            let ink = |value| Rgb([if dark { 255 - value } else { value }; 3]);
+            let mut image = RgbImage::from_pixel(20, 20, ink(255));
+            // The two antialias pixels bring the integer paper mean down to 254.
+            image.put_pixel(6, 6, ink(216));
+            image.put_pixel(14, 14, ink(217));
+            let paper = RegionMask {
+                bounds: Rect([0, 0, 20, 20]),
+                pixels: GrayImage::from_pixel(20, 20, Luma([255])),
+            };
+            let mut mask = GrayImage::new(20, 20);
+            sweep_speckles(&image.clone(), &mut image, &mut mask, &paper, dark)?;
+            assert_eq!(*image.get_pixel(6, 6), ink(255));
+            assert_eq!(*image.get_pixel(14, 14), ink(217));
+            assert_eq!(mask.iter().filter(|&&x| x != 0).count(), 1);
+        }
+        Ok(())
+    }
 
     #[test]
     fn explicit_solid_mask_still_needs_repair_after_a_keep_region_punches_a_hole() {

@@ -152,6 +152,8 @@ fn balloon_paper_luma(gray: &GrayImage, safe: &GrayImage) -> Result<u64> {
     Ok(sum / count)
 }
 
+pub(crate) const RESIDUAL_INK_DELTA: u64 = 38;
+
 fn balloon_surviving_ink(gray: &GrayImage, measured: &GrayImage, paper: u64) -> Result<u64> {
     let counts = qacore_rs::port::detect_residual_ink(
         Some(gray.as_raw()),
@@ -159,7 +161,7 @@ fn balloon_surviving_ink(gray: &GrayImage, measured: &GrayImage, paper: u64) -> 
         i128::from(gray.width()),
         i128::from(gray.height()),
         i128::from(paper),
-        38,
+        i128::from(RESIDUAL_INK_DELTA),
         1,
     )
     .map_err(VisionError::kernel)?;

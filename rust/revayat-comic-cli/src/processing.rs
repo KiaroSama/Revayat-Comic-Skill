@@ -404,6 +404,67 @@ fn region_mask(
     .map_err(failed)
 }
 
+fn reviewed_ink(
+    root: &Path,
+    region: &RegionRecord,
+    size: (u32, u32),
+    value: &Value,
+) -> Result<masks::RegionMask> {
+    use std::io::Read;
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Review {
+        text_bounds: Rect,
+        bounds: Rect,
+        path: String,
+        sha256: String,
+    }
+    let review: Review = serde_json::from_value(value.clone()).map_err(failed)?;
+    let text = bounds(region)?.checked(size).map_err(failed)?;
+    let b = review.bounds.checked(size).map_err(failed)?;
+    if !region.locked
+        || bubble_kind(region)
+        || region.kind == "watermark"
+        || review.text_bounds != text
+        || b.intersection(text).is_none()
+        || b.intersection(text.expand(32, size.0, size.1)) != Some(b)
+        || review.path != format!("reviewed-masks/{}.png", safe_id(&region.id)?)
+    {
+        return Err(failed(format!(
+            "invalid reviewed ink mask for {}",
+            region.id
+        )));
+    }
+    let mut bytes = Vec::new();
+    // Limit even compressed ancillary data before decoding the region-sized PNG.
+    let limit = b.area() * 2 + 65536;
+    fs::File::open(asset(root, &review.path)?)?
+        .take(limit + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit
+        || !bytes.starts_with(b"\x89PNG\r\n\x1a\n")
+        || ir::sha256_bytes(&bytes) != review.sha256
+    {
+        return Err(failed("invalid or changed reviewed ink PNG"));
+    }
+    let DynamicImage::ImageLuma8(pixels) =
+        images::decode_image(&bytes, b.area()).map_err(failed)?
+    else {
+        return Err(failed("reviewed ink needs an 8-bit grayscale PNG"));
+    };
+    if pixels.dimensions() != (b.width(), b.height())
+        || pixels.iter().any(|&v| v != 0 && v != 255)
+        || !pixels
+            .enumerate_pixels()
+            .any(|(x, y, v)| v[0] != 0 && text.contains(b.x() + x, b.y() + y))
+    {
+        return Err(failed(
+            "reviewed ink must be binary and cover source lettering",
+        ));
+    }
+    Ok(masks::RegionMask { bounds: b, pixels })
+}
+
 fn mask_page(
     root: &Path,
     page: &mut PageRecord,
@@ -448,12 +509,18 @@ fn mask_page(
                 masks::balloon_geometry_from_interior(*balloon, paper).map_err(failed)?;
             region.extra.insert("balloon".into(), geometry);
         }
-        let mut local = region_mask(
-            &luma,
-            region,
-            resolved.as_ref().map(|(_, paper)| paper),
-            solid,
-        )?;
+        let mut local = if let Some(review) = region.extra.get("reviewed_ink") {
+            let patch = reviewed_ink(root, region, luma.dimensions(), review)?;
+            region.extra.insert("solid_mask".into(), json!(true));
+            patch
+        } else {
+            region_mask(
+                &luma,
+                region,
+                resolved.as_ref().map(|(_, paper)| paper),
+                solid,
+            )?
+        };
         local.exclude(&preserved);
         local.apply_to(&mut mask).map_err(failed)?;
         region.mask = Some(save_mask(root, &region.id, &local.pixels)?);
