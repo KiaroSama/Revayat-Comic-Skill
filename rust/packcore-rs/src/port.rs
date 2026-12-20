@@ -1,7 +1,6 @@
 //! Archive order, page geometry and raster kernels.
 #![forbid(unsafe_code)]
 
-#[cfg(test)]
 const RGB_BUFFER_ERROR: &str = "RGB buffer must contain exactly width * height * 3 bytes";
 
 #[derive(Ord, PartialOrd, Eq, PartialEq)]
@@ -95,13 +94,11 @@ pub fn compute_pdf_page_layout(
     Ok(layout)
 }
 
-#[cfg(test)]
-pub(crate) fn check_rgb(
-    rgb: Option<&[u8]>,
-    width: usize,
-    height: usize,
-) -> Result<&[u8], &'static str> {
-    let expected = width.checked_mul(height).and_then(|n| n.checked_mul(3));
+fn check_rgb(rgb: Option<&[u8]>, width: usize, height: usize) -> Result<&[u8], &'static str> {
+    let expected = width
+        .checked_mul(height)
+        .filter(|&n| n != 0)
+        .and_then(|n| n.checked_mul(3));
     rgb.filter(|rgb| Some(rgb.len()) == expected)
         .ok_or(RGB_BUFFER_ERROR)
 }
@@ -142,9 +139,14 @@ pub fn diff_raster_tiles(
     height: usize,
     tile: usize,
     tol: u8,
-) -> Vec<[usize; 4]> {
+) -> Result<Vec<[usize; 4]>, &'static str> {
+    check_rgb(Some(orig), width, height)?;
+    check_rgb(Some(final_rgb), width, height)?;
+    if tile == 0 {
+        return Err("tile size must be positive");
+    }
     if tol == 255 || orig == final_rgb {
-        return Vec::new();
+        return Ok(Vec::new());
     }
     let tile = tile.min(width.max(height));
     let mut changed = Vec::new();
@@ -175,7 +177,7 @@ pub fn diff_raster_tiles(
             }
         }
     }
-    changed
+    Ok(changed)
 }
 
 pub fn compute_grayscale_histogram(rgb: &[u8]) -> [usize; 256] {
@@ -189,6 +191,20 @@ pub fn compute_grayscale_histogram(rgb: &[u8]) -> [usize; 256] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tile_validation_contract() {
+        let one = [10; 3];
+        assert!(diff_raster_tiles(&one, &one, 1, 1, 0, 0).is_err());
+        assert!(diff_raster_tiles(&[], &[], 0, 1, 1, 0).is_err());
+        assert!(diff_raster_tiles(&one, &[], 1, 1, 1, 255).is_err());
+        assert!(diff_raster_tiles(&one, &one, 2, 1, 1, 0).is_err());
+        assert!(diff_raster_tiles(&[], &[], usize::MAX, 2, 1, 0).is_err());
+        assert_eq!(
+            diff_raster_tiles(&one, &[20; 3], 1, 1, 2, 0),
+            Ok(vec![[0, 0, 1, 10]])
+        );
+    }
 
     #[test]
     fn filename_keys_compare_arbitrary_precision_and_spelling() {
@@ -279,15 +295,23 @@ mod tests {
         dest[6] = 198;
         dest[25] = 255;
         assert_eq!(
-            diff_raster_tiles(&src, &dest, 3, 3, 2, 1),
+            diff_raster_tiles(&src, &dest, 3, 3, 2, 1).unwrap(),
             [[1, 0, 1, 2], [1, 1, 1, 55]]
         );
         assert_eq!(
-            diff_raster_tiles(&src, &dest, 3, 3, usize::MAX, 1),
+            diff_raster_tiles(&src, &dest, 3, 3, usize::MAX, 1).unwrap(),
             [[0, 0, 2, 55]]
         );
-        assert!(diff_raster_tiles(&src, &dest, 3, 3, 2, 255).is_empty());
-        assert!(diff_raster_tiles(&src, &src, 3, 3, 2, 0).is_empty());
+        assert!(
+            diff_raster_tiles(&src, &dest, 3, 3, 2, 255)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            diff_raster_tiles(&src, &src, 3, 3, 2, 0)
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]

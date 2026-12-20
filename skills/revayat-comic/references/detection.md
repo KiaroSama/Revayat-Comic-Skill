@@ -64,6 +64,10 @@ whole page, so a value that groups small dialogue type leaves a large sound
 effect as four unrelated blobs and drops it silently, while a value that catches
 the sound effect welds every line of dialogue into one block.
 
+Detection uses at most 400 glyph seeds per polarity. A higher minimum cannot match.
+Check `sfx_truncations` for pages that exceeded the limit. Review small effects by eye on those pages.
+The detector sequence assigns stable IDs. Saved `reading_order` is one-based and governs worksheets and prompt positions. Sorting by ID can give a different order.
+
 Every region from this path is given confidence `0.35` — below any sensible
 review threshold — and the worksheet marks it `LOW CONFIDENCE`. That is not
 hedging: hand-drawn lettering leans, stretches, outlines itself and merges into

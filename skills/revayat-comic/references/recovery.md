@@ -2,6 +2,8 @@
 
 ## Interrupted publication
 
+Keep the chapter’s `.export-pending.json` and `.export-progress.json` together until the CLI retires them. The first records what to publish and the second records progress, including rollback. Older pending exports can have only the first file. Do not delete either file to force a retry.
+
 After the previous export process exits, repeat the original command with the same destination. For a paired export, include the original `--review-docx` destination. The CLI checks for a pending journal before it starts a new export:
 
 ```bash
@@ -128,10 +130,12 @@ accepted as unverified legacy output. The public record scheme remains `3`.
 Run the named inexpensive affected stages once; for an old finished page, rerun
 `typeset`, check publication QA, then export again. Unchanged detection, masks
 and cleaning remain fresh; do not re-detect or retranslate the chapter solely
-for this hash upgrade. If a `translate` or `glossary` stamp is inspected, refresh
-it through its ordinary command; OCR and translation skip locked or already
-filled destination fields. They do not use a crop-content request cache. A partial-page refresh leaves
-only the unrefreshed pages stale. Repeating a successful refresh converges.
+for this hash upgrade. Refresh a stale glossary through its normal command.
+OCR skips locked or filled readings. Translation preserves locked and manually
+edited answers. An untouched hosted draft with a matching request is reused.
+Changing the model, source or context can issue a paid request and replace an
+unlocked hosted draft. Review and lock approved wording before retrying.
+A partial refresh leaves other stale pages pending.
 
 ## Package integrity
 

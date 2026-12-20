@@ -213,3 +213,45 @@ fn manifest_preserves_exact_translation_and_references_only_the_cleaned_full_pag
     assert!(payload.get("edit_region").is_none());
     Ok(())
 }
+
+#[test]
+fn numeric_art_contract() -> Result<(), VisionError> {
+    let mut request = FullPageEditRequest {
+        page_id: "p1".into(),
+        cleaned_page_path: "cleaned/p1.png".into(),
+        original_page_path: "pages/p1.png".into(),
+        page_size: [100, 200],
+        model_id: "model".into(),
+        replacements: Vec::new(),
+    };
+    for (id, source, kind) in [
+        ("circled", "⑮", RegionKind::OnArt),
+        ("wide", "１５", RegionKind::OnArt),
+        ("decimal", "15", RegionKind::OnArt),
+        ("persian", "۱۵", RegionKind::OnArt),
+        ("percentage", "۱۵٪", RegionKind::OnArt),
+        ("mixed-title", "Final 15", RegionKind::Title),
+        ("dialogue", "15", RegionKind::Balloon),
+    ] {
+        request.replacements.push(FullPageReplacement {
+            id: id.into(),
+            source_text: source.into(),
+            target_persian: "پانزده".into(),
+            bbox: Rect([60, 20, 20, 30]),
+            location_cue: String::new(),
+            style_cue: String::new(),
+            kind,
+        });
+    }
+    let manifest = build_fullpage_prompt(&request)?;
+    let ids = manifest
+        .regions
+        .iter()
+        .map(|r| r.replacement.id.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(ids, ["dialogue", "mixed-title"]);
+    assert!(manifest.prompt.contains("Final 15"));
+    assert!(!manifest.prompt.contains("１５"));
+    assert_eq!(request.replacements[0].source_text, "⑮");
+    Ok(())
+}

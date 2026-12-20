@@ -36,7 +36,11 @@ pub fn fullpage(path: &Path, id: &str, model: String, all_regions: bool) -> Resu
                     location_cue: format!(
                         "Region {}, reading position {}",
                         r.id,
-                        r.reading_order + 1
+                        if r.reading_order > 0 {
+                            r.reading_order.to_string()
+                        } else {
+                            "unknown".to_owned()
+                        }
                     ),
                     style_cue: r
                         .extra
@@ -47,7 +51,7 @@ pub fn fullpage(path: &Path, id: &str, model: String, all_regions: bool) -> Resu
                     kind: match r.kind.as_str() {
                         "sfx" => RegionKind::Sfx,
                         "title" => RegionKind::Title,
-                        _ if enclosed => RegionKind::Balloon,
+                        _ if enclosed || bubble_kind(r) => RegionKind::Balloon,
                         _ => RegionKind::OnArt,
                     },
                 }),

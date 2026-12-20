@@ -212,9 +212,24 @@ pub fn diffuse_inpaint_rgb(
     height: i128,
     iterations: i128,
 ) -> KernelResult<Vec<u8>> {
+    diffuse_inpaint_rgb_with_donors(rgb, mask, None, width, height, iterations)
+}
+
+/// Restricts read-only background samples to eligible unmasked pixels.
+pub fn diffuse_inpaint_rgb_with_donors(
+    rgb: Option<&[u8]>,
+    mask: Option<&[u8]>,
+    allowed: Option<&[u8]>,
+    width: i128,
+    height: i128,
+    iterations: i128,
+) -> KernelResult<Vec<u8>> {
     let dim = Image::new(width, height)?;
     let rgb = dim.buffer(rgb, 3)?;
     let mask = dim.buffer(mask, 1)?;
+    let allowed = allowed
+        .map(|pixels| dim.buffer(Some(pixels), 1))
+        .transpose()?;
     let iterations = usize::try_from(iterations)
         .ok()
         .filter(|&n| n <= isize::MAX as usize)
@@ -222,12 +237,22 @@ pub fn diffuse_inpaint_rgb(
     if !mask.iter().any(|&v| v != 0) {
         return Ok(rgb.to_vec());
     }
-    if !mask.contains(&0) {
-        return Ok(vec![255; rgb.len()]);
+    let donor = |i: usize| mask[i] == 0 && allowed.is_none_or(|pixels| pixels[i] != 0);
+    let (mut seed, count) = median(rgb, dim.ring(mask, 1).filter(|&at| donor(at / 3)));
+    if count == 0 {
+        if allowed.is_none() {
+            return Ok(vec![255; rgb.len()]);
+        }
+        let (fallback, count) = median(rgb, (0..dim.len).filter(|&i| donor(i)).map(|i| i * 3));
+        if count == 0 {
+            return Err("no eligible background donors");
+        }
+        seed = fallback;
     }
-    let (seed, _) = median(rgb, dim.ring(mask, 1));
     let mut current = flat_fill(rgb, mask, seed);
-    if let Some(bytes) = run(Kernel::Diffuse, dim.width, &current, &[], mask, iterations) {
+    if allowed.is_none()
+        && let Some(bytes) = run(Kernel::Diffuse, dim.width, &current, &[], mask, iterations)
+    {
         return Ok(bytes);
     }
     if iterations == 0 {
@@ -236,13 +261,21 @@ pub fn diffuse_inpaint_rgb(
     let mut paths = Vec::new();
     for (i, _) in mask.iter().enumerate().filter(|(_, value)| **value != 0) {
         let (x, y) = (i % dim.width, i / dim.width);
-        paths.push([
-            i * 3,
-            (i - usize::from(x > 0)) * 3,
-            (i + usize::from(x + 1 < dim.width)) * 3,
-            (i - dim.width * usize::from(y > 0)) * 3,
-            (i + dim.width * usize::from(y + 1 < dim.height)) * 3,
-        ]);
+        let neighbors = [
+            i - usize::from(x > 0),
+            i + usize::from(x + 1 < dim.width),
+            i - dim.width * usize::from(y > 0),
+            i + dim.width * usize::from(y + 1 < dim.height),
+        ];
+        let [left, right, up, down] = neighbors.map(|at| {
+            // A blocked neighbor is a no-flux boundary of the repair.
+            if mask[at] != 0 || donor(at) {
+                at * 3
+            } else {
+                i * 3
+            }
+        });
+        paths.push([i * 3, left, right, up, down]);
     }
     let mut following = current.clone();
     for step in 0..iterations {
@@ -281,22 +314,52 @@ pub fn inpaint_textured_ring_rgb(
     width: i128,
     height: i128,
 ) -> KernelResult<Vec<u8>> {
+    inpaint_textured_ring_rgb_with_donors(rgb, mask, None, width, height)
+}
+
+pub fn inpaint_textured_ring_rgb_with_donors(
+    rgb: Option<&[u8]>,
+    mask: Option<&[u8]>,
+    allowed: Option<&[u8]>,
+    width: i128,
+    height: i128,
+) -> KernelResult<Vec<u8>> {
     let dim = Image::new(width, height)?;
     let rgb = dim.buffer(rgb, 3)?;
     let mask = dim.buffer(mask, 1)?;
+    let allowed = allowed
+        .map(|pixels| dim.buffer(Some(pixels), 1))
+        .transpose()?;
     if mask.iter().all(|&v| v == 0) {
         return Ok(rgb.to_vec());
     }
-    if !mask.contains(&0) {
+    if allowed.is_none() && !mask.contains(&0) {
         return Ok(vec![255; rgb.len()]);
     }
     let distances = dim.distances(mask, false);
-    let inner = if distances.iter().any(|d| (3..=14).contains(d)) {
+    let eligible = |i: usize| mask[i] == 0 && allowed.is_none_or(|pixels| pixels[i] != 0);
+    let inner = if distances
+        .iter()
+        .enumerate()
+        .any(|(i, d)| eligible(i) && (3..=14).contains(d))
+    {
         3
     } else {
         1
     };
-    let ring: Vec<_> = distances.iter().map(|d| (inner..=14).contains(d)).collect();
+    let mut ring: Vec<_> = distances
+        .iter()
+        .enumerate()
+        .map(|(i, d)| eligible(i) && (inner..=14).contains(d))
+        .collect();
+    if !ring.contains(&true) {
+        for (i, sample) in ring.iter_mut().enumerate() {
+            *sample = eligible(i);
+        }
+        if !ring.contains(&true) {
+            return Err("no eligible background donors");
+        }
+    }
     let [px, py] = [(dim.width, 1), (dim.height, dim.width)].map(|(length, stride)| {
         let sad = |lag: usize| {
             if lag >= length {

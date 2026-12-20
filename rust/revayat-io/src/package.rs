@@ -12,7 +12,7 @@ use crate::{
     IoError,
     archive::{zip_pages, zip_read},
     export::{ExportFormat, ManifestPage},
-    fsutil::{canonical_destination, digest, file_digest, read_file},
+    fsutil::{CHAPTER_LIMIT, canonical_destination, digest, file_digest, read_file},
     geometry::pdf_points,
     images::{decode_scan, image_extension, native_pixel_digest, pixel_digest},
     inputs::{MAX_MEMBER_BYTES, MAX_PAGE_PIXELS, MAX_TOTAL_BYTES},
@@ -468,14 +468,28 @@ fn check_scan(
     }
 }
 
+pub(crate) fn check_source_count(doc: &Value, pages: usize) -> Result<(), IoError> {
+    if let Some(count) = doc["source"].get("page_count")
+        && count.as_u64() != Some(pages as u64)
+    {
+        return Err(invalid(
+            "The imported source page count differs from the chapter",
+        ));
+    }
+    Ok(())
+}
+
 pub fn check_package(package: &Path, doc_path: &Path) -> Result<PackageReport, IoError> {
-    let doc: Value = serde_json::from_slice(&read_file(doc_path, 64 << 20)?)?;
+    let doc: Value = serde_json::from_slice(&read_file(doc_path, CHAPTER_LIMIT)?)?;
     revayat_ir::ir::validate_doc_schema(&doc).map_err(|_| invalid("Unsupported chapter schema"))?;
     let pages = doc["pages"]
         .as_array()
         .ok_or_else(|| invalid("Chapter is missing its page list"))?;
     let mut report = PackageReport::new(package, pages.len());
     let location = package.display().to_string();
+    if let Err(error) = check_source_count(&doc, pages.len()) {
+        report.add("archive-evidence", &location, error.to_string());
+    }
     let format = match format_of(package) {
         Ok(format) => format,
         Err(e) => {

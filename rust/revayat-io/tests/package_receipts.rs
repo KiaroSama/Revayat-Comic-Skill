@@ -8,6 +8,105 @@ use serde_json::{Value, json};
 
 type Result = std::result::Result<(), Box<dyn std::error::Error>>;
 
+#[test]
+fn source_count_contract() -> Result {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    let scans = root.join("scans");
+    fs::create_dir(&scans)?;
+    RgbImage::new(12, 8).save(scans.join("first.png"))?;
+    RgbImage::new(10, 8).save(scans.join("last.png"))?;
+    let doc = import_input(&scans, &root.join("work"), &ImportOptions::default())?.document;
+    let out = root.join("comic.cbz");
+    let mut chapter: Value = serde_json::from_slice(&fs::read(&doc)?)?;
+    chapter["pages"].as_array_mut().ok_or("pages")?.pop();
+    chapter["source"]
+        .as_object_mut()
+        .ok_or("source")?
+        .remove("page_count");
+    fs::write(&doc, serde_json::to_vec(&chapter)?)?;
+    export_document(&doc, &out, None, &ExportOptions::default())?;
+    assert!(check_package(&out, &doc)?.ok);
+    let package = fs::read(&out)?;
+    chapter = serde_json::from_slice(&fs::read(&doc)?)?;
+    for count in [json!(2), json!("1"), json!(-1), json!(1.0), Value::Null] {
+        chapter["source"]["page_count"] = count;
+        let before = serde_json::to_vec(&chapter)?;
+        fs::write(&doc, &before)?;
+        for draft in [false, true] {
+            let options = ExportOptions {
+                draft,
+                ..ExportOptions::default()
+            };
+            assert!(export_document(&doc, &out, None, &options).is_err());
+            assert_eq!(fs::read(&doc)?, before);
+            assert_eq!(fs::read(&out)?, package);
+        }
+        assert!(!check_package(&out, &doc)?.ok);
+    }
+    chapter["source"]["page_count"] = json!(1);
+    fs::write(&doc, serde_json::to_vec(&chapter)?)?;
+    assert!(check_package(&out, &doc)?.ok);
+    Ok(())
+}
+
+#[test]
+fn draft_pdf_contract() -> Result {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    let src = root.join("scan.png");
+    RgbImage::new(10, 8).save(&src)?;
+    let doc = import_input(&src, &root.join("work"), &ImportOptions::default())?.document;
+    for draft in [false, true] {
+        let out = root.join(if draft { "draft.pdf" } else { "final.pdf" });
+        let options = ExportOptions {
+            draft,
+            ..Default::default()
+        };
+        export_document(&doc, &out, None, &options)?;
+        assert!(check_package(&out, &doc)?.ok);
+        let pdf = lopdf::Document::load(&out)?;
+        let info = pdf.get_dictionary(pdf.trailer.get(b"Info")?.as_reference()?)?;
+        assert_eq!(info.get(b"Keywords").is_ok(), draft);
+        if draft {
+            assert_eq!(
+                info.get(b"Keywords")?.as_str()?,
+                b"DRAFT - did not pass publication QA"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn sfx_policy_contract() -> Result {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    let src = root.join("scan.png");
+    RgbImage::new(10, 8).save(&src)?;
+    let doc = import_input(&src, &root.join("work"), &ImportOptions::default())?.document;
+    let mut chapter: Value = serde_json::from_slice(&fs::read(&doc)?)?;
+    for invalid in [Value::Null, json!(12), json!(""), json!("guess")] {
+        chapter["meta"]["sfx_policy"] = invalid;
+        let raw = serde_json::to_vec(&chapter)?;
+        fs::write(&doc, &raw)?;
+        let out = root.join("comic.cbz");
+        let review = root.join("review.docx");
+        assert!(revayat_ir::ir::decode_doc(&raw).is_err());
+        assert!(export_document(&doc, &out, None, &ExportOptions::default()).is_err());
+        assert!(revayat_io::export_review_docx(&chapter, &review).is_err());
+        assert!(!out.exists() && !review.exists());
+    }
+    chapter["meta"]
+        .as_object_mut()
+        .ok_or("meta")?
+        .remove("sfx_policy");
+    fs::write(&doc, serde_json::to_vec(&chapter)?)?;
+    assert_eq!(revayat_ir::ir::load_doc(&doc)?.policy(), "keep");
+    revayat_io::export_review_docx(&chapter, &root.join("review.docx"))?;
+    Ok(())
+}
+
 fn reject(doc: &Path, out: &Path, chapter: &Value) -> Result {
     let bytes = serde_json::to_vec(chapter)?;
     fs::write(doc, &bytes)?;

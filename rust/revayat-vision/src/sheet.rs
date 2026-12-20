@@ -10,6 +10,10 @@ pub struct WorksheetRegion {
     pub kind: String,
     pub orientation: String,
     pub bounds: Rect,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detector: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confidence: Option<f64>,
     #[serde(default)]
     pub source: String,
     #[serde(default)]
@@ -96,6 +100,14 @@ pub fn page_worksheet(sheet: &Worksheet<'_>) -> Result<String> {
             region.id, region.kind, region.orientation
         )
         .map_err(fmt)?;
+        if region.detector.as_deref() == Some("free")
+            && region
+                .confidence
+                .is_some_and(|confidence| (0.0..0.5).contains(&confidence))
+            && !region.id.starts_with('+')
+        {
+            text.push_str("# LOW CONFIDENCE: review this detection against the source.\n");
+        }
         text.push_str(&field_lines("src", &region.source));
         text.push_str(&field_lines("fa", &region.persian));
         if !region.notes.is_empty() {

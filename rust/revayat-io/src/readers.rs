@@ -1,6 +1,7 @@
 use std::{
     collections::HashSet,
     fs::{self, File},
+    io::Write,
     path::{Path, PathBuf},
 };
 
@@ -12,7 +13,6 @@ use crate::{
     archive::{check_page_count, extract_rar, zip_pages, zip_read},
     fsutil::{
         bounded_read, canonical_destination, digest, file_digest, move_into_place, read_file,
-        write_file,
     },
     images::{decode_scan, image_extension, page_extension},
     inputs::{
@@ -212,13 +212,28 @@ pub fn import_input(
             "Source overlaps the destination; choose a separate workspace",
         ));
     }
-    if target
-        .symlink_metadata()
-        .is_ok_and(|m| !m.file_type().is_dir())
-    {
-        return Err(invalid("Workspace pages destination is not a directory"));
-    }
     let _lock = revayat_ir::workspace::workspace_lock(work, "import")?;
+    let require_fresh_workspace = || -> Result<(), IoError> {
+        let occupied = || {
+            invalid("Choose a fresh workspace. comic.json must be absent and pages must be empty.")
+        };
+        match doc_path.symlink_metadata() {
+            Ok(_) => return Err(occupied()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+        match target.symlink_metadata() {
+            Ok(metadata) => {
+                if !metadata.is_dir() || fs::read_dir(&target)?.next().transpose()?.is_some() {
+                    return Err(occupied());
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+        Ok(())
+    };
+    require_fresh_workspace()?;
     let transaction = tempfile::Builder::new()
         .prefix(".revayat-import-")
         .tempdir_in(work)?;
@@ -248,6 +263,9 @@ pub fn import_input(
     };
     let document = json!({"version":1,"meta":{"tool":"revayat-comic","title":title,"chapter":options.chapter,"source_language":options.source_language,"target_language":options.target_language,"reading_direction":options.reading_direction,"sfx_policy":"keep"},"source":{"kind":kind,"name":source.file_name().unwrap_or_default().to_string_lossy(),"path":source,"page_count":stage.pages.len(),"dpi":(kind==InputKind::Pdf).then_some(options.dpi)},"pages":stage.pages,"glossary":{},"stages":{}});
     let bytes = serde_json::to_vec_pretty(&document)?;
+    let mut staged_document = tempfile::NamedTempFile::new_in(transaction.path())?;
+    staged_document.write_all(&bytes)?;
+    staged_document.as_file().sync_all()?;
     let mut widths = stage.pages.iter().map(|p| p.width).collect::<Vec<_>>();
     let mut heights = stage.pages.iter().map(|p| p.height).collect::<Vec<_>>();
     widths.sort_unstable();
@@ -265,6 +283,7 @@ pub fn import_input(
         .map(|p| p.id.clone())
         .collect::<Vec<_>>();
     let warning=(!webtoon_strips.is_empty()).then(||format!("{} page(s) are at least three times taller than they are wide. Use ltr direction for a webtoon strip.",webtoon_strips.len()));
+    require_fresh_workspace()?;
     let replaced = match move_into_place(&incoming, &target, &previous) {
         Ok(value) => value,
         Err(error) => {
@@ -274,7 +293,21 @@ pub fn import_input(
             return Err(error);
         }
     };
-    if let Err(error) = write_file(&doc_path, &bytes) {
+    let commit = (|| -> Result<(), IoError> {
+        if replaced
+            && (!previous.symlink_metadata()?.is_dir()
+                || fs::read_dir(&previous)?.next().transpose()?.is_some())
+        {
+            return Err(invalid(
+                "Pages changed during import. Choose a fresh workspace.",
+            ));
+        }
+        staged_document
+            .persist_noclobber(&doc_path)
+            .map_err(|error| error.error)?;
+        Ok(())
+    })();
+    if let Err(error) = commit {
         let restored = fs::rename(&target, &incoming).and_then(|()| {
             if replaced {
                 fs::rename(&previous, &target)

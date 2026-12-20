@@ -75,3 +75,61 @@ fn raw_v2_panels_gain_stable_identity_without_changing_region_ids() {
     assert_eq!(page.panels, panels);
     assert_eq!(page.regions, before);
 }
+
+#[test]
+fn reading_order_contract_contract() -> Result<(), revayat_ir::IrError> {
+    for (direction, panels, expected) in [
+        ("rtl", false, ["p0001_r001", "p0001_r002"]),
+        ("ltr", false, ["p0001_r001", "p0001_r002"]),
+        ("rtl", true, ["p0001_r002", "p0001_r001"]),
+        ("ltr", true, ["p0001_r001", "p0001_r002"]),
+    ] {
+        let mut page = PageRecord {
+            id: "p0001".into(),
+            width: 1_000,
+            height: 1_000,
+            ..Default::default()
+        };
+        if panels {
+            page.panels = vec![
+                json!({"id":"left","bbox":[0,0,450,100]}),
+                json!({"id":"right","bbox":[550,0,450,100]}),
+            ];
+        }
+        for (id, x, y) in [("p0001_r002", 600., 20.), ("p0001_r001", 50., 0.)] {
+            page.regions.push(ir::new_region(
+                id,
+                [x, y, 10., 10.],
+                "speech",
+                "horizontal",
+                "manual",
+                1.,
+            )?);
+        }
+        ir::assign_reading_order(&mut page, direction, 0.35)?;
+        assert_eq!(
+            page.regions
+                .iter()
+                .map(|region| region.reading_order)
+                .collect::<Vec<_>>(),
+            [1, 2]
+        );
+        let doc = revayat_ir::ComicDocument {
+            pages: vec![page.clone()],
+            ..Default::default()
+        };
+        let worksheet = revayat_ir::worksheet::page_worksheet(&doc, &page)?;
+        assert_eq!(
+            revayat_ir::worksheet::parse(&worksheet)?
+                .blocks
+                .iter()
+                .map(|block| block.id.as_str())
+                .collect::<Vec<_>>(),
+            expected
+        );
+        let saved = page.regions.clone();
+        ir::assign_reading_order(&mut page, direction, 0.35)?;
+        assert_eq!(page.regions, saved);
+    }
+    Ok(())
+}

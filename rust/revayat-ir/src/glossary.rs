@@ -42,6 +42,8 @@ fn approved<'a>(term: &str, value: &'a Value) -> Result<Option<&'a str>, IrError
     if !is_locked(value).map_err(|_| invalid("locked must be a JSON boolean"))? {
         return Ok(None);
     }
+    validate_text_arrays(|key| value.get(key))
+        .map_err(|_| invalid("aliases and target_forms must contain only text"))?;
     let target = value["target"]
         .as_str()
         .map(str::trim)
@@ -354,6 +356,26 @@ fn check_mentions(
         );
     }
 }
+fn text_array(value: &Value) -> bool {
+    value
+        .as_array()
+        .is_some_and(|values| values.iter().all(Value::is_string))
+}
+
+fn validate_text_arrays<'a>(get: impl Fn(&str) -> Option<&'a Value>) -> Result<(), IrError> {
+    for key in ["aliases", "target_forms"] {
+        if let Some(value) = get(key)
+            && !text_array(value)
+        {
+            return Err(IrError::refused(
+                "invalid_glossary",
+                "aliases and target_forms must contain only text",
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub fn validate(value: &Value) -> Result<ir::Fields, IrError> {
     let invalid = |why: &str| IrError::refused("invalid_glossary", why);
     let changes = if let Some(target) = value.as_str() {
@@ -367,13 +389,7 @@ pub fn validate(value: &Value) -> Result<ir::Fields, IrError> {
     if changes.get("locked").is_some_and(|v| !v.is_boolean()) {
         return Err(invalid("locked must be a JSON boolean"));
     }
-    for key in ["aliases", "target_forms"] {
-        if let Some(v) = changes.get(key)
-            && !v.as_array().is_some_and(|a| a.iter().all(Value::is_string))
-        {
-            return Err(invalid("aliases and target_forms must contain only text"));
-        }
-    }
+    validate_text_arrays(|key| changes.get(key))?;
     for key in ["target", "note", "role", "speaker"] {
         if changes.get(key).is_some_and(|v| !v.is_string()) {
             return Err(invalid("target, note, role, and speaker must be text"));
@@ -423,6 +439,12 @@ pub fn set_entry(doc: &mut ComicDocument, term: &str, value: &Value) -> Result<b
         let Some(replacement) = changes.get(key) else {
             continue;
         };
+        if before
+            .get(key)
+            .is_some_and(|original| !text_array(original))
+        {
+            continue;
+        }
         // A removed form must stay removed even if it becomes the primary target today.
         let supplied: BTreeSet<_> = forms_of(replacement).collect();
         if forms_of(&before[key]).any(|form| !supplied.contains(form)) {
@@ -460,6 +482,7 @@ pub fn set_target(
     set_entry(doc, term, &json!({"target":target,"locked":locked}))
 }
 pub fn apply_file(doc_path: &Path, entries_path: &Path) -> Result<usize, IrError> {
+    let doc_path = &std::fs::canonicalize(doc_path)?;
     let claim = workspace::workspace_lock(ir::doc_dir(doc_path), "glossary")?;
     let mut loaded = workspace::LoadedDocument::open(doc_path)?;
     let value: Value = serde_json::from_str(&ir::read_text(entries_path)?)?;

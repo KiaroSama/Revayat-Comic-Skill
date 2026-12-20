@@ -6,6 +6,9 @@ use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
+mod assets;
+use assets::{asset_snapshot, font_files, page_files, worksheet_index};
+
 pub const MANIFEST: &str = "batch-manifest.json";
 pub type PendingAssets = BTreeMap<PathBuf, PathBuf>;
 pub type AssetSnapshot = BTreeMap<String, Option<String>>;
@@ -47,10 +50,22 @@ fn bad(code: &'static str, message: impl Into<String>) -> IrError {
     IrError::refused(code, message)
 }
 pub fn shared_digest(doc: &Value, legacy: bool) -> Result<String, IrError> {
+    shared_projection(doc, legacy, true)
+}
+
+fn shared_projection(
+    doc: &Value,
+    legacy: bool,
+    canonical_version: bool,
+) -> Result<String, IrError> {
+    ir::validate_doc_schema(doc)?;
     let mut shared = doc
         .as_object()
         .cloned()
         .ok_or_else(|| bad("invalid_document", "expected a chapter object"))?;
+    if canonical_version && let Some(version) = shared.remove("schema_version") {
+        shared.insert("version".to_owned(), version);
+    }
     for key in ["pages", "stages"] {
         shared.remove(key);
     }
@@ -74,6 +89,23 @@ pub fn shared_digest(doc: &Value, legacy: bool) -> Result<String, IrError> {
     Ok(ir::sha256_bytes(
         stages::sorted_json(&Value::Object(shared))?.as_bytes(),
     ))
+}
+
+fn matches_snapshot(doc: &Value, want: &str) -> Result<bool, IrError> {
+    ir::validate_doc_schema(doc)?;
+    let mut alias = doc.clone();
+    if let Some(fields) = alias.as_object_mut()
+        && let Some(version) = fields.remove("version")
+    {
+        fields.insert("schema_version".into(), version);
+    }
+    for legacy in [false, true] {
+        if shared_digest(doc, legacy)? == want || shared_projection(&alias, legacy, false)? == want
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 pub(crate) fn owned(root: &Path, path: &Path) -> Result<PathBuf, IrError> {
     let relative = if path.is_absolute() {
@@ -178,6 +210,8 @@ fn page_asset(
     Ok(path)
 }
 fn children(path: &Path) -> Result<Vec<PathBuf>, IrError> {
+    #[cfg(test)]
+    transaction_tests::record_listing(path);
     match fs::read_dir(path) {
         Ok(dir) => {
             let mut out = dir
@@ -191,147 +225,6 @@ fn children(path: &Path) -> Result<Vec<PathBuf>, IrError> {
     }
 }
 
-fn page_artifact(
-    root: &Path,
-    name: &str,
-    directories: &[&str],
-    page: &str,
-    region: Option<&str>,
-) -> Result<PathBuf, IrError> {
-    let path = owned(root, Path::new(name))?;
-    let stem = path
-        .file_stem()
-        .and_then(|stem| stem.to_str())
-        .unwrap_or_default();
-    let stem = stem
-        .rsplit_once('-')
-        .filter(|(_, digest)| valid_digest(digest))
-        .map_or(stem, |(stem, _)| stem);
-    let owned_stem = region.map_or_else(
-        || {
-            stem == page
-                || stem
-                    .strip_prefix(page)
-                    .is_some_and(|tail| tail.starts_with('-'))
-        },
-        |region| stem == region,
-    );
-    let valid = directories.iter().any(|directory| {
-        let folder = root.join(directory);
-        // Legacy workspaces place all page artifacts in a dedicated subdirectory.
-        path.parent() == Some(folder.join(page).as_path())
-            || (path.parent() == Some(folder.as_path()) && owned_stem)
-    });
-    if !valid {
-        return Err(bad(
-            "unsafe_asset",
-            format!("{page}: artifact not in page scope: {name}"),
-        ));
-    }
-    Ok(path)
-}
-
-fn page_files(
-    root: &Path,
-    page: &PageRecord,
-    worksheets: &Path,
-    include_source: bool,
-) -> Result<BTreeSet<PathBuf>, IrError> {
-    let mut files = BTreeSet::new();
-    let id = &page.id;
-    if include_source {
-        files.insert(page_asset(root, &page.image, "pages", id, false)?);
-    }
-    for (directories, name) in [
-        (["clean", "cleaned"], page.cleaned.as_deref()),
-        (["final", "rendered"], page.rendered.as_deref()),
-    ] {
-        if let Some(name) = name {
-            files.insert(page_artifact(root, name, &directories, id, None)?);
-        }
-    }
-    for (key, directories) in [
-        ("mask", &["masks"][..]),
-        ("writable", &["masks"][..]),
-        ("clean_mask", &["clean", "cleaned", "masks"][..]),
-        ("authorized_mask", &["final", "rendered", "masks"][..]),
-    ] {
-        if let Some(name) = page.extra.get(key).and_then(Value::as_str) {
-            files.insert(page_artifact(root, name, directories, id, None)?);
-        }
-    }
-    for region in &page.regions {
-        for (directory, name) in [
-            ("masks", region.mask.as_deref()),
-            ("crops", region.extra.get("crop").and_then(Value::as_str)),
-        ] {
-            if let Some(name) = name {
-                files.insert(page_artifact(
-                    root,
-                    name,
-                    &[directory],
-                    id,
-                    Some(&region.id),
-                )?);
-            }
-        }
-    }
-    for name in page
-        .extra
-        .get("overview")
-        .and_then(Value::as_str)
-        .into_iter()
-        .chain(
-            page.extra
-                .get("sheets")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str),
-        )
-    {
-        files.insert(page_artifact(
-            root,
-            name,
-            &["crops", "sheets", "overviews"],
-            id,
-            None,
-        )?);
-    }
-    for dir in ["masks", "crops"] {
-        for path in children(&owned(root, &Path::new(dir).join(id))?)? {
-            if path.extension().is_some_and(|e| e == "png") {
-                files.insert(owned(root, &path)?);
-            }
-        }
-    }
-    for path in children(worksheets)? {
-        if path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .is_some_and(|n| n.starts_with(&format!("{id}.")))
-            && path
-                .extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| matches!(e, "txt" | "md" | "json"))
-        {
-            files.insert(owned(root, &path)?);
-        }
-    }
-    Ok(files)
-}
-fn asset_snapshot(root: &Path, doc: &ComicDocument) -> Result<AssetSnapshot, IrError> {
-    let worksheets = folder(root, doc)?;
-    let mut files = BTreeSet::from([owned(root, Path::new("glossary.json"))?]);
-    for page in &doc.pages {
-        check_page(page)?;
-        files.extend(page_files(root, page, &worksheets, true)?);
-    }
-    files
-        .into_iter()
-        .map(|p| Ok((rel(root, &p)?, digest(&p)?)))
-        .collect()
-}
 pub fn snapshot(root: &Path, doc: &ComicDocument) -> Result<Snapshot, IrError> {
     let root = fs::canonicalize(root)?;
     let raw = fs::read(owned(&root, Path::new("comic.json"))?)?;
@@ -366,9 +259,7 @@ pub fn publish_if_changed(
     let raw = fs::read(owned(&root, Path::new("comic.json"))?)?;
     let current_doc = ir::decode_doc(&raw)?;
     let untyped: Value = serde_json::from_slice(&raw)?;
-    if snapshot.shared != shared_digest(&untyped, false)?
-        && snapshot.shared != shared_digest(&untyped, true)?
-    {
+    if !matches_snapshot(&untyped, &snapshot.shared)? {
         return Err(bad(
             "shared_drift",
             "shared chapter inputs changed after the batch snapshot",
@@ -551,12 +442,13 @@ pub fn merge_shards(batch: &Path, root: &Path) -> Result<MergeReport, IrError> {
     let worksheets = folder(&root, &source)?;
     let raw: Value = serde_json::from_slice(&fs::read(&doc_path)?)?;
     let shared = shared_digest(&raw, false)?;
-    if frozen.shared != shared && frozen.shared != shared_digest(&raw, true)? {
+    if !matches_snapshot(&raw, &frozen.shared)? {
         return Err(bad(
             "shared_drift",
             "shared chapter inputs changed after the batch snapshot",
         ));
     }
+    let fonts = font_files(&root, &source)?;
     let mut pending = PendingAssets::new();
     let mut covered = BTreeSet::new();
     let mut ids = BTreeSet::new();
@@ -590,6 +482,7 @@ pub fn merge_shards(batch: &Path, root: &Path) -> Result<MergeReport, IrError> {
         claims.push(workspace::workspace_lock(&shard, "merge-shards")?);
         let local_path = owned(&shard, Path::new("comic.json"))?;
         let bytes = fs::read(local_path)?;
+        let local = ir::decode_doc(&bytes)?;
         if shared_digest(&serde_json::from_slice(&bytes)?, false)? != shared {
             return Err(bad(
                 "shared_drift",
@@ -604,8 +497,9 @@ pub fn merge_shards(batch: &Path, root: &Path) -> Result<MergeReport, IrError> {
                 format!("{}: shared glossary file changed", item.id),
             ));
         }
-        let local = ir::decode_doc(&bytes)?;
+        font_files(&shard, &local)?;
         let local_worksheets = folder(&shard, &local)?;
+        let worksheet_index = worksheet_index(&local_worksheets)?;
         if local.pages.len() != stop - start {
             return Err(bad(
                 "invalid_manifest",
@@ -676,7 +570,7 @@ pub fn merge_shards(batch: &Path, root: &Path) -> Result<MergeReport, IrError> {
                     ),
                 ));
             }
-            for file in page_files(&shard, &revised, &local_worksheets, false)? {
+            for file in page_files(&shard, &revised, &worksheet_index, false)? {
                 if [revised.cleaned.as_deref(), revised.rendered.as_deref()]
                     .into_iter()
                     .flatten()
@@ -693,7 +587,8 @@ pub fn merge_shards(batch: &Path, root: &Path) -> Result<MergeReport, IrError> {
                 } else {
                     root.join(rel(&shard, &file)?)
                 };
-                if pending.insert(owned(&root, &target)?, file).is_some() {
+                let target = owned(&root, &target)?;
+                if fonts.contains(&target) || pending.insert(target.clone(), file).is_some() {
                     return Err(bad("overlapping_assets", target.display().to_string()));
                 }
             }

@@ -34,13 +34,15 @@ Custom cases are validated as a complete set before drawing or scoring: unique
 safe ASCII IDs unique even under case-insensitive filenames (Windows device
 names are refused), string source/language/context when supplied, and finite
 balloon fractions in (0, 1]. Drawing requires source/language and a usable
-balloon of at least two pixels per side. Optional null unit counts and missing
+balloon with a positive interior after the three-pixel stroke. On the 1000 × 1500 template, integer width must be 8–999 pixels and height 8–361 pixels. The fitter uses that same interior. Optional null unit counts and missing
 preservation checks remain unmeasured; subpixel fit is unmeasured rather than a
 crash. Invalid records refuse before creating output pages. Answers must be an
 object of strings. Unknown answer keys are refused before scoring so a typo
 cannot silently make a submitted answer disappear.
 
-The positional answer file is an object such as
+The builder checks each output path against the case input. It stages each PNG and task JSON together under `.revayat-eval-pending` and restores the previous pair on promotion failure. If a process stops during publication, inspect the pending directory and restore the affected pair before clearing the pending state and retrying.
+
+A missing or blank answer contributes zero answer units and appears in `unanswered` without a unit-count discrepancy. The positional answer file is an object such as
 `{"case-id": "the Persian"}`. The Rust CLI writes JSON reports directly;
 `--complete` additionally fails when a case has no answer, so an evaluation
 cannot pass by leaving the hard ones out.

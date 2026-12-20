@@ -23,7 +23,7 @@ PDF or folder of pages. It ships as three things from one tree:
 ```
 skills/revayat-comic/
   SKILL.md          the skill; `name: revayat-comic` is the activation key
-  assets/fonts/     bundled Vazir fonts and their license
+  assets/fonts/     bundled Vazir and Estedad fonts and their licenses
   references/*.md   loaded on demand, not up front
 commands/           slash commands for plugin hosts
 com.github.copilot/ Copilot commands for the portable plugin

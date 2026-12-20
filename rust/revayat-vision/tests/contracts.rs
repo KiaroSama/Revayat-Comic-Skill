@@ -127,6 +127,8 @@ fn crop_sheets_and_worksheet_keep_page_coordinates() -> Result<()> {
     assert!((overview.scale - 1600.0 / 1800.0).abs() < 1e-12);
     assert_eq!(crops::render_sheets(&page, &[crop])?.len(), 1);
     let regions = [sheet::WorksheetRegion {
+        detector: None,
+        confidence: None,
         id: "p1r1".into(),
         kind: "speech".into(),
         orientation: "vertical".into(),
@@ -182,6 +184,8 @@ fn lettering_analysis_keeps_origin_and_refuses_ambiguous_marks() -> Result<()> {
 fn worksheet_output_is_consumable_by_the_translation_reader()
 -> std::result::Result<(), Box<dyn std::error::Error>> {
     let mut region = sheet::WorksheetRegion {
+        detector: None,
+        confidence: None,
         id: "p0001_r001".into(),
         bounds: Rect([3, 4, 20, 30]),
         kind: "speech".into(),
@@ -237,5 +241,99 @@ fn worksheet_output_is_consumable_by_the_translation_reader()
         region.orientation = orientation.into();
         assert!(render(std::slice::from_ref(&region)).is_err());
     }
+    Ok(())
+}
+
+#[test]
+fn quotes_contract() -> Result<()> {
+    for (text, expected) in [
+        ("»خوب«", 1),
+        ("«»«خوب»»", 1),
+        ("««خوب»» «باشه»", 0),
+        ("«خوب", 1),
+        ("خوب»", 1),
+        ("«خوب»«باشه»", 0),
+        ("این `»«` است.", 0),
+    ] {
+        let issues = revayat_vision::falint::lint_text(text)?;
+        assert_eq!(
+            issues
+                .iter()
+                .filter(|issue| issue.code == "guillemets")
+                .count(),
+            expected,
+            "{text}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn one_crop_contract() -> Result<()> {
+    let page = RgbImage::from_pixel(200, 1200, Rgb([240; 3]));
+    let regions: Vec<_> = (0..5)
+        .map(|index| crops::CropRegion {
+            id: format!("r{index}"),
+            bounds: Rect([10, 10, 120, 900]),
+            balloon: None,
+            kind: "speech".into(),
+        })
+        .collect();
+    let mut seen = 0;
+    let sheets = crops::render_sheets_with_crops(
+        &page,
+        &regions,
+        |index, crop| {
+            assert_eq!(index, seen);
+            assert_eq!(*crop, crops::crop_for(&page, &regions[index])?);
+            seen += 1;
+            Ok(())
+        },
+        std::convert::identity,
+    )?;
+    assert_eq!(seen, regions.len());
+    assert_eq!(sheets.len(), 2);
+    assert_eq!(sheets, crops::render_sheets(&page, &regions)?);
+    let failed = crops::render_sheets_with_crops(
+        &page,
+        &regions,
+        |_, _| Err("save blocked"),
+        |_| "render failed",
+    );
+    assert_eq!(failed.unwrap_err(), "save blocked");
+    Ok(())
+}
+
+#[test]
+fn edge_labels_contract() -> Result<()> {
+    let page = RgbImage::from_pixel(240, 160, Rgb([240; 3]));
+    let corners = [[0, 0], [220, 0], [0, 140], [220, 140]];
+    let regions: Vec<_> = corners
+        .into_iter()
+        .enumerate()
+        .map(|(i, [x, y])| crops::CropRegion {
+            id: format!("r{i}-with-an-extended-shared-name-for-testing"),
+            bounds: Rect([x, y, 20, 20]),
+            balloon: None,
+            kind: "speech".into(),
+        })
+        .collect();
+    let mut narrow = regions.clone();
+    for (i, region) in narrow.iter_mut().enumerate() {
+        region.id = format!("r{i}");
+    }
+    assert_ne!(crops::render_overview(&page, &narrow)?.image, page);
+    let tiny = RgbImage::from_pixel(30, 24, Rgb([240; 3]));
+    assert!(crops::render_overview(&tiny, &regions[..1]).is_err());
+    let sheets = crops::render_sheets(&page, &regions)?;
+    assert_eq!(sheets.len(), 1);
+    let sheet = &sheets[0];
+    let crop = crops::crop_for(&page, &regions[0])?;
+    let x = sheet.width() - crop.width() - 14;
+    assert_eq!(
+        image::imageops::crop_imm(sheet, x, 14, crop.width(), crop.height()).to_image(),
+        crop
+    );
+    assert!(sheet.pixels().any(|p| p.0 == [20; 3]));
     Ok(())
 }

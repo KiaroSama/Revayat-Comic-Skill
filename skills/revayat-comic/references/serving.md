@@ -65,6 +65,8 @@ revayat-comic serve --http 127.0.0.1:8765
 
 `GET /tools` lists the tools. `POST /tools/{stage}` runs one stage, using the same JSON body as the MCP call. Use `127.0.0.1:0` to choose a free port; the server writes the bound address to stderr. It accepts loopback addresses only.
 
+At most two expensive page operations run at once per HTTP server. HTTP 503 with `kind: busy` and `retryable: true` means the operation did not start. Wait for a slot before retrying. A disconnected client’s running job retains its slot until it finishes. Discovery and stdio are independent. Omit `args` or supply an array. Both transports reject explicit null.
+
 Treat the listener as local file access. Only trusted clients should receive the token. In particular, avoid running the server for untrusted callers or forwarding the port to other machines.
 
 ## Read the result before proceeding

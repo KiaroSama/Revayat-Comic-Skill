@@ -399,7 +399,26 @@ pub fn validate_doc_schema(value: &Value) -> Result<(), IrError> {
             ),
         ));
     }
+    validate_sfx_policy(value["meta"].get("sfx_policy"))?;
     Ok(())
+}
+
+pub fn validate_sfx_policy(value: Option<&Value>) -> Result<&str, IrError> {
+    match value {
+        None => Ok("keep"),
+        Some(Value::String(policy))
+            if matches!(
+                policy.as_str(),
+                "keep" | "translate" | "bilingual" | "annotate"
+            ) =>
+        {
+            Ok(policy)
+        }
+        _ => Err(IrError::refused(
+            "invalid_sfx_policy",
+            "Sound effects policy must be keep, translate, bilingual, or annotate",
+        )),
+    }
 }
 
 pub fn decode_doc(raw: &[u8]) -> Result<ComicDocument, IrError> {
@@ -493,16 +512,29 @@ const SCRIPT_NAMES: [&str; 8] = [
     "arabic", "latin", "hiragana", "katakana", "han", "hangul", "cyrillic", "other",
 ];
 fn script(ch: char) -> Option<&'static str> {
+    use unicode_general_category::{GeneralCategory, get_general_category};
+    let letter = matches!(
+        get_general_category(ch),
+        GeneralCategory::UppercaseLetter
+            | GeneralCategory::LowercaseLetter
+            | GeneralCategory::TitlecaseLetter
+            | GeneralCategory::ModifierLetter
+            | GeneralCategory::OtherLetter
+    );
     Some(match u32::from(ch) {
-        0x0600..=0x06ff | 0x0750..=0x077f | 0xfb50..=0xfdff | 0xfe70..=0xfeff => "arabic",
-        0x0041..=0x005a | 0x0061..=0x007a | 0x00c0..=0x024f => "latin",
         // Halfwidth voicing marks are Alphabetic but do not provide a kana base.
-        0xff9e | 0xff9f => return None,
-        // Block membership alone includes punctuation such as the common middle dot.
-        0x3040..=0x309f if ch.is_alphabetic() => "hiragana",
-        0x30a0..=0x30ff | 0x31f0..=0x31ff | 0xff66..=0xff9f if ch.is_alphabetic() => "katakana",
+        0xff9e | 0xff9f | 0x0640 => return None,
+        0x3007 => "han",
+        _ if !letter => return None,
+        0x0600..=0x06ff | 0x0750..=0x077f | 0x0870..=0x08ff | 0xfb50..=0xfdff | 0xfe70..=0xfeff => {
+            "arabic"
+        }
+        0x0041..=0x005a | 0x0061..=0x007a | 0x00c0..=0x024f | 0xff21..=0xff3a | 0xff41..=0xff5a => {
+            "latin"
+        }
+        0x3040..=0x309f => "hiragana",
+        0x30a0..=0x30ff | 0x31f0..=0x31ff | 0xff66..=0xff9f => "katakana",
         0x3005
-        | 0x3007
         | 0x303b
         | 0x3400..=0x4dbf
         | 0x4e00..=0x9fff
@@ -510,8 +542,7 @@ fn script(ch: char) -> Option<&'static str> {
         | 0x20000..=0x323af => "han",
         0xac00..=0xd7af | 0x1100..=0x11ff | 0x3130..=0x318f => "hangul",
         0x0400..=0x04ff => "cyrillic",
-        _ if ch.is_alphabetic() => "other",
-        _ => return None,
+        _ => "other",
     })
 }
 pub fn script_counts(text: &str) -> BTreeMap<&'static str, usize> {

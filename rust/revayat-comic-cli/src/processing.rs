@@ -173,6 +173,7 @@ pub fn detect(
     mut options: detect::DetectionOptions,
     selection: Option<&[String]>,
 ) -> Result<Value> {
+    options.validate().map_err(failed)?;
     write_doc(path, "detect", |loaded| {
         let root = ir::doc_dir(loaded.path()).to_owned();
         let rtl = loaded
@@ -191,6 +192,7 @@ pub fn detect(
         let mut count = 0;
         let mut processed = Vec::new();
         let mut skipped = Vec::new();
+        let mut sfx_truncations = Vec::new();
         for page in &mut loaded.document.pages {
             if !selected.contains(&page.id) {
                 continue;
@@ -205,6 +207,12 @@ pub fn detect(
             }
             let source = original(&root, page)?;
             let found = detect::detect_page(&source, &options).map_err(failed)?;
+            if !found.sfx_truncations.is_empty() {
+                sfx_truncations.push(json!({
+                    "page":page.id, "truncations":found.sfx_truncations,
+                    "hint":"Review small lettering against the original page."
+                }));
+            }
             let panels = found.panels.clone();
             page.panels = found.panels.iter().map(|panel| json!(panel)).collect();
             page.regions = found
@@ -246,7 +254,11 @@ pub fn detect(
             Some(&processed),
         )
         .map_err(failed)?;
-        Ok(json!({"regions":count,"pages":processed.len(),"processed":processed,"skipped":skipped}))
+        let mut report = json!({"regions":count,"pages":processed.len(),"processed":processed,"skipped":skipped});
+        if !sfx_truncations.is_empty() {
+            report["sfx_truncations"] = json!(sfx_truncations);
+        }
+        Ok(report)
     })
 }
 
@@ -270,10 +282,23 @@ fn page_panels(page: &PageRecord) -> Result<Vec<Rect>> {
         .collect()
 }
 
+fn dropped(region: &RegionRecord) -> bool {
+    region.dropped || region.state == Some(regions::RegionState::Dropped)
+}
+
+fn approved_watermark_erase(region: &RegionRecord) -> Result<bool> {
+    let erase = region.kind == "watermark"
+        && (region.erase || region.state == Some(regions::RegionState::Erased));
+    if erase && !region.locked {
+        return Err(failed("watermark removal requires a locked erase decision"));
+    }
+    Ok(erase)
+}
+
 fn on_art_bounds(page: &PageRecord) -> Result<Vec<Rect>> {
     page.regions
         .iter()
-        .filter(|r| !bubble_kind(r) && !r.dropped && r.state != Some(regions::RegionState::Dropped))
+        .filter(|r| !bubble_kind(r) && !dropped(r))
         .map(bounds)
         .collect()
 }
@@ -377,12 +402,7 @@ fn region_mask(
     selected: Option<&masks::RegionMask>,
     solid: bool,
 ) -> Result<masks::RegionMask> {
-    if region.kind == "watermark"
-        && (region.erase || region.state == Some(regions::RegionState::Erased))
-    {
-        if !region.locked {
-            return Err(failed("watermark removal requires a locked erase decision"));
-        }
+    if approved_watermark_erase(region)? {
         let approved = watermark::mark_page(&region.id, bounds(region)?, page.dimensions())
             .map_err(failed)?
             .bounds;
@@ -531,6 +551,8 @@ fn mask_page(
             let geometry =
                 masks::balloon_geometry_from_interior(*balloon, paper).map_err(failed)?;
             region.extra.insert("balloon".into(), geometry);
+        } else {
+            region.extra.remove("balloon");
         }
         let mut local = if let Some(review) = region.extra.get("reviewed_ink") {
             let patch = reviewed_ink(root, region, luma.dimensions(), review)?;
@@ -625,19 +647,6 @@ pub fn crops(path: &Path) -> Result<Value> {
                 .iter()
                 .map(crop_region)
                 .collect::<Result<Vec<_>>>()?;
-            for (record, region) in page.regions.iter_mut().zip(&regions) {
-                let crop = crops::crop_for(&image, region).map_err(failed)?;
-                record.extra.insert(
-                    "crop".into(),
-                    json!(save_image(
-                        &root,
-                        "crops",
-                        &record.id,
-                        DynamicImage::ImageRgb8(crop)
-                    )?),
-                );
-                count += 1;
-            }
             let overview = crops::render_overview(&image, &regions).map_err(failed)?;
             page.extra.insert(
                 "overview".into(),
@@ -650,8 +659,28 @@ pub fn crops(path: &Path) -> Result<Value> {
             );
             page.extra
                 .insert("overview_scale".into(), json!(overview.scale));
-            let paths = crops::render_sheets(&image, &regions)
-                .map_err(failed)?
+            let sheets = crops::render_sheets_with_crops(
+                &image,
+                &regions,
+                |index, crop| {
+                    let record = &mut page.regions[index];
+                    let mut bytes = Vec::new();
+                    image::codecs::png::PngEncoder::new(&mut bytes)
+                        .write_image(
+                            crop.as_raw(),
+                            crop.width(),
+                            crop.height(),
+                            image::ExtendedColorType::Rgb8,
+                        )
+                        .map_err(failed)?;
+                    let path = save_png(&root, "crops", &record.id, bytes)?;
+                    record.extra.insert("crop".into(), json!(path));
+                    count += 1;
+                    Ok(())
+                },
+                failed,
+            )?;
+            let paths = sheets
                 .into_iter()
                 .enumerate()
                 .map(|(i, sheet)| {

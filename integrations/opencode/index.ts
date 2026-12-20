@@ -1,5 +1,5 @@
 // OpenCode loads TypeScript directly. The CLI has no JavaScript runtime dependency.
-import { readFile } from "node:fs/promises";
+import { readFile, realpath } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -15,9 +15,17 @@ export async function RevayatPlugin() {
     async config(config: Config) {
       const skills = (config.skills ??= {});
       const paths = (skills.paths ??= []);
-      if (!paths.some(path => isAbsolute(path) && resolve(path) === directory)) {
-        paths.push(directory);
+      const target = await realpath(directory);
+      for (const path of paths) {
+        if (!isAbsolute(path)) continue;
+        if (resolve(path) === directory) return;
+        try {
+          if ((await realpath(path)) === target) return;
+        } catch {
+          // Other configured skills may be missing or unreadable. Leave their spelling alone.
+        }
       }
+      paths.push(directory);
     },
   };
 }

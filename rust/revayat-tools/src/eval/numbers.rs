@@ -1,4 +1,5 @@
 use fancy_regex::{Error, Regex};
+use unicode_general_category::{GeneralCategory, get_general_category};
 
 use super::NumberForms;
 
@@ -50,7 +51,18 @@ fn numeric_text(text: &str) -> String {
         .map(|ch| match ch {
             '٫' => '.',
             '−' => '-',
-            _ => crate::voice::latin_digit(ch),
+            _ if get_general_category(ch) == GeneralCategory::DecimalNumber => {
+                let mut start = u32::from(ch);
+                while start > 0
+                    && char::from_u32(start - 1).is_some_and(|prev| {
+                        get_general_category(prev) == GeneralCategory::DecimalNumber
+                    })
+                {
+                    start -= 1;
+                }
+                char::from(b'0' + ((u32::from(ch) - start) % 10) as u8)
+            }
+            _ => ch,
         })
         .collect()
 }

@@ -317,3 +317,18 @@ fn reviewed_claim_cannot_label_an_unchanged_pixel_as_ink() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("unchanged or clipped"));
     assert_eq!(fixture.document(), doc);
 }
+
+#[test]
+fn external_no_ink_contract() {
+    let fixture = Fixture::new(false);
+    fixture
+        .cleaned
+        .save(fixture.dir.join("ext/p0001.png"))
+        .unwrap();
+    fixture.typeset();
+    let doc = fixture.document();
+    for region in doc["pages"][0]["regions"].as_array().unwrap() {
+        assert_ne!(region["typeset"]["status"], "external");
+        assert!(region["typeset"].get("ink_box_basis").is_none());
+    }
+}

@@ -1,7 +1,11 @@
 use revayat_ir::{ComicDocument, IrError, PageRecord, RegionRecord, RegionState};
-use revayat_ir::{batch, certify, ir, journal, replies, review, stages, worksheet};
+use revayat_ir::{certify, ir, journal, replies, review, stages, worksheet};
 use serde_json::json;
-use std::{collections::BTreeMap, fs, io::Cursor, path::Path};
+use std::{collections::BTreeMap, fs, path::Path};
+
+#[path = "recheck/batch.rs"]
+mod batch;
+use batch::{batch_chapter, content_asset};
 
 fn translated_page() -> PageRecord {
     PageRecord {
@@ -551,14 +555,16 @@ fn journal_rollback_preserves_later_sidecars_and_foreign_owned_edits() -> Result
     let target = tmp.path().join("translated/0001.png");
     ir::write_text(&target, "outside edit")?;
     assert_eq!(
-        journal::rollback(&record).err().map(|error| error.code()),
+        journal::rollback(&doc_path, &mut record)
+            .err()
+            .map(|error| error.code()),
         Some("transaction_conflict")
     );
     assert_eq!(fs::read_to_string(&target)?, "outside edit");
     ir::write_text(&target, "new page")?;
     let log = tmp.path().join("translated/translation-log.md");
     ir::write_text(&log, "reviewed after publication")?;
-    journal::rollback(&record)?;
+    journal::rollback(&doc_path, &mut record)?;
     journal::finish(&doc_path, &record, false)?;
     assert_eq!(fs::read_to_string(target)?, "old page");
     assert_eq!(fs::read_to_string(log)?, "reviewed after publication");
@@ -596,158 +602,6 @@ fn journaled_folder_publication_preserves_the_translation_activity_log() -> Resu
         fs::read_to_string(out.join("translation-log.md"))?,
         "Reviewed page 1\n"
     );
-    Ok(())
-}
-
-fn content_asset(root: &Path, directory: &str, id: &str, color: u8) -> Result<String, IrError> {
-    let mut bytes = Cursor::new(Vec::new());
-    image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(4, 5, image::Rgb([color; 3])))
-        .write_to(&mut bytes, image::ImageFormat::Png)
-        .map_err(|error| IrError::refused("fixture", error.to_string()))?;
-    let bytes = bytes.into_inner();
-    let name = format!("{directory}/{id}-{}.png", ir::sha256_bytes(&bytes));
-    ir::write_bytes(root.join(&name), &bytes)?;
-    Ok(name)
-}
-
-fn batch_chapter(root: &Path, processed: bool) -> Result<ComicDocument, IrError> {
-    let mut doc = ComicDocument::default();
-    for index in 0..2 {
-        let id = ir::page_id_for(index);
-        let image = content_asset(root, "pages", &id, index as u8)?;
-        let mut page = ir::new_page(
-            &id,
-            index,
-            &image,
-            4,
-            5,
-            ir::sha256_file(root.join(&image))?,
-        );
-        if processed {
-            let region_id = ir::region_id_for(&id, 1);
-            let mut region = ir::new_region(
-                &region_id,
-                [0., 0., 4., 5.],
-                "speech",
-                "horizontal",
-                "reader",
-                1.,
-            )?;
-            region.mask = Some(content_asset(root, "masks", &region_id, 10)?);
-            region.extra.insert(
-                "crop".into(),
-                json!(content_asset(root, "crops", &region_id, 11)?),
-            );
-            page.regions.push(region);
-            page.cleaned = Some(content_asset(root, "clean", &id, 12)?);
-            page.rendered = Some(content_asset(root, "rendered", &id, 13)?);
-            for (field, directory, stem, color) in [
-                ("mask", "masks", id.clone(), 14),
-                ("clean_mask", "clean", format!("{id}-mask"), 15),
-                ("authorized_mask", "rendered", format!("{id}-mask"), 16),
-                ("overview", "sheets", id.clone(), 17),
-            ] {
-                page.extra.insert(
-                    field.into(),
-                    json!(content_asset(root, directory, &stem, color)?),
-                );
-            }
-            page.extra.insert(
-                "sheets".into(),
-                json!([content_asset(root, "sheets", &format!("{id}-sheet-1"), 18)?]),
-            );
-        }
-        doc.pages.push(page);
-    }
-    ir::save_doc(&doc, root.join("comic.json"))?;
-    Ok(doc)
-}
-
-fn page_asset_names(page: &PageRecord) -> Vec<&str> {
-    let mut names = vec![page.image.as_str()];
-    names.extend(page.cleaned.as_deref());
-    names.extend(page.rendered.as_deref());
-    for field in ["mask", "clean_mask", "authorized_mask", "overview"] {
-        names.extend(page.extra.get(field).and_then(serde_json::Value::as_str));
-    }
-    names.extend(
-        page.extra
-            .get("sheets")
-            .and_then(serde_json::Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(serde_json::Value::as_str),
-    );
-    for region in &page.regions {
-        names.extend(region.mask.as_deref());
-        names.extend(region.extra.get("crop").and_then(serde_json::Value::as_str));
-    }
-    names
-}
-
-#[test]
-fn shards_preserve_current_rust_content_addressed_artifacts_and_replay() -> Result<(), IrError> {
-    let tmp = tempfile::tempdir()?;
-    let doc = batch_chapter(tmp.path(), true)?;
-    batch::plan_shards(tmp.path(), 2, None)?;
-    let batch = tmp.path().join("batch");
-    for (index, page) in doc.pages.iter().enumerate() {
-        let worker = batch.join(format!("shard-{:03}", index + 1));
-        for name in page_asset_names(page) {
-            assert_eq!(
-                fs::read(worker.join(name))?,
-                fs::read(tmp.path().join(name))?,
-                "missing {name}"
-            );
-        }
-    }
-    let worker = batch.join("shard-001");
-    let worker_doc = worker.join("comic.json");
-    let mut changed = ir::load_doc(&worker_doc)?;
-    changed.pages[0].rendered = Some(content_asset(&worker, "rendered", "p0001", 19)?);
-    changed.pages[0].extra.insert(
-        "authorized_mask".into(),
-        json!(content_asset(&worker, "rendered", "p0001-mask", 20)?),
-    );
-    ir::save_doc(&changed, &worker_doc)?;
-    batch::merge_shards(&batch, tmp.path())?;
-    let merged = ir::load_doc(tmp.path().join("comic.json"))?;
-    assert_eq!(merged.pages[0], changed.pages[0]);
-    for name in page_asset_names(&changed.pages[0]) {
-        assert_eq!(
-            fs::read(worker.join(name))?,
-            fs::read(tmp.path().join(name))?
-        );
-    }
-    let committed = fs::read(tmp.path().join("comic.json"))?;
-    batch::merge_shards(&batch, tmp.path())?;
-    assert_eq!(fs::read(tmp.path().join("comic.json"))?, committed);
-    Ok(())
-}
-
-#[test]
-fn shards_refuse_cross_page_authorized_mask_before_publication() -> Result<(), IrError> {
-    let tmp = tempfile::tempdir()?;
-    batch_chapter(tmp.path(), false)?;
-    batch::plan_shards(tmp.path(), 2, None)?;
-    let batch = tmp.path().join("batch");
-    let worker = batch.join("shard-001");
-    let worker_doc = worker.join("comic.json");
-    let mut local = ir::load_doc(&worker_doc)?;
-    let foreign = content_asset(&worker, "rendered", "p0002-mask", 21)?;
-    local.pages[0]
-        .extra
-        .insert("authorized_mask".into(), json!(foreign));
-    ir::save_doc(&local, worker_doc)?;
-    let before = fs::read(tmp.path().join("comic.json"))?;
-    assert_eq!(
-        batch::merge_shards(&batch, tmp.path())
-            .err()
-            .map(|error| error.code()),
-        Some("unsafe_asset")
-    );
-    assert_eq!(fs::read(tmp.path().join("comic.json"))?, before);
-    assert!(!tmp.path().join(foreign).exists());
     Ok(())
 }
 

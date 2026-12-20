@@ -11,11 +11,13 @@ on:
 
 permissions:
   contents: read
-  security-events: write
 
 jobs:
   analyse:
     name: analyse rust
+    permissions:
+      contents: read
+      security-events: write
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -38,6 +40,9 @@ jobs:
 
   adapter:
     name: analyse OpenCode adapter
+    permissions:
+      contents: read
+      security-events: write
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

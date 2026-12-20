@@ -1,5 +1,9 @@
 # Revayat Comic CLI 2.5.1
 
+## Before import
+
+Use a fresh work directory. Import refuses an existing `comic.json` or a nonempty `pages` folder. To keep editing, resume the existing chapter.
+
 ## Compute device
 
 `revayat-comic doctor --json` reports the hardware adapter and backend under `compute`, or a reason for CPU fallback. The default is `REVAYAT_DEVICE=auto`. A leading `--cpu-only` or `REVAYAT_DEVICE=cpu` bypasses adapter discovery, including in long-lived servers. An unrecognized device setting conservatively selects CPU.

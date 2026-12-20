@@ -14,6 +14,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 mod numbers;
+mod publication;
 
 const CASES: &str = include_str!("../../../evaluation/cases.json");
 const VAZIR: &[u8] = include_bytes!("../../../skills/revayat-comic/assets/fonts/Vazir-Regular.ttf");
@@ -21,6 +22,10 @@ const WIDTH: u32 = 1000;
 const HEIGHT: u32 = 1500;
 const INK: Rgb<u8> = Rgb([20, 20, 20]);
 const WHITE: Rgb<u8> = Rgb([255, 255, 255]);
+const BALLOON_STROKE: i32 = 3;
+const FIRST_BALLOON: (i32, i32) = (WIDTH as i32 / 2, 180);
+const CONTINUATION: (i32, i32) = (WIDTH as i32 / 2, 820);
+const BALLOON_ERROR: &str = "page generation requires source, language and a balloon with a visible interior inside the page";
 
 #[derive(Debug, thiserror::Error)]
 pub enum EvalError {
@@ -34,6 +39,14 @@ pub enum EvalError {
     Image(#[from] image::ImageError),
     #[error(transparent)]
     Pattern(#[from] fancy_regex::Error),
+    #[error(
+        "evaluation publication failed ({cause}) and rollback stopped ({rollback}); inspect {pending}"
+    )]
+    Rollback {
+        cause: Box<Self>,
+        rollback: io::Error,
+        pending: PathBuf,
+    },
 }
 
 #[derive(Debug, Deserialize)]
@@ -135,10 +148,12 @@ pub fn validate_cases(cases: &[EvalCase], drawing: bool) -> Result<(), EvalError
                 "evaluation balloon must contain two finite fractions in (0, 1]",
             ));
         }
-        if drawing && (case.source.is_none() || case.language.is_none() || dims(case).is_none()) {
-            return Err(EvalError::Invalid(
-                "page generation requires source, language and a balloon at least 2x2 pixels",
-            ));
+        if drawing
+            && (case.source.is_none()
+                || case.language.is_none()
+                || Balloon::for_case(case).is_none())
+        {
+            return Err(EvalError::Invalid(BALLOON_ERROR));
         }
         if case
             .must_preserve
@@ -156,15 +171,48 @@ pub fn validate_answers(
     cases: &[EvalCase],
 ) -> Result<BTreeMap<String, String>, EvalError> {
     let answers: BTreeMap<String, String> = serde_json::from_value(payload)?;
-    if answers
-        .keys()
-        .any(|id| !cases.iter().any(|case| case.id == *id))
-    {
+    validate_answer_ids(cases, &answers)?;
+    Ok(answers)
+}
+
+fn validate_answer_ids(
+    cases: &[EvalCase],
+    answers: &BTreeMap<String, String>,
+) -> Result<(), EvalError> {
+    let ids: HashSet<_> = cases.iter().map(|case| case.id.as_str()).collect();
+    if answers.keys().any(|id| {
+        #[cfg(test)]
+        MEMBERSHIP_PROBES.with(|count| count.set(count.get() + 1));
+        !ids.contains(id.as_str())
+    }) {
         return Err(EvalError::Invalid(
             "evaluation answers contain unknown case IDs",
         ));
     }
-    Ok(answers)
+    Ok(())
+}
+
+#[cfg(test)]
+thread_local! {
+    static MEMBERSHIP_PROBES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+#[test]
+fn eval_index_contract_validates_each_submitted_id_once() -> Result<(), EvalError> {
+    let root = tempfile::tempdir_in(std::env::current_dir()?)?;
+    let cases = root.path().join("cases.json");
+    let answers = root.path().join("answers.json");
+    let input: Vec<_> = (0..64)
+        .map(|id| json!({"id": format!("case-{id}")}))
+        .collect();
+    let submitted: BTreeMap<_, _> = (0..64).map(|id| (format!("case-{id}"), "answer")).collect();
+    fs::write(&cases, json!({"cases":input}).to_string())?;
+    fs::write(&answers, serde_json::to_vec(&submitted)?)?;
+    MEMBERSHIP_PROBES.with(|count| count.set(0));
+    assert_eq!(run_eval(&answers, Some(&cases))?["answered"], 64);
+    MEMBERSHIP_PROBES.with(|count| assert_eq!(count.get(), submitted.len()));
+    Ok(())
 }
 
 pub fn check_preserved(case: &EvalCase, answer: &str) -> Result<Map<String, Value>, EvalError> {
@@ -226,13 +274,45 @@ pub fn check_preserved(case: &EvalCase, answer: &str) -> Result<Map<String, Valu
     Ok(checks)
 }
 
-fn dims(case: &EvalCase) -> Option<(i32, i32)> {
-    let [width, height] = case.balloon?;
-    let (width, height) = (
-        (f64::from(WIDTH) * width) as i32,
-        (f64::from(HEIGHT) * height) as i32,
-    );
-    (width >= 2 && height >= 2).then_some((width, height))
+struct Balloon {
+    radii: (i32, i32),
+    continuation: bool,
+}
+
+impl Balloon {
+    fn for_case(case: &EvalCase) -> Option<Self> {
+        let [width, height] = case.balloon?;
+        if [width, height]
+            .iter()
+            .any(|v| !v.is_finite() || *v <= 0.0 || *v > 1.0)
+        {
+            return None;
+        }
+        let radii = (
+            (f64::from(WIDTH) * width) as i32 / 2,
+            (f64::from(HEIGHT) * height) as i32 / 2,
+        );
+        let continuation = [&case.continues_into, &case.continues_from]
+            .iter()
+            .any(|s| s.as_ref().is_some_and(|s| !s.is_empty()));
+        let balloon = Self {
+            radii,
+            continuation,
+        };
+        let (rx, ry) = balloon.interior();
+        let inside = |(x, y): (i32, i32)| {
+            x - radii.0 >= 0
+                && x + radii.0 < WIDTH as i32
+                && y - radii.1 >= 0
+                && y + radii.1 < HEIGHT as i32
+        };
+        (rx > 0 && ry > 0 && inside(FIRST_BALLOON) && (!continuation || inside(CONTINUATION)))
+            .then_some(balloon)
+    }
+
+    fn interior(&self) -> (i32, i32) {
+        (self.radii.0 - BALLOON_STROKE, self.radii.1 - BALLOON_STROKE)
+    }
 }
 
 struct Fitter {
@@ -255,14 +335,12 @@ impl Fitter {
     }
 
     fn fits(&mut self, case: &EvalCase, answer: &str) -> Option<bool> {
-        let (width, height) = dims(case)?;
+        let (rx, ry) = Balloon::for_case(case)?.interior();
         if answer.is_empty() {
             return None;
         }
-        let (rx, ry) = (width as f32 / 2.0 - 1.0, height as f32 / 2.0 - 1.0);
-        if rx <= 0.0 || ry <= 0.0 {
-            return Some(false);
-        }
+        let (rx, ry) = (rx as f32, ry as f32);
+        let (width, height) = (2.0 * rx, 2.0 * ry);
         let mut buffer = Buffer::new(&mut self.fonts, Metrics::new(13.0, 15.0));
         buffer.set_wrap(Wrap::WordOrGlyph);
         buffer.set_text(
@@ -274,13 +352,13 @@ impl Fitter {
         // Measure rendered ink against the ellipse, not every line's rectangle.
         for size in (13..=48).rev() {
             buffer.set_metrics(Metrics::new(size as f32, (size as f32 * 1.15).ceil()));
-            buffer.set_size(Some(width as f32), None);
+            buffer.set_size(Some(width), None);
             buffer.shape_until_scroll(&mut self.fonts, false);
             let h = buffer.layout_runs().last()?.line_top + buffer.metrics().line_height;
-            if h > height as f32 {
+            if h > height {
                 continue;
             }
-            let y_offset = ((height as f32 - h) / 2.0).round();
+            let y_offset = ((height - h) / 2.0).round();
             let mut ink = false;
             let mut inside = true;
             buffer.draw(
@@ -292,8 +370,8 @@ impl Fitter {
                         return;
                     }
                     ink = true;
-                    let dx = (x as f32 - width as f32 / 2.0) / rx;
-                    let dy = (y as f32 + y_offset - height as f32 / 2.0) / ry;
+                    let dx = (x as f32 - rx) / rx;
+                    let dy = (y as f32 + y_offset - ry) / ry;
                     inside &= dx * dx + dy * dy <= 1.0;
                 },
             );
@@ -311,14 +389,11 @@ pub fn fits(case: &EvalCase, answer: &str) -> Option<bool> {
 
 pub fn score(cases: &[EvalCase], answers: &BTreeMap<String, String>) -> Result<Value, EvalError> {
     validate_cases(cases, false)?;
-    if answers
-        .keys()
-        .any(|id| !cases.iter().any(|case| case.id == *id))
-    {
-        return Err(EvalError::Invalid(
-            "evaluation answers contain unknown case IDs",
-        ));
-    }
+    validate_answer_ids(cases, answers)?;
+    score_rows(cases, answers)
+}
+
+fn score_rows(cases: &[EvalCase], answers: &BTreeMap<String, String>) -> Result<Value, EvalError> {
     let mut fitter = Fitter::new();
     let mut rows = Vec::new();
     for case in cases {
@@ -336,7 +411,7 @@ pub fn score(cases: &[EvalCase], answers: &BTreeMap<String, String>) -> Result<V
             .split(['.', '!', '?', '؟', '؛', '،', '…'])
             .filter(|s| !s.trim().is_empty())
             .count()
-            .max(1);
+            .max(usize::from(!answer.is_empty()));
         let measured = fitter.as_mut().and_then(|fit| fit.fits(case, answer));
         rows.push(json!({
             "case":case.id,"language":case.language,"source":case.source.as_deref().unwrap_or_default(),
@@ -345,7 +420,7 @@ pub fn score(cases: &[EvalCase], answers: &BTreeMap<String, String>) -> Result<V
             "adequacy":{"machine_checks":checks,"machine_ok":!answer.is_empty() && !failed,"needs_review":review,"human":null,"ask":"does it say what the source says? read both."},
             "fluency":{"human":null,"ask":"read it aloud: does it sound like Persian someone would say?"},
             "voice":{"human":null,"ask":"does this character sound like the same person, and unlike the others?"},
-            "omissions_additions":{"source_units":case.units,"answer_units":units,"flag":case.units.is_some_and(|n| n.abs_diff(units as u64)>1),"human":null,"ask":"count the clauses that went missing or appeared."},
+            "omissions_additions":{"source_units":case.units,"answer_units":units,"flag":!answer.is_empty() && case.units.is_some_and(|n| n.abs_diff(units as u64)>1),"human":null,"ask":"count the clauses that went missing or appeared."},
             "visual_fit":{"fits":measured},"matches_a_reference":case.accept.iter().any(|s| s == answer),
         }));
     }
@@ -372,7 +447,7 @@ pub fn score(cases: &[EvalCase], answers: &BTreeMap<String, String>) -> Result<V
 pub fn run_eval(answers: &Path, cases: Option<&Path>) -> Result<Value, EvalError> {
     let cases = load_cases(cases)?;
     let answers = validate_answers(serde_json::from_slice(&fs::read(answers)?)?, &cases)?;
-    score(&cases, &answers)
+    score_rows(&cases, &answers)
 }
 
 pub fn status(report: &Value, complete: bool) -> i32 {
@@ -407,23 +482,16 @@ fn ellipse(page: &mut RgbImage, center: (i32, i32), radii: (i32, i32), fill: Rgb
     }
 }
 
-fn balloon(page: &mut RgbImage, y: i32, size: (i32, i32), tail: (i32, i32)) {
-    let center = (WIDTH as i32 / 2, y);
-    ellipse(page, center, (size.0 / 2, size.1 / 2), WHITE, 3);
+fn balloon(page: &mut RgbImage, (x, y): (i32, i32), radii: (i32, i32), tail: (i32, i32)) {
     polygon(
         page,
-        &[
-            (center.0, y + size.1 / 2 - 4),
-            (center.0 + 18, y + size.1 / 2 - 10),
-            tail,
-        ],
+        &[(x, y + radii.1 - 4), (x + 18, y + radii.1 - 10), tail],
     );
+    ellipse(page, (x, y), radii, WHITE, BALLOON_STROKE);
 }
 
 pub fn draw_case(case: &EvalCase) -> Result<RgbImage, EvalError> {
-    let size = dims(case).ok_or(EvalError::Invalid(
-        "page generation requires a balloon at least 2x2 pixels",
-    ))?;
+    let geometry = Balloon::for_case(case).ok_or(EvalError::Invalid(BALLOON_ERROR))?;
     let mut page = RgbImage::from_pixel(WIDTH, HEIGHT, Rgb([248, 246, 240]));
     for (top, bottom) in [(40, 640), (680, 1460)] {
         draw::draw_filled_rect_mut(
@@ -450,43 +518,57 @@ pub fn draw_case(case: &EvalCase) -> Result<RgbImage, EvalError> {
         );
         ellipse(&mut page, (cx + 33 * facing, top + 66), (4, 4), INK, 0);
     }
-    balloon(&mut page, 180, size, (260, 320));
-    if [&case.continues_into, &case.continues_from]
-        .into_iter()
-        .any(|s| s.as_ref().is_some_and(|s| !s.is_empty()))
-    {
-        balloon(&mut page, 820, size, (660, 960));
+    balloon(&mut page, FIRST_BALLOON, geometry.radii, (260, 320));
+    if geometry.continuation {
+        balloon(&mut page, CONTINUATION, geometry.radii, (660, 960));
     }
     Ok(page)
 }
 
 pub fn build_pages(cases: Option<&Path>, out: &Path) -> Result<Vec<PathBuf>, EvalError> {
-    let cases = load_cases(cases)?;
+    let source = cases.map(Path::canonicalize).transpose()?;
+    let cases = load_cases(source.as_deref())?;
     validate_cases(&cases, true)?;
     fs::create_dir_all(out)?;
-    let mut paths = Vec::new();
-    for case in cases {
-        let path = out.join(format!("{}.png", case.id));
-        let page = draw_case(&case)?;
-        let mut image = tempfile::NamedTempFile::new_in(out)?;
-        page.write_to(image.as_file_mut(), image::ImageFormat::Png)?;
-        image.persist(&path).map_err(|e| e.error)?;
-        let mut task = json!({"id":case.id,"source":case.source,"language":case.language});
-        if !case.context.is_empty() {
-            task["context"] = case.context.into();
+    let outputs: Vec<_> = cases
+        .iter()
+        .map(|case| {
+            [
+                out.join(format!("{}.png", case.id)),
+                out.join(format!("{}.input.json", case.id)),
+            ]
+        })
+        .collect();
+    publication::with_claim(out, |pending| {
+        for target in outputs.iter().flatten() {
+            publication::check_target(target, source.as_deref())?;
         }
-        if let Some(next) = case.continues_into {
-            task["continues_into"] = next.into();
+        let mut paths = Vec::new();
+        for (case, [path, task_path]) in cases.into_iter().zip(outputs) {
+            let page = draw_case(&case)?;
+            let mut image = tempfile::NamedTempFile::new_in(pending)?;
+            page.write_to(image.as_file_mut(), image::ImageFormat::Png)?;
+            let mut task = json!({"id":case.id,"source":case.source,"language":case.language});
+            if !case.context.is_empty() {
+                task["context"] = case.context.into();
+            }
+            if let Some(next) = case.continues_into {
+                task["continues_into"] = next.into();
+            }
+            if let Some(prev) = case.continues_from {
+                task["continues_from"] = prev.into();
+            }
+            let mut file = tempfile::NamedTempFile::new_in(pending)?;
+            serde_json::to_writer_pretty(&mut file, &task)?;
+            file.write_all(b"\n")?;
+            publication::publish_pair(
+                pending,
+                source.as_deref(),
+                [&path, &task_path],
+                [image, file],
+            )?;
+            paths.push(path);
         }
-        if let Some(prev) = case.continues_from {
-            task["continues_from"] = prev.into();
-        }
-        let mut file = tempfile::NamedTempFile::new_in(out)?;
-        serde_json::to_writer_pretty(&mut file, &task)?;
-        file.write_all(b"\n")?;
-        file.persist(out.join(format!("{}.input.json", case.id)))
-            .map_err(|e| e.error)?;
-        paths.push(path);
-    }
-    Ok(paths)
+        Ok(paths)
+    })
 }

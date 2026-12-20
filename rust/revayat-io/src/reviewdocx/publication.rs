@@ -19,7 +19,7 @@ use crate::{
     invalid,
 };
 
-const CHAPTER_LIMIT: u64 = 64 << 20;
+use crate::fsutil::CHAPTER_LIMIT;
 
 fn validate_output(out: &Path) -> Result<(), IoError> {
     if !out

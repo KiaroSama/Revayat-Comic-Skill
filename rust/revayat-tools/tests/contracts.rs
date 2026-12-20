@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
 use std::io::{self, Cursor, Write};
-use std::sync::{Arc, Barrier};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 use revayat_tools::{eval, install, providers::ProviderClient, server, voice};
@@ -11,7 +11,7 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 struct Echo {
     stages: Vec<server::StageDescriptor>,
-    barrier: Option<Barrier>,
+    peer: Option<(Mutex<usize>, Condvar)>,
 }
 
 #[test]
@@ -42,8 +42,18 @@ impl server::StageDispatcher for Echo {
         out: &mut dyn Write,
     ) -> Result<i32, server::StageError> {
         write!(out, "{{\"text\":")?;
-        if let Some(barrier) = &self.barrier {
-            barrier.wait();
+        if let Some((arrivals, peer)) = &self.peer {
+            let mut arrivals = arrivals
+                .lock()
+                .map_err(|_| io::Error::other("rendezvous lock poisoned"))?;
+            *arrivals += 1;
+            peer.notify_all();
+            let (_arrivals, stop) = peer
+                .wait_timeout_while(arrivals, Duration::from_secs(5), |n| *n < 2)
+                .map_err(|_| io::Error::other("rendezvous lock poisoned"))?;
+            if stop.timed_out() {
+                return Err(server::StageError::new("test", "requests never overlapped"));
+            }
         }
         serde_json::to_writer(&mut *out, &args.first()).map_err(io::Error::other)?;
         writeln!(out, "}}")?;
@@ -51,10 +61,10 @@ impl server::StageDispatcher for Echo {
     }
 }
 
-fn dispatcher(barrier: Option<Barrier>) -> Echo {
+fn dispatcher(peer: Option<(Mutex<usize>, Condvar)>) -> Echo {
     Echo {
         stages: vec![server::StageDescriptor::new("echo", "Echo one argument")],
-        barrier,
+        peer,
     }
 }
 
@@ -97,7 +107,7 @@ fn stdio_one_physical_line_per_reply_and_resumes_after_bad_frames() -> TestResul
 
 #[test]
 fn overlapping_requests_capture_only_their_own_output() -> TestResult {
-    let stages = Arc::new(dispatcher(Some(Barrier::new(2))));
+    let stages = Arc::new(dispatcher(Some((Mutex::new(0), Condvar::new()))));
     let workers: Vec<_> = (0..2)
         .map(|n| {
             let stages = Arc::clone(&stages);
@@ -109,6 +119,213 @@ fn overlapping_requests_capture_only_their_own_output() -> TestResult {
     for (n, worker) in workers.into_iter().enumerate() {
         let result = worker.join().map_err(|_| "dispatch thread failed")?;
         assert_eq!(result["report"]["text"], n.to_string());
+    }
+    Ok(())
+}
+
+#[test]
+fn provider_errors_contract() -> TestResult {
+    use revayat_tools::providers::{ProviderError, text_reply};
+    let error = json!({"message":"private provider diagnostic"});
+    for reply in [
+        json!({"error":error}),
+        json!({"error":error,"choices":[{"message":{"content":"unexpected"}}]}),
+        json!({"error":false}),
+    ] {
+        let error = text_reply(&reply).expect_err("an error envelope must fail");
+        assert!(matches!(error, ProviderError::InvalidResponse));
+        assert!(!error.to_string().contains("private provider diagnostic"));
+    }
+    for empty in [
+        json!({"error":null,"choices":[]}),
+        json!({"choices":[{"message":{"refusal":"declined"}}]}),
+        json!({"choices":[{"message":{"content":"  "}}]}),
+    ] {
+        assert_eq!(text_reply(&empty)?, None);
+    }
+    Ok(())
+}
+
+#[test]
+fn eval_missing_contract() -> TestResult {
+    let cases: Vec<eval::EvalCase> = serde_json::from_value(json!([
+        {"id":"absent", "units":4},
+        {"id":"blank", "units":4},
+        {"id":"short", "units":4},
+        {"id":"complete", "units":4}
+    ]))?;
+    let answers = eval::validate_answers(
+        json!({"blank":"  \n","short":"سلام","complete":"یک. دو. سه. چهار."}),
+        &cases,
+    )?;
+    let report = eval::score(&cases, &answers)?;
+    assert_eq!(report["unanswered"], json!(["absent", "blank"]));
+    assert_eq!(report["unit_count_flags"], json!(["short"]));
+    for (index, count) in [0, 0, 1, 4].into_iter().enumerate() {
+        assert_eq!(
+            report["rows"][index]["omissions_additions"]["answer_units"],
+            count
+        );
+    }
+    assert_eq!(eval::status(&report, false), 0);
+    assert_eq!(eval::status(&report, true), 1);
+    let bundled = eval::load_cases(None)?;
+    let blank = eval::score(&bundled, &Default::default())?;
+    assert_eq!(blank["cases"], 38);
+    assert_eq!(blank["unit_count_flags"], json!([]));
+    assert_eq!(eval::status(&blank, false), 0);
+    assert_eq!(eval::status(&blank, true), 1);
+    Ok(())
+}
+
+#[test]
+fn eval_index_contract() -> TestResult {
+    use std::collections::BTreeMap;
+    let raw = json!([{"id":"second"}, {"id":"First"}]);
+    let cases: Vec<eval::EvalCase> = serde_json::from_value(raw)?;
+    let dir = tempfile::tempdir_in(std::env::current_dir()?)?;
+    let case_path = dir.path().join("cases.json");
+    let answer_path = dir.path().join("answers.json");
+    std::fs::write(&case_path, r#"{"cases":[{"id":"second"},{"id":"First"}]}"#)?;
+    let valid = json!({"First":"اول","second":"دوم"});
+    std::fs::write(&answer_path, valid.to_string())?;
+    let direct = eval::score(&cases, &eval::validate_answers(valid, &cases)?)?;
+    assert_eq!(direct, eval::run_eval(&answer_path, Some(&case_path))?);
+    assert_eq!(direct["rows"][0]["case"], "second");
+    assert_eq!(direct["rows"][1]["case"], "First");
+    for invalid in ["first", "other"] {
+        let unknown = eval::validate_answers(json!({(invalid):"hello"}), &cases).unwrap_err();
+        let direct =
+            eval::score(&cases, &BTreeMap::from([(invalid.into(), "hello".into())])).unwrap_err();
+        assert_eq!(unknown.to_string(), direct.to_string());
+    }
+    let duplicate: Vec<_> = serde_json::from_value(json!([{"id":"First"}, {"id":"first"}]))?;
+    let error = eval::score(
+        &duplicate,
+        &BTreeMap::from([("other".into(), "hello".into())]),
+    )
+    .unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "evaluation case IDs must be unique safe ASCII names"
+    );
+    Ok(())
+}
+
+#[test]
+fn eval_geometry_contract() -> TestResult {
+    let min: eval::EvalCase = serde_json::from_value(json!({
+        "id":"tiny","source":"short","language":"en","balloon":[0.008,0.006],"continues_into":"next"
+    }))?;
+    let page = eval::draw_case(&min)?;
+    for y in [180, 820] {
+        assert_eq!(page.get_pixel(500, y).0, [255; 3]);
+        assert_eq!(page.get_pixel(500, y - 3).0, [20; 3]);
+        assert_eq!(page.get_pixel(500, y + 3).0, [20; 3]);
+        assert_eq!(page.get_pixel(503, y).0, [20; 3]);
+        assert_eq!(page.get_pixel(497, y).0, [20; 3]);
+    }
+    assert_eq!(eval::fits(&min, "سلام"), Some(false));
+    let dir = tempfile::tempdir_in(std::env::current_dir()?)?;
+    let source = dir.path().join("cases.json");
+    for balloon in [
+        json!([0.007, 0.006]),
+        json!([0.008, 0.004]),
+        json!([0.5, 0.242]),
+        json!([1.0, 0.15]),
+    ] {
+        std::fs::write(
+            &source,
+            json!({"cases":[{"id":"invalid","source":"s","language":"en","balloon":balloon}]})
+                .to_string(),
+        )?;
+        let out = dir.path().join("out");
+        assert!(eval::build_pages(Some(&source), &out).is_err());
+        assert!(!out.exists());
+    }
+    assert!(eval::validate_cases(&eval::load_cases(None)?, true).is_ok());
+    let score_only: eval::EvalCase = serde_json::from_value(json!({"id":"no-geometry"}))?;
+    assert_eq!(eval::fits(&score_only, "سلام"), None);
+    Ok(())
+}
+
+#[test]
+fn eval_pair_contract_alias_claim_and_repeat() -> TestResult {
+    use std::fs;
+    let dir = tempfile::tempdir_in(std::env::current_dir()?)?;
+    let out = dir.path();
+    let task = out.join("sample.input.json");
+    let page = out.join("sample.png");
+    let input = json!({"cases":[{"id":"sample", "source":"What?", "language":"en", "accept":["چی؟"], "balloon":[0.4,0.2]}]}).to_string();
+    fs::write(&task, &input)?;
+    assert!(eval::build_pages(Some(&task), out).is_err());
+    assert_eq!(fs::read_to_string(&task)?, input);
+    assert!(!page.exists());
+    let source = out.join("cases.json");
+    fs::rename(&task, &source)?;
+    let claim = out.join(".revayat-eval-pending");
+    fs::create_dir(&claim)?;
+    assert!(eval::build_pages(Some(&source), out).is_err());
+    assert!(!page.exists());
+    fs::remove_dir(&claim)?;
+    fs::write(out.join("owner.txt"), "preserve this")?;
+    assert_eq!(eval::build_pages(Some(&source), out)?, vec![page.clone()]);
+    let before = (fs::read(&page)?, fs::read(&task)?);
+    assert_eq!(eval::build_pages(Some(&source), out)?, vec![page.clone()]);
+    assert_eq!((fs::read(page)?, fs::read(task)?), before);
+    assert_eq!(fs::read_to_string(out.join("owner.txt"))?, "preserve this");
+    assert!(!source.with_extension("png").exists());
+    assert!(!claim.exists());
+    let task: Value = serde_json::from_slice(&before.1)?;
+    assert!(task.get("accept").is_none());
+    Ok(())
+}
+
+#[test]
+fn reverse_lookup_contract() -> TestResult {
+    for input in ["کتاب کمیک", "کتاب مصور", "کتاب کمیک و کتاب مصور"]
+    {
+        let hits = voice::lookup_lexicon(input, true)?;
+        let rows: Vec<_> = hits
+            .glossary
+            .iter()
+            .filter(|r| r.en == "comic books")
+            .collect();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].fa, "کتاب کمیک / کتاب مصور");
+    }
+    assert!(voice::lookup_lexicon("", true)?.glossary.is_empty());
+    assert!(
+        !voice::lookup_lexicon("دماسنج", true)?
+            .glossary
+            .iter()
+            .any(|r| r.en == "comic books")
+    );
+    Ok(())
+}
+
+#[test]
+fn voice_patterns_contract() -> TestResult {
+    let text = "اين كتاب ها را مى خواند, خانه ام؟\nلازم به ذکر است كه خبر رسيد.";
+    let first = serde_json::to_value(voice::lint_persian(text, voice::Digits::Persian, true)?)?;
+    let glossary = voice::lookup_lexicon("Our business partners use AI.", false)?;
+    assert!(glossary.glossary.iter().any(|row| row.en == "AI"));
+    assert!(
+        glossary
+            .glossary
+            .iter()
+            .any(|row| row.en == "business partner")
+    );
+    assert!(
+        !voice::lookup_lexicon("ai", false)?
+            .glossary
+            .iter()
+            .any(|row| row.en == "AI")
+    );
+    for _ in 0..3 {
+        let repeat =
+            serde_json::to_value(voice::lint_persian(text, voice::Digits::Persian, true)?)?;
+        assert_eq!(repeat, first);
     }
     Ok(())
 }

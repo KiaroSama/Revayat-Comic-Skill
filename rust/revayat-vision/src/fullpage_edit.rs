@@ -123,14 +123,31 @@ pub fn build_fullpage_prompt(request: &FullPageEditRequest) -> Result<FullPageEd
                 .chars()
                 .filter(|&c| crate::bidi::visible(c))
         };
-        let digit = |c: char| matches!(c, '0'..='9' | '٠'..='٩' | '۰'..='۹');
+        let digit = char::is_numeric;
         region.kind == RegionKind::Balloon
             || !source().any(digit)
             || !source().all(|c| {
                 digit(c)
                     || matches!(
                         c,
-                        ':' | '.' | ',' | '٫' | '٬' | '/' | '-' | '−' | '–' | '+' | '%' | '٪'
+                        ':' | '.'
+                            | ','
+                            | '٫'
+                            | '٬'
+                            | '/'
+                            | '-'
+                            | '−'
+                            | '–'
+                            | '+'
+                            | '%'
+                            | '٪'
+                            | '：'
+                            | '．'
+                            | '，'
+                            | '／'
+                            | '－'
+                            | '＋'
+                            | '％'
                     )
             })
     });

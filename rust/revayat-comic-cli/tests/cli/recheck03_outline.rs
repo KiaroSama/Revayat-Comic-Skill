@@ -12,17 +12,30 @@ fn write_doc(fixture: &Fixture, doc: &Value) {
 }
 
 fn setup(target: &str, estedad: bool) -> Fixture {
+    setup_alpha(target, estedad, None)
+}
+
+fn setup_alpha(target: &str, estedad: bool, alpha: Option<u16>) -> Fixture {
     let fixture = Fixture::staged();
     fs::create_dir(fixture.cwd.join("source")).unwrap();
-    RgbImage::from_fn(500, 400, |x, y| {
+    let source = RgbImage::from_fn(500, 400, |x, y| {
         Rgb([if (183..317).contains(&x) && (140..156).contains(&y) {
             25
         } else {
             245
         }; 3])
-    })
-    .save(fixture.cwd.join("source/0.png"))
-    .unwrap();
+    });
+    let path = fixture.cwd.join("source/0.png");
+    if let Some(alpha) = alpha {
+        image::ImageBuffer::from_fn(source.width(), source.height(), |x, y| {
+            let [r, g, b] = source.get_pixel(x, y).0.map(|v| u16::from(v) * 257);
+            image::Rgba([r, g, b, alpha])
+        })
+        .save(path)
+        .unwrap();
+    } else {
+        source.save(path).unwrap();
+    }
     success(&fixture.run(
         &[
             "import",
@@ -325,5 +338,35 @@ fn native_outline_must_remain_distinguishable_from_its_glyphs_at_delivery() {
         typeset(&fixture);
         success(&check(&fixture));
         normal_export(&fixture);
+    }
+}
+
+#[test]
+fn alpha_visibility_contract() {
+    for alpha in [0, 128, u16::MAX] {
+        let fixture = setup_alpha("آن شب", false, Some(alpha));
+        typeset(&fixture);
+        let report = check(&fixture);
+        let value = json_stdout(&report);
+        match alpha {
+            0 => assert!(has_finding(&value, "text-not-rendered"), "{value}"),
+            128 => assert!(has_finding(&value, "low-contrast"), "{value}"),
+            _ => success(&report),
+        }
+        assert_eq!(value["artwork_pixels_changed"], 0);
+        let doc = document(&fixture);
+        let page = &doc["pages"][0];
+        let load = |key: &str| {
+            image::open(fixture.cwd.join("work").join(page[key].as_str().unwrap())).unwrap()
+        };
+        let original = load("image").into_rgba16();
+        let rendered = load("final").into_rgba16();
+        let mask = load("authorized_mask").into_luma8();
+        for (x, y, pixel) in original.enumerate_pixels() {
+            assert_eq!(rendered.get_pixel(x, y)[3], pixel[3]);
+            if mask.get_pixel(x, y)[0] == 0 {
+                assert_eq!(rendered.get_pixel(x, y), pixel);
+            }
+        }
     }
 }

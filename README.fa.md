@@ -68,6 +68,8 @@
 
 ## انتشارها و برچسب‌ها
 
+در نسخهٔ `2.5.2` وارد کردن دوبارهٔ کتاب از فصل قبلی محافظت می‌کند. ترمیم نوشته‌های روی تصویر، متن پاک‌شدهٔ حباب مجاور را برنمی‌گرداند. کنترل کیفیت، شفافیت صفحه را هم در سنجش خوانایی در نظر می‌گیرد. [یادداشت انتشار](docs/release-notes.md)
+
 در نسخهٔ `2.5.1` برنامه برای بررسی هم‌پوشانی، محدودهٔ حروف را از حاشیهٔ ترمیم جدا می‌کند. [راهنمای حروف‌چینی](skills/revayat-comic/references/lettering-workflow.md) توضیح می‌دهد چطور نوشتهٔ کنار یک جلوهٔ ژاپنی را بدون آسیب به خطوط اصلی پاک کنید. ساخت ماسک و پاک‌سازی هم مرز حباب را در محدودهٔ یکسانی می‌سنجند. سه فرمان افزونه با ابزار خط فرمان هماهنگ شدند و نشان پوشش آزمون‌ها آخرین درصد ثبت‌شده در گیت‌هاب را می‌خواند.
 
 نسخهٔ `2.5.0` [نشان رسمی روایت کمیک](docs/brand/Logo.svg) را در فایل اجرایی لینوکس و ویندوز دارد. در ویندوز این نشان در فایل اکسپلورر هم دیده می‌شود. بعد از بررسی امضای بسته، دستور `revayat-comic doctor --json` را اجرا کنید. مقدار `logo_sha256` باید با هش SHA-256 فایل `docs/brand/Logo.png` در همان بسته یکی باشد.
@@ -109,14 +111,14 @@ openssl dgst -sha256 publisher-key.der
 
 ‏⁧اثر انگشت کلید عمومی باید `bf9c3a3c5117f4bf82749dd587657b51acb22534c2b61d11c774ba3a5a0d4415` باشد. آن را با مقدار `public_key_sha256` در پروندهٔ ناشر از نسخه‌ای مطمئن از مخزن مقایسه کنید. [پروندهٔ ناشر](docs/signing/publisher.json)⁩
 
-‏⁧در این مثال نام فایل‌های نسخهٔ `2.5.1` برای لینوکس x64 آمده است. نام فایل ZIP و امضای آن را مطابق نسخه‌ای که دانلود کرده‌اید جایگزین کنید.⁩
+‏⁧در این مثال نام فایل‌های نسخهٔ `2.5.2` برای لینوکس x64 آمده است. نام فایل ZIP و امضای آن را مطابق نسخه‌ای که دانلود کرده‌اید جایگزین کنید.⁩
 
 </div>
 
 ```sh
 openssl dgst -sha256 -verify publisher-key.pem -signature SHA256SUMS.sig SHA256SUMS
-openssl dgst -sha256 -verify publisher-key.pem -signature revayat-comic-v2.5.1-linux-x64.zip.sig revayat-comic-v2.5.1-linux-x64.zip
-openssl dgst -sha256 revayat-comic-v2.5.1-linux-x64.zip
+openssl dgst -sha256 -verify publisher-key.pem -signature revayat-comic-v2.5.2-linux-x64.zip.sig revayat-comic-v2.5.2-linux-x64.zip
+openssl dgst -sha256 revayat-comic-v2.5.2-linux-x64.zip
 ```
 
 <div dir="rtl">

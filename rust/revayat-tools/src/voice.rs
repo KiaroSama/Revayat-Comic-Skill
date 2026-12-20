@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write as _;
-use std::sync::LazyLock;
+use std::sync::{LazyLock, OnceLock};
 use textcore_rs::port::{CODE, FENCE, LATIN_FILENAME, SEMVER_BUILD, URL};
 pub use textcore_rs::typography::Digits;
 use textcore_rs::typography::{EMAIL, prose_digits};
@@ -15,7 +15,7 @@ const PLD: &str = "ء-يٮ-ەۺ-ۼۿ\u{064b}-\u{0652}\u{0670}";
 const AR: &str = "ء-يٮ-ەۺ-ۼۿ۰-۹٠-٩\u{200c}";
 static PROTECT: LazyLock<Result<Regex, fancy_regex::Error>> = LazyLock::new(|| {
     Regex::new(&format!(
-        r"{FENCE}|{CODE}|(?m:^(?: {{4,}}|\t)\S[^\r\n]*$)|{URL}|{EMAIL}|{SEMVER_BUILD}|(?P<filename>{LATIN_FILENAME})|\bv\d+(?:\.\d+)+\b|\b\d+\.\d+\.\d+\b|\x00"
+        r"{FENCE}|{CODE}|(?m:^(?: {{4,}}|\t)\S[^\r\n]*(?=\r?$))|{URL}|{EMAIL}|{SEMVER_BUILD}|(?P<filename>{LATIN_FILENAME})|\bv\d+(?:\.\d+)+\b|\b\d+\.\d+\.\d+\b|\x00"
     ))
 });
 const IDIOMS: &str =
@@ -23,6 +23,73 @@ const IDIOMS: &str =
 const GLOSSARY: &str = include_str!(
     "../../../skills/revayat-comic/references/voice/persian/scripts/data/glossary.tsv"
 );
+
+type Pattern = LazyLock<Result<Regex, fancy_regex::Error>>;
+type Rules = Vec<(&'static str, Regex, &'static str)>;
+
+static KASHIDA: Pattern = LazyLock::new(|| Regex::new(r"(?m)(?:(?<=\s)|^)ـ+(?=\s|$)"));
+static LIST_MARKER: Pattern = LazyLock::new(|| Regex::new(r"^\s*\d+[.)]\s"));
+static PERCENT: Pattern = LazyLock::new(|| Regex::new(r"(?<=[۰-۹])%"));
+static QUOTES: Pattern = LazyLock::new(|| Regex::new(r#""([^"\n]*)"|“([^“”\n]*)”"#));
+static BEFORE_PUNCT: Pattern = LazyLock::new(|| Regex::new(r"(?<=\S)[ \t]+([.!:،؛؟»])"));
+static AFTER_BANG: Pattern = LazyLock::new(|| Regex::new(r"!(?=[^\s»)\]\x00،؛؟!.…])"));
+static PUNCTUATION: LazyLock<Result<Rules, fancy_regex::Error>> = LazyLock::new(|| {
+    compile_rules([
+        ("comma_to_persian", r"(?!(?<=[0-9۰-۹]),(?=[0-9۰-۹])),", "،"),
+        ("semicolon_to_persian", ";", "؛"),
+        ("question_mark_to_persian", r"\?", "؟"),
+    ])
+});
+static DOCUMENT_RULES: LazyLock<Result<Rules, fancy_regex::Error>> = LazyLock::new(|| {
+    let ellipsis = format!(r"(?<=[{PL}‌])\.[.]{{2,}}");
+    let mi = format!(r"(?<![{PL}‌])(نمی|می)[ \t]+(?=[{PL}])");
+    let plural = format!(
+        r"(?<=[{PLD}])[ \t]+(هایشان|هایتان|هایمان|هایی|هایم|هایت|هایش|های|ها)(?![{PL}]| و هوی)"
+    );
+    let superlative = format!(r"(?<=[{PLD}])[ \t]+(ترین)(?![{PL}])");
+    let before = format!(r"(?<=[{AR}])[ \t]+([،؛؟»])");
+    compile_rules([
+        ("ellipsis", ellipsis.as_str(), "…"),
+        ("zwnj_mi_prefix", mi.as_str(), "$1‌"),
+        ("zwnj_plural_ha", plural.as_str(), "‌$1"),
+        ("zwnj_superlative", superlative.as_str(), "‌$1"),
+        ("space_before_punct", before.as_str(), "$1"),
+        ("space_after_openquote", r"(«)[ \t]+", "$1"),
+        (
+            "space_after_punct",
+            r"([،؛؟])(?=[^\s»)\]\x00،؛؟!.…])",
+            "$1 ",
+        ),
+    ])
+});
+static HEH_ENCLITIC: Pattern = LazyLock::new(|| {
+    Regex::new(&format!(
+        r"([{PL}]*ه)[ \t]+(اند|ایم|اید|ام|ات|اش|ای)(?![{PL}])"
+    ))
+});
+static COLLAPSED_SPACES: Pattern = LazyLock::new(|| Regex::new(r"(?<=\S)[ \t]{2,}(?=\S)"));
+static TRAILING_SPACE: Pattern = LazyLock::new(|| Regex::new(r"[ \t]+(\r?\n|$)"));
+static COMPARATIVE_TAR: Pattern =
+    LazyLock::new(|| Regex::new(&format!(r"(?<=[{PLD}])[ \t]+تر(?![{PL}])")));
+static GLUED_MI: Pattern = LazyLock::new(|| Regex::new(&format!(r"(?<![{PL}‌])ن?می[{PL}]+")));
+static EM_DASH: Pattern = LazyLock::new(|| Regex::new("\u{2014}"));
+static STYLE_PATTERNS: LazyLock<Result<Vec<Regex>, fancy_regex::Error>> = LazyLock::new(|| {
+    STYLE_FLAGS
+        .iter()
+        .map(|(pattern, _)| Regex::new(pattern))
+        .collect()
+});
+
+fn compile_rules<'a>(
+    rules: impl IntoIterator<Item = (&'static str, &'a str, &'static str)>,
+) -> Result<Rules, fancy_regex::Error> {
+    #[cfg(test)]
+    PATTERN_BUILDS.with(|count| count.set(count.get() + 1));
+    rules
+        .into_iter()
+        .map(|(rule, pattern, replacement)| Ok((rule, Regex::new(pattern)?, replacement)))
+        .collect()
+}
 
 #[derive(Debug, Serialize)]
 pub struct LineChange {
@@ -70,14 +137,14 @@ fn alter(
     text: &mut String,
     stats: &mut Stats,
     rule: &'static str,
-    pattern: &str,
-    mut change: impl FnMut(&Captures<'_, str>) -> Option<String>,
+    pattern: &Regex,
+    mut change: impl FnMut(&Captures<'_, str>, &str) -> Option<String>,
 ) -> Result<(), fancy_regex::Error> {
     let mut result = String::new();
     let mut last = 0;
-    for m in Regex::new(pattern)?.captures_iter(text.as_str()) {
+    for m in pattern.captures_iter(text.as_str()) {
         let m = m?;
-        if let Some((whole, new)) = m.get(0).zip(change(&m)) {
+        if let Some((whole, new)) = m.get(0).zip(change(&m, text)) {
             result.push_str(&text[last..whole.start()]);
             result.push_str(&new);
             last = whole.end();
@@ -125,12 +192,25 @@ fn persian_majority(text: &str) -> bool {
         > text.bytes().filter(u8::is_ascii_alphabetic).count()
 }
 
-pub(crate) fn latin_digit(ch: char) -> char {
-    match ch {
-        '۰'..='۹' => char::from(b'0' + (ch as u32 - '۰' as u32) as u8),
-        '٠'..='٩' => char::from(b'0' + (ch as u32 - '٠' as u32) as u8),
-        _ => ch,
-    }
+fn punctuation_in_persian(text: &str, start: usize, end: usize) -> bool {
+    let barrier = |ch| {
+        !matches!(
+            ch,
+            '\0' | '.' | '!' | '?' | '؟' | ';' | '؛' | ',' | '،' | ':'
+        )
+    };
+    text[..start]
+        .chars()
+        .rev()
+        .take_while(|&ch| barrier(ch))
+        .find(|ch| ch.is_alphabetic())
+        .or_else(|| {
+            text[end..]
+                .chars()
+                .take_while(|&ch| barrier(ch))
+                .find(|ch| ch.is_alphabetic())
+        })
+        .is_some_and(fa_letter)
 }
 
 fn edit_line_digits(
@@ -173,14 +253,14 @@ fn normalize(text: &str, digits: Digits) -> Result<(String, Stats), fancy_regex:
         &mut masked,
         &mut stats,
         "kashida_dash_to_en_dash",
-        r"(?m)(?:(?<=\s)|^)ـ+(?=\s|$)",
-        |_| Some("\u{2013}".into()),
+        KASHIDA.as_ref().map_err(Clone::clone)?,
+        |_, _| Some("\u{2013}".into()),
     )?;
     count(&mut stats, "kashida_removed", masked.matches('ـ').count());
     masked = masked.replace('ـ', "");
     let doc_fa = persian_majority(&language_context);
-    let list_marker = regex::Regex::new(r"^\s*\d+[.)]\s")
-        .map_err(|e| fancy_regex::CompileError::UnexpectedGeneralError(e.to_string()))?;
+    let list_marker = LIST_MARKER.as_ref().map_err(Clone::clone)?;
+    let punctuation = PUNCTUATION.as_ref().map_err(Clone::clone)?;
     let lines = masked
         .split('\n')
         .zip(language_context.split('\n'))
@@ -188,7 +268,7 @@ fn normalize(text: &str, digits: Digits) -> Result<(String, Stats), fancy_regex:
             let fa_line = persian_majority(context);
             let localize_ascii =
                 fa_line || (doc_fa && !context.bytes().any(|b| b.is_ascii_alphabetic()));
-            let start = list_marker.find(original).map_or(0, |marker| marker.end());
+            let start = list_marker.find(original)?.map_or(0, |marker| marker.end());
             let mut line = edit_line_digits(&original[..start], digits, false, &mut stats)?;
             line.push_str(&edit_line_digits(
                 &original[start..],
@@ -200,31 +280,25 @@ fn normalize(text: &str, digits: Digits) -> Result<(String, Stats), fancy_regex:
                 &mut line,
                 &mut stats,
                 "percent_to_persian",
-                r"(?<=[۰-۹])%",
-                |_| Some("٪".into()),
+                PERCENT.as_ref().map_err(Clone::clone)?,
+                |_, _| Some("٪".into()),
             )?;
-            for (rule, pattern, substitute) in [
-                ("comma_to_persian", r"(?!(?<=[0-9۰-۹]),(?=[0-9۰-۹])),", "،"),
-                ("semicolon_to_persian", ";", "؛"),
-                ("question_mark_to_persian", r"\?", "؟"),
-            ] {
-                let pattern = if fa_line {
-                    pattern.to_owned()
-                } else {
-                    format!("(?<=[{AR}]){pattern}(?=[ \\t]*[{AR}])")
-                };
-                alter(&mut line, &mut stats, rule, &pattern, |_| {
-                    Some(substitute.into())
+            for &(rule, ref pattern, substitute) in punctuation {
+                alter(&mut line, &mut stats, rule, pattern, |m, text| {
+                    let hit = m.get(0)?;
+                    punctuation_in_persian(text, hit.start(), hit.end()).then(|| substitute.into())
                 })?;
             }
             alter(
                 &mut line,
                 &mut stats,
                 "quotes_to_guillemets",
-                r#""([^"\n]*)"|“([^“”\n]*)”"#,
-                |m| {
+                QUOTES.as_ref().map_err(Clone::clone)?,
+                |m, _| {
                     let inner = m.get(1).or_else(|| m.get(2))?.as_str();
-                    (fa_line || persian_majority(inner)).then(|| format!("«{inner}»"))
+                    let mut letters = inner.chars().filter(|ch| ch.is_alphabetic()).peekable();
+                    (letters.peek().is_some() && letters.all(fa_letter))
+                        .then(|| format!("«{inner}»"))
                 },
             )?;
             if fa_line {
@@ -232,53 +306,29 @@ fn normalize(text: &str, digits: Digits) -> Result<(String, Stats), fancy_regex:
                     &mut line,
                     &mut stats,
                     "space_before_punct",
-                    r"(?<=\S)[ \t]+([.!:،؛؟»])",
-                    |m| Some(m[1].into()),
+                    BEFORE_PUNCT.as_ref().map_err(Clone::clone)?,
+                    |m, text| {
+                        let hit = m.get(0)?;
+                        punctuation_in_persian(text, hit.start(), hit.end()).then(|| m[1].into())
+                    },
                 )?;
                 alter(
                     &mut line,
                     &mut stats,
                     "space_after_punct",
-                    r"!(?=[^\s»)\]\x00،؛؟!.…])",
-                    |_| Some("! ".into()),
+                    AFTER_BANG.as_ref().map_err(Clone::clone)?,
+                    |m, text| {
+                        let hit = m.get(0)?;
+                        punctuation_in_persian(text, hit.start(), hit.end()).then(|| "! ".into())
+                    },
                 )?;
             }
             Ok(line)
         })
         .collect::<Result<Vec<_>, fancy_regex::Error>>()?;
     masked = lines.join("\n");
-    for (rule, pattern, replacement) in [
-        ("ellipsis", format!(r"(?<=[{PL}‌])\.[.]{{2,}}"), "…"),
-        (
-            "zwnj_mi_prefix",
-            format!(r"(?<![{PL}‌])(نمی|می)[ \t]+(?=[{PL}])"),
-            "$1‌",
-        ),
-        (
-            "zwnj_plural_ha",
-            format!(
-                r"(?<=[{PLD}])[ \t]+(هایشان|هایتان|هایمان|هایی|هایم|هایت|هایش|های|ها)(?![{PL}]| و هوی)"
-            ),
-            "‌$1",
-        ),
-        (
-            "zwnj_superlative",
-            format!(r"(?<=[{PLD}])[ \t]+(ترین)(?![{PL}])"),
-            "‌$1",
-        ),
-        (
-            "space_before_punct",
-            format!(r"(?<=[{AR}])[ \t]+([،؛؟»])"),
-            "$1",
-        ),
-        ("space_after_openquote", r"(«)[ \t]+".into(), "$1"),
-        (
-            "space_after_punct",
-            r"([،؛؟])(?=[^\s»)\]\x00،؛؟!.…])".into(),
-            "$1 ",
-        ),
-    ] {
-        alter(&mut masked, &mut stats, rule, &pattern, |m| {
+    for &(rule, ref pattern, replacement) in DOCUMENT_RULES.as_ref().map_err(Clone::clone)? {
+        alter(&mut masked, &mut stats, rule, pattern, |m, _| {
             let mut out = String::new();
             m.expand(replacement, &mut out);
             Some(out)
@@ -288,8 +338,8 @@ fn normalize(text: &str, digits: Digits) -> Result<(String, Stats), fancy_regex:
         &mut masked,
         &mut stats,
         "zwnj_heh_enclitic",
-        &format!(r"([{PL}]*ه)[ \t]+(اند|ایم|اید|ام|ات|اش|ای)(?![{PL}])"),
-        |m| {
+        HEH_ENCLITIC.as_ref().map_err(Clone::clone)?,
+        |m, _| {
             let word = &m[1];
             (word != "ه"
                 && ![
@@ -312,15 +362,15 @@ fn normalize(text: &str, digits: Digits) -> Result<(String, Stats), fancy_regex:
         &mut masked,
         &mut stats,
         "collapsed_spaces",
-        r"(?<=\S)[ \t]{2,}(?=\S)",
-        |_| Some(" ".into()),
+        COLLAPSED_SPACES.as_ref().map_err(Clone::clone)?,
+        |_, _| Some(" ".into()),
     )?;
     alter(
         &mut masked,
         &mut stats,
         "trailing_space",
-        r"[ \t]+(\r?\n|$)",
-        |m| Some(m[1].into()),
+        TRAILING_SPACE.as_ref().map_err(Clone::clone)?,
+        |m, _| Some(m[1].into()),
     )?;
     let mut pieces = masked.split('\0');
     let mut restored = pieces.next().unwrap_or_default().to_owned();
@@ -393,13 +443,13 @@ const MI_WORDS: &str = "میز میزان میزبان میان میانه می�
 pub fn suggestions(text: &str, style: bool) -> Result<Vec<Suggestion>, fancy_regex::Error> {
     let (masked, _, _) = mask(text)?;
     let mut out = Vec::new();
-    let mut gather = |pattern: &str,
+    let mut gather = |pattern: &Regex,
                       kind,
                       hint,
                       before: usize,
                       after: usize|
      -> Result<(), fancy_regex::Error> {
-        for hit in Regex::new(pattern)?.find_iter(&masked) {
+        for hit in pattern.find_iter(&masked) {
             let hit = hit?;
             let term = hit.as_str().trim();
             if kind == "maybe_glued_mi" {
@@ -430,28 +480,33 @@ pub fn suggestions(text: &str, style: bool) -> Result<Vec<Suggestion>, fancy_reg
         Ok(())
     };
     gather(
-        &format!(r"(?<=[{PLD}])[ \t]+تر(?![{PL}])"),
+        COMPARATIVE_TAR.as_ref().map_err(Clone::clone)?,
         "maybe_comparative_tar",
         "Join «تر» with ZWNJ if comparative; leave it separate if it means 'wet'.",
         12,
         3,
     )?;
     gather(
-        &format!(r"(?<![{PL}‌])ن?می[{PL}]+"),
+        GLUED_MI.as_ref().map_err(Clone::clone)?,
         "maybe_glued_mi",
         "If «می» is a verb prefix, insert ZWNJ.",
         3,
         3,
     )?;
     gather(
-        "\u{2014}",
+        EM_DASH.as_ref().map_err(Clone::clone)?,
         "em_dash",
         "Rephrase or use a spaced en dash if a dash is needed.",
         12,
         12,
     )?;
     if style {
-        for (pattern, hint) in STYLE_FLAGS {
+        for (pattern, &(_, hint)) in STYLE_PATTERNS
+            .as_ref()
+            .map_err(Clone::clone)?
+            .iter()
+            .zip(STYLE_FLAGS)
+        {
             gather(pattern, "style", hint, 15, 15)?;
         }
     }
@@ -485,7 +540,7 @@ pub fn lint_persian(
     })
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Copy, Debug, Serialize)]
 pub struct LexiconEntry {
     pub en: &'static str,
     pub fa: &'static str,
@@ -529,28 +584,71 @@ impl LexiconHits {
     }
 }
 
-fn bank(tsv: &'static str, text: &str, reverse: bool) -> Result<Vec<LexiconEntry>, regex::Error> {
-    let mut seen = HashSet::new();
-    let mut hits = Vec::new();
-    for line in tsv.lines().filter(|l| !l.trim_start().starts_with('#')) {
-        let mut fields = line.split('\t').map(str::trim);
-        let (Some(en), Some(fa)) = (fields.next(), fields.next()) else {
-            continue;
-        };
-        if en.is_empty() || fa.is_empty() {
-            continue;
+struct Bank {
+    rows: Vec<LexiconEntry>,
+    forward: OnceLock<Result<regex::RegexSet, regex::Error>>,
+}
+
+impl Bank {
+    fn new(tsv: &'static str) -> Self {
+        let rows = tsv
+            .lines()
+            .filter(|line| !line.trim_start().starts_with('#'))
+            .filter_map(|line| {
+                let mut fields = line.split('\t').map(str::trim);
+                let (en, fa) = (fields.next()?, fields.next()?);
+                (!en.is_empty() && !fa.is_empty()).then(|| LexiconEntry {
+                    en,
+                    fa,
+                    note: fields.next().unwrap_or_default(),
+                })
+            })
+            .collect();
+        Self {
+            rows,
+            forward: OnceLock::new(),
         }
-        let matched = if reverse {
-            fa.split('/')
-                .next()
-                .is_some_and(|form| !form.trim().is_empty() && text.contains(form.trim()))
+    }
+
+    fn matches(&self, text: &str, reverse: bool) -> Result<Vec<LexiconEntry>, regex::Error> {
+        let forward = if reverse {
+            None
         } else {
-            let words = en
+            let patterns = self.forward.get_or_init(|| self.compile());
+            Some(patterns.as_ref().map_err(Clone::clone)?.matches(text))
+        };
+        let mut seen = HashSet::new();
+        Ok(self
+            .rows
+            .iter()
+            .copied()
+            .enumerate()
+            .filter_map(|(index, row)| {
+                let matched = forward.as_ref().map_or_else(
+                    || {
+                        row.fa
+                            .split('/')
+                            .map(str::trim)
+                            .any(|form| !form.is_empty() && text.contains(form))
+                    },
+                    |matches| matches.matched(index),
+                );
+                (matched && seen.insert(row.en)).then_some(row)
+            })
+            .collect())
+    }
+
+    fn compile(&self) -> Result<regex::RegexSet, regex::Error> {
+        #[cfg(test)]
+        PATTERN_BUILDS.with(|count| count.set(count.get() + 1));
+        regex::RegexSet::new(self.rows.iter().map(|row| {
+            let words = row
+                .en
                 .split_whitespace()
                 .map(regex::escape)
                 .collect::<Vec<_>>()
                 .join(r"\s+");
-            let last = en.split_whitespace().next_back().unwrap_or_default();
+            let last = row.en.split_whitespace().next_back().unwrap_or_default();
             let upper =
                 last.chars().any(char::is_uppercase) && !last.chars().any(char::is_lowercase);
             let flag = if upper { "" } else { "(?i)" };
@@ -559,22 +657,39 @@ fn bank(tsv: &'static str, text: &str, reverse: bool) -> Result<Vec<LexiconEntry
             } else {
                 ""
             };
-            regex::Regex::new(&format!(r"{flag}\b{words}{suffix}\b"))?.is_match(text)
-        };
-        if matched && seen.insert(en) {
-            hits.push(LexiconEntry {
-                en,
-                fa,
-                note: fields.next().unwrap_or_default(),
-            });
-        }
+            format!(r"{flag}\b{words}{suffix}\b")
+        }))
     }
-    Ok(hits)
+}
+
+#[cfg(test)]
+thread_local! {
+    static PATTERN_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+#[test]
+fn voice_patterns_contract_reuses_matchers_across_lines_and_calls()
+-> Result<(), Box<dyn std::error::Error>> {
+    let text = "كتاب ها را مى خواند, خانه ام؟";
+    let lexicon = "Our business partners use AI.";
+    lint_persian(text, Digits::Persian, true)?;
+    lookup_lexicon(lexicon, false)?;
+    PATTERN_BUILDS.with(|count| count.set(0));
+    for _ in 0..3 {
+        lint_persian(&format!("{text}\n").repeat(5), Digits::Persian, true)?;
+        lookup_lexicon(lexicon, false)?;
+        lookup_lexicon("کتاب مصور", true)?;
+    }
+    PATTERN_BUILDS.with(|count| assert_eq!(count.get(), 0));
+    Ok(())
 }
 
 pub fn lookup_lexicon(text: &str, reverse: bool) -> Result<LexiconHits, regex::Error> {
+    static IDIOM_BANK: LazyLock<Bank> = LazyLock::new(|| Bank::new(IDIOMS));
+    static GLOSSARY_BANK: LazyLock<Bank> = LazyLock::new(|| Bank::new(GLOSSARY));
     Ok(LexiconHits {
-        idioms: bank(IDIOMS, text, reverse)?,
-        glossary: bank(GLOSSARY, text, reverse)?,
+        idioms: IDIOM_BANK.matches(text, reverse)?,
+        glossary: GLOSSARY_BANK.matches(text, reverse)?,
     })
 }

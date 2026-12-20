@@ -279,11 +279,56 @@ fn multiframe_gif_refusal_preserves_existing_chapter() -> Result<(), Box<dyn std
     )))?;
     drop(gif);
     assert!(matches!(
-        import_input(&animated, &work, &ImportOptions::default()),
+        import_input(
+            &animated,
+            &temp.path().join("fresh"),
+            &ImportOptions::default()
+        ),
         Err(IoError::AnimatedImage)
     ));
+    assert!(import_input(&animated, &work, &ImportOptions::default()).is_err());
     assert_eq!(fs::read(&report.document)?, document);
     assert_eq!(fs::read(work.join(&report.pages[0].image))?, original);
+    Ok(())
+}
+
+#[test]
+fn guard_reimport_contract() -> Result<(), Box<dyn std::error::Error>> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    let first = root.join("first.png");
+    let second = root.join("second.png");
+    fs::write(&first, png()?)?;
+    image::RgbImage::new(8, 9).save(&second)?;
+    let work = root.join("work");
+    fs::create_dir_all(work.join("pages"))?;
+    let options = ImportOptions::default();
+    let imported = import_input(&first, &work, &options)?;
+    let original = work.join(&imported.pages[0].image);
+    let mut document: serde_json::Value = serde_json::from_slice(&fs::read(&imported.document)?)?;
+    document["glossary"] =
+        serde_json::json!({"entries": {"Example": {"target": "Former decision"}}});
+    let document = serde_json::to_vec(&document)?;
+    fs::write(&imported.document, &document)?;
+    let sentinel = work.join("pages/sentinel.txt");
+    fs::write(&sentinel, b"keep")?;
+    assert!(import_input(&second, &work, &options).is_err());
+    assert_eq!(fs::read(&imported.document)?, document);
+    assert_eq!(fs::read(&sentinel)?, b"keep");
+    assert_eq!(fs::read(original)?, fs::read(&first)?);
+
+    let chapter_only = root.join("chapter-only");
+    fs::create_dir(&chapter_only)?;
+    fs::write(chapter_only.join("comic.json"), b"existing")?;
+    assert!(import_input(&second, &chapter_only, &options).is_err());
+    assert!(!chapter_only.join("pages").exists());
+
+    let pages_only = root.join("pages-only");
+    fs::create_dir_all(pages_only.join("pages"))?;
+    fs::write(pages_only.join("pages/existing.txt"), b"existing")?;
+    assert!(import_input(&second, &pages_only, &options).is_err());
+    assert!(!pages_only.join("comic.json").exists());
+    assert!(import_input(&second, &root.join("fresh"), &options).is_ok());
     Ok(())
 }
 

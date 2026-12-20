@@ -736,3 +736,61 @@ fn supplied_worksheet_font_is_reused_and_verified_by_qa() {
         "spark"
     ));
 }
+
+#[test]
+fn dropped_balloon_contract() {
+    let source = RgbImage::from_fn(210, 140, |x, y| {
+        let distance =
+            ((f64::from(x) - 146.0) / 37.0).powi(2) + ((f64::from(y) - 64.0) / 28.0).powi(2);
+        Rgb([if distance < 0.92 {
+            245
+        } else if distance <= 1.0 {
+            8
+        } else {
+            80
+        }; 3])
+    });
+    let mut results = Vec::new();
+    for drop in [
+        json!(null),
+        json!({"dropped":true}),
+        json!({"state":"dropped"}),
+    ] {
+        let mut regions = vec![json!({
+            "id":"title", "kind":"title", "bbox":[42,45,122,38],
+            "source_text":"Title", "target_text":"عنوان", "locked":true
+        })];
+        if let Some(drop) = drop.as_object() {
+            let mut detection =
+                json!({"id":"false-balloon", "kind":"speech", "bbox":[125,51,34,26]});
+            detection.as_object_mut().unwrap().extend(drop.clone());
+            regions.push(detection);
+        }
+        let fixture = setup(&source, json!(regions));
+        stage(&fixture, "mask", &["--free-lettering", "solid"]);
+        stage(&fixture, "clean", &["--bubbles-only"]);
+        let edit = RgbImage::from_fn(210, 140, |x, y| {
+            if (53..151).contains(&x) && (58..65).contains(&y) {
+                Rgb([200, 160, 92])
+            } else {
+                *source.get_pixel(x, y)
+            }
+        });
+        external(&fixture, &edit);
+        stage(&fixture, "typeset", &["--external-dir", "ext"]);
+        let doc = document(&fixture);
+        let page = &doc["pages"][0];
+        let output = rgb(&fixture, &page["final"]);
+        assert_eq!(output.get_pixel(142, 61), edit.get_pixel(142, 61));
+        let allowed = mask(&fixture, &page["authorized_mask"]);
+        assert_eq!(
+            revayat_vision::qa::compare_outside_mask(&source, &output, &allowed)
+                .unwrap()
+                .changed,
+            0
+        );
+        results.push(output);
+    }
+    assert_eq!(results[0], results[1]);
+    assert_eq!(results[0], results[2]);
+}

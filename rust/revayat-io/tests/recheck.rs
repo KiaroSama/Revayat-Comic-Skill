@@ -139,12 +139,13 @@ fn annotation_density_budget_refusal_preserves_the_existing_import()
         ..ImportOptions::default()
     };
     assert!(matches!(
-        import_input(&incoming, &work, &options),
+        import_input(&incoming, &temp.path().join("fresh"), &options),
         Err(IoError::PixelBudget {
             required: 250_000,
             limit: 249_999
         })
     ));
+    assert!(import_input(&incoming, &work, &options).is_err());
     assert_eq!(fs::read(&report.document)?, document_before);
     assert_eq!(fs::read(work.join(&report.pages[0].image))?, page_before);
     assert!(!work.join(".revayat-lock").exists());
@@ -192,19 +193,17 @@ fn corrupt_pdf_image_is_refused_without_replacing_the_import()
     }
     let input = temp.path().join("damaged.pdf");
     pdf.save(&input)?;
-    let result = import_input(
-        &input,
-        &work,
-        &ImportOptions {
-            dpi: 72,
-            max_pixels: 250_000,
-            ..ImportOptions::default()
-        },
-    );
+    let options = ImportOptions {
+        dpi: 72,
+        max_pixels: 250_000,
+        ..ImportOptions::default()
+    };
+    let result = import_input(&input, &temp.path().join("fresh"), &options);
     assert!(
         result.is_err(),
         "a skipped PDF image must not become a blank immutable page"
     );
+    assert!(import_input(&input, &work, &options).is_err());
     assert_eq!(fs::read(&original.document)?, before);
     assert_eq!(
         fs::read(work.join(&original.pages[0].image))?,

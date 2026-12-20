@@ -38,8 +38,7 @@ Its source lines were written for it rather than taken from a published
 comic, and its pages are drawn rather than scanned. That is what makes it
 shareable and it is also its limit: it supports structured review, not a claim
 of bilingual translation accuracy or detection on a real scan. The fourteen
-contextual cases await independent bilingual review. Adding pages you have the right to share is one field in
-`evaluation/cases.json` — see `evaluation/README.md`.
+contextual cases await independent bilingual review. `eval build` draws synthetic templates from case data. Keep real scans in a separate benchmark with permission, provenance and known expected output. Adding a page path to a case does not load that scan.
 
 ## The cases worth collecting
 

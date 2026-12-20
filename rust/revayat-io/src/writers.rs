@@ -24,6 +24,8 @@ use crate::{
     invalid,
 };
 
+const DRAFT_NOTE: &str = "DRAFT - did not pass publication QA";
+
 struct PageData {
     payload: Vec<u8>,
     image: DynamicImage,
@@ -135,11 +137,7 @@ fn comic_info(options: &ExportOptions, pages: usize) -> Result<Vec<u8>, IoError>
     } else {
         "No"
     };
-    let notes = if options.draft {
-        "DRAFT - did not pass publication QA"
-    } else {
-        ""
-    };
+    let notes = if options.draft { DRAFT_NOTE } else { "" };
     for (tag, value) in [
         ("Title", options.title.as_str()),
         ("Number", &options.chapter),
@@ -360,6 +358,9 @@ fn export_pdf_with_limit(
         .producer(TextStr(&options.tool));
     if let Some(edition) = options.cleanup_edition {
         document_info.subject(TextStr(edition.key()));
+    }
+    if options.draft {
+        document_info.keywords(TextStr(DRAFT_NOTE));
     }
     document_info.finish();
     let mut edits = Vec::new();

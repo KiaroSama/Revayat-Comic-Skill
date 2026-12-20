@@ -2,7 +2,7 @@
 
 The failures you are most likely to hit, in the order they happen.
 
-## `doctor` says `"ready": false`
+## `doctor` says `"ok": false`
 
 Rebuild or download the `revayat-comic` binary for your platform (Linux or Windows 64-bit):
 
@@ -11,9 +11,7 @@ cargo build --release --locked -p revayat-comic-cli
 ./target/release/revayat-comic doctor --json
 ```
 
-The binary embeds the Vazir font family (`Regular`, `Medium`, `Bold`); the
-current CLI does not select a custom font. A source build goes into
-`target/release/`, unless `CARGO_TARGET_DIR` selects a different directory.
+Check `ok` first. A CPU result in `compute.backend` can be healthy. The bundled faces include Vazir and Estedad. For a licensed face under the chapter directory, register `--font speech=fonts/dialogue.ttf` during typesetting and select `style: font:speech` on the worksheet. See [lettering](lettering-workflow.md).
 
 ## Persian shaping
 
@@ -58,8 +56,8 @@ oversized or invalid response fails the operation.
 | `REVAYAT_API_BASE is not set` | the provider has nowhere to send the request | use the canonical compatible base and set `REVAYAT_OCR_MODEL` or `REVAYAT_TRANSLATION_MODEL`, or pass `--model` |
 | `refusing to send REVAYAT_API_KEY ... over plain http` | a key is set and `REVAYAT_API_BASE` is a cleartext address off this machine, so the key would cross the network readable | switch the base to `https://`, or unset `REVAYAT_API_KEY` if that endpoint needs no credential; loopback (`http://127.0.0.1:1234/v1`) is exempt and still works |
 | `context` refused: pages are translated but not merged | an earlier page’s `.done.txt` has not reached `comic.json`, so its Persian would be missing from this package | run `worksheet merge`, then build the context again; `--allow-unmerged` overrides and lists what is missing |
-| `translate` skipped everything | the regions already have Persian, or no `src:` yet | it fills empty regions only; a value already there is never replaced |
-| `translate`/`ocr` re-run did nothing | destination fields are already filled or locked | inspect the accepted text; these commands fill empty fields rather than replacing a reviewed reading |
+| `translate` skipped a region | Locked, missing source, manually edited, or same recorded request | Check the source and the hosted draft receipt. A model or context change can request a new draft and replace an untouched, unlocked answer. |
+| `ocr` skipped a region | Source already filled, locked, or excluded by policy | Inspect the accepted reading. Use `--verify` for comparison without writing. |
 
 Provider failure details intentionally omit arbitrary network/SDK exception messages,
 response bodies and credential-bearing headers. Public errors use

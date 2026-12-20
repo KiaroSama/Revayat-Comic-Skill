@@ -217,8 +217,24 @@ pub fn clean_region_with_solid(
     external: Option<&RgbImage>,
     require_external: bool,
 ) -> Result<(RgbImage, CleanStrategy)> {
+    let mut output = page.clone();
+    let strategy = clean_region_in_place(&mut output, mask, allowed, external, require_external)?;
+    Ok((output, strategy))
+}
+
+/// Apply a validated region repair to an owned working page.
+pub fn clean_region_in_place(
+    page: &mut RgbImage,
+    mask: &RegionMask,
+    allowed: Option<&GrayImage>,
+    external: Option<&RgbImage>,
+    require_external: bool,
+) -> Result<CleanStrategy> {
     let b = mask.bounds.checked(page.dimensions())?;
     same_geometry((b.width(), b.height()), mask.pixels.dimensions())?;
+    if let Some(allowed) = allowed {
+        same_geometry(mask.pixels.dimensions(), allowed.dimensions())?;
+    }
     if let Some(e) = external {
         same_geometry(page.dimensions(), e.dimensions())?;
     }
@@ -228,7 +244,7 @@ pub fn clean_region_with_solid(
         ));
     }
     if !mask.pixels.pixels().any(|p| p[0] != 0) {
-        return Ok((page.clone(), CleanStrategy::NoInk));
+        return Ok(CleanStrategy::NoInk);
     }
     let crop = imageops::crop_imm(page, b.x(), b.y(), b.width(), b.height()).to_image();
     let (paint, strategy) = if let Some(external) = external {
@@ -242,24 +258,24 @@ pub fn clean_region_with_solid(
     } else if let Some(fill) = local_ring_fill(page, mask, &crop, allowed)? {
         fill
     } else {
-        let pixels = cleancore_rs::port::diffuse_inpaint_rgb(
+        let pixels = cleancore_rs::port::diffuse_inpaint_rgb_with_donors(
             Some(crop.as_raw()),
             Some(mask.pixels.as_raw()),
+            allowed.map(|pixels| pixels.as_raw().as_slice()),
             i128::from(b.width()),
             i128::from(b.height()),
             32,
         )
         .map_err(VisionError::kernel)?;
-        let image = RgbImage::from_raw(b.width(), b.height(), pixels)
+        let mut image = RgbImage::from_raw(b.width(), b.height(), pixels)
             .ok_or_else(|| VisionError::invalid("invalid inpaint buffer"))?;
-        (
-            composite_external(&crop, &image, &mask.pixels, 1)?,
-            CleanStrategy::Inpaint,
-        )
+        if allowed.is_none() {
+            donors::continue_art_edges(&crop, &mask.pixels, &mut image);
+        }
+        (image, CleanStrategy::Inpaint)
     };
-    let mut output = page.clone();
-    imageops::replace(&mut output, &paint, i64::from(b.x()), i64::from(b.y()));
-    Ok((output, strategy))
+    imageops::replace(page, &paint, i64::from(b.x()), i64::from(b.y()));
+    Ok(strategy)
 }
 
 fn flat_fill(crop: &RgbImage, mask: &GrayImage, color: Rgb<u8>) -> RgbImage {
@@ -283,212 +299,8 @@ fn flat_fill(crop: &RgbImage, mask: &GrayImage, color: Rgb<u8>) -> RgbImage {
     })
 }
 
-fn local_ring_fill(
-    page: &RgbImage,
-    mask: &RegionMask,
-    crop: &RgbImage,
-    allowed: Option<&GrayImage>,
-) -> Result<Option<(RgbImage, CleanStrategy)>> {
-    match TexturedRingEligibility::classify(page, mask, allowed) {
-        TexturedRingEligibility::Paper(color) => Ok(Some((
-            flat_fill(crop, &mask.pixels, color),
-            CleanStrategy::Flat,
-        ))),
-        TexturedRingEligibility::Screentone => Ok(Some((
-            textured_fill(page, mask, crop, allowed.is_none())?,
-            CleanStrategy::Inpaint,
-        ))),
-        TexturedRingEligibility::Other => Ok(None),
-    }
-}
-
-fn textured_fill(
-    page: &RgbImage,
-    mask: &RegionMask,
-    crop: &RgbImage,
-    expand: bool,
-) -> Result<RgbImage> {
-    let b = mask.bounds;
-    let outer = if expand {
-        b.expand(14, page.width(), page.height())
-    } else {
-        b
-    };
-    let (dx, dy) = (b.x() - outer.x(), b.y() - outer.y());
-    let padded;
-    let padded_mask;
-    let (rgb, erase) = if outer == b {
-        (crop, &mask.pixels)
-    } else {
-        padded = imageops::crop_imm(page, outer.x(), outer.y(), outer.width(), outer.height())
-            .to_image();
-        padded_mask = GrayImage::from_fn(outer.width(), outer.height(), |x, y| {
-            if b.contains(x + outer.x(), y + outer.y()) {
-                *mask.pixels.get_pixel(x - dx, y - dy)
-            } else {
-                Luma([0])
-            }
-        });
-        (&padded, &padded_mask)
-    };
-    let (w, h) = (i128::from(rgb.width()), i128::from(rgb.height()));
-    let pixels = cleancore_rs::port::inpaint_textured_ring_rgb(
-        Some(rgb.as_raw()),
-        Some(erase.as_raw()),
-        w,
-        h,
-    )
-    .map_err(VisionError::kernel)?;
-    let image = RgbImage::from_raw(rgb.width(), rgb.height(), pixels)
-        .ok_or_else(|| VisionError::invalid("invalid textured inpaint buffer"))?;
-    Ok(imageops::crop_imm(&image, dx, dy, b.width(), b.height()).to_image())
-}
-
-enum TexturedRingEligibility {
-    Paper(Rgb<u8>),
-    Screentone,
-    Other,
-}
-
-fn ring_side(x: u32, y: u32, ink: Rect) -> Option<usize> {
-    if y < ink.y() {
-        Some(0)
-    } else if y >= ink.bottom() {
-        Some(1)
-    } else if x < ink.x() {
-        Some(2)
-    } else if x >= ink.right() {
-        Some(3)
-    } else {
-        None
-    }
-}
-
-impl TexturedRingEligibility {
-    fn classify(page: &RgbImage, mask: &RegionMask, allowed: Option<&GrayImage>) -> Self {
-        let b = mask.bounds;
-        let Some(ink) = crate::mask_bounds(&mask.pixels) else {
-            return Self::Other;
-        };
-        let outer = if allowed.is_some() {
-            b
-        } else {
-            b.expand(6, page.width(), page.height())
-        };
-        let ink = Rect([
-            ink.x() + b.x() - outer.x(),
-            ink.y() + b.y() - outer.y(),
-            ink.width(),
-            ink.height(),
-        ]);
-        let offset = (b.x() - outer.x(), b.y() - outer.y());
-        let mut distances = GrayImage::new(outer.width(), outer.height());
-        imageops::replace(
-            &mut distances,
-            &mask.pixels,
-            i64::from(offset.0),
-            i64::from(offset.1),
-        );
-        let distances = distance_transform(&distances, Norm::LInf);
-        let sample = |x, y| {
-            if x >= outer.width() || y >= outer.height() {
-                return None;
-            }
-            let distance = distances.get_pixel(x, y)[0];
-            ((2..=6).contains(&distance) && allowed.is_none_or(|m| m.get_pixel(x, y)[0] != 0))
-                .then(|| (page.get_pixel(x + outer.x(), y + outer.y()), distance))
-        };
-        let positions =
-            || (0..outer.height()).flat_map(|y| (0..outer.width()).map(move |x| (x, y)));
-        let mut tones = [0; 256];
-        let mut count = 0;
-        for (x, y) in positions() {
-            if let Some((pixel, _)) = sample(x, y) {
-                count += 1;
-                tones[usize::from(luminance(pixel))] += 1;
-            }
-        }
-        if count < 24 {
-            return Self::Other;
-        }
-        let tone = median(tones, count);
-        let flat = tones
-            [usize::from(tone.saturating_sub(12))..=usize::from(tone.saturating_add(12))]
-            .iter()
-            .sum::<u64>();
-        let mut pairs = [0; 4];
-        let mut edges = [[0; 2]; 4];
-        let mut side_sum = [0_u64; 4];
-        let mut side_count = [0_u64; 4];
-        let mut near = 0;
-        let mut paper = 0;
-        let mut colors = [[0; 256]; 3];
-        for (x, y) in positions() {
-            let Some((pixel, distance)) = sample(x, y) else {
-                continue;
-            };
-            let value = luminance(pixel);
-            if distance <= 5 {
-                near += 1;
-                if value.abs_diff(tone) <= 12 {
-                    paper += 1;
-                    for (channel, value) in colors.iter_mut().zip(pixel.0) {
-                        channel[usize::from(value)] += 1;
-                    }
-                }
-            }
-            let Some(side) = ring_side(x, y, ink) else {
-                continue;
-            };
-            side_sum[side] += u64::from(value);
-            side_count[side] += 1;
-            for (axis, (nx, ny)) in [(x + 1, y), (x, y + 1)].into_iter().enumerate() {
-                if ring_side(nx, ny, ink) == Some(side)
-                    && let Some((pixel, _)) = sample(nx, ny)
-                {
-                    pairs[side] += 1_u64;
-                    let neighbor = luminance(pixel);
-                    if value.abs_diff(neighbor) >= 20
-                        && (value.abs_diff(tone) > 12 || neighbor.abs_diff(tone) > 12)
-                    {
-                        edges[side][axis] += 1;
-                    }
-                }
-            }
-        }
-        let sides = edges
-            .iter()
-            .zip(pairs)
-            .filter(|&(&[horizontal, vertical], pairs)| {
-                horizontal >= 2 && vertical >= 2 && (horizontal + vertical) * 10 >= pairs
-            })
-            .count();
-        // Clipped or restricted rings can leave individual sides without samples.
-        let side_means: Vec<u64> = side_sum
-            .into_iter()
-            .zip(side_count)
-            .filter_map(|(sum, count)| sum.checked_div(count))
-            .collect();
-        let side_uniform = side_means
-            .iter()
-            .max()
-            .zip(side_means.iter().min())
-            .is_some_and(|(&hi, &lo)| hi.saturating_sub(lo) <= 28);
-        let wide = b.width() > 220 || b.height() > 220;
-        let edge_count = edges.into_iter().flatten().sum::<u64>();
-        // Sparse dots can cover only 10% of the paper. Demand stronger distribution on a flat median.
-        let density = if flat * 100 >= count * 62 { 8 } else { 9 };
-        if ((!wide && sides >= 3) || (wide && sides == 4 && side_uniform))
-            && edge_count * density >= pairs.into_iter().sum::<u64>()
-        {
-            return Self::Screentone;
-        }
-        if !(26..230).contains(&tone) && near >= 24 && paper * 10 >= near * 9 {
-            return Self::Paper(Rgb(colors.map(|channel| median(channel, paper))));
-        }
-        Self::Other
-    }
-}
+mod donors;
+use donors::local_ring_fill;
 
 fn sweep_speckles(
     original: &RgbImage,
@@ -670,8 +482,7 @@ pub fn clean_page_bubbles_with_external(
             p[0] = p[0].min(a[0]);
         }
         let repair = external.filter(|_| local.pixels.iter().all(|&p| p != 0));
-        let (next, strategy) = clean_region(&image, &local, Some(&allowed), repair)?;
-        image = next;
+        let strategy = clean_region_in_place(&mut image, &local, Some(&allowed), repair, false)?;
         strategies.push(strategy);
         local.apply_to(&mut mask)?;
         if open {

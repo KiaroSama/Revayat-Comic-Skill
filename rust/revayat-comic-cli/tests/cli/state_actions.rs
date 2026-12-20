@@ -297,6 +297,12 @@ fn overlapping_on_art_regions_use_the_original_and_completed_page() {
 
 #[test]
 fn padded_on_art_repair_preserves_verified_balloon_pixels() {
+    for capture in [false, true] {
+        ordinary_overlap_contract(capture);
+    }
+}
+
+fn ordinary_overlap_contract(capture: bool) {
     let fixture = Fixture::staged();
     let balloon_ink = |x, y| (101..104).contains(&x) && (75..82).contains(&y);
     let on_art_ink = |x, y| (116..123).contains(&x) && (75..82).contains(&y);
@@ -335,18 +341,21 @@ fn padded_on_art_repair_preserves_verified_balloon_pixels() {
         }
     });
     repair.save(fixture.cwd.join("external/p0001.png")).unwrap();
-    success(&fixture.run(
-        &[
-            "clean",
-            "--doc",
-            DOC,
-            "--capture-editions",
-            "--external-dir",
-            "external",
-        ],
-        b"",
-    ));
+    let mut args = vec!["clean", "--doc", DOC, "--external-dir", "external"];
+    if capture {
+        args.push("--capture-editions");
+    }
+    success(&fixture.run(&args, b""));
     let document = read_document(&fixture);
+    if !capture {
+        let path = document["pages"][0]["clean"].as_str().unwrap();
+        let all = image::open(fixture.cwd.join("work").join(path))
+            .unwrap()
+            .into_rgb8();
+        assert_eq!(all.get_pixel(103, 78), &Rgb([245; 3]));
+        assert_eq!(all.get_pixel(119, 78), &Rgb([245; 3]));
+        return;
+    }
     let snapshots = &document["pages"][0]["cleanup_editions"];
     let open = |edition: &str| {
         image::open(
@@ -514,5 +523,62 @@ fn kept_dropped_and_conflicting_actions_do_not_authorize_erase_masks() {
         .unwrap()
         .into_luma8();
         assert!(mask.iter().all(|&p| p == 0), "{mode}");
+    }
+}
+
+#[test]
+fn watermark_approval_contract() {
+    let fixture = Fixture::staged();
+    let original = free_page();
+    let mut mark = region("p0001r001", [35., 30., 20., 20.], "watermark");
+    mark.state = Some(RegionState::Erased);
+    mark.locked = true;
+    let mut kept = region("p0001r002", [43., 37., 3., 5.], "caption");
+    kept.keep = true;
+    import_page(&fixture, &original, &[mark, kept]);
+    success(&fixture.run(&["mask", "--doc", DOC], b""));
+    let before = fs::read(fixture.cwd.join(DOC)).unwrap();
+    let refused = fixture.run(&["clean", "--doc", DOC], b"");
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("approved external repair"));
+    assert_eq!(fs::read(fixture.cwd.join(DOC)).unwrap(), before);
+}
+
+#[test]
+fn stale_balloon_contract() {
+    let fixture = Fixture::staged();
+    let original = RgbImage::from_fn(200, 180, |x, y| {
+        let radius =
+            ((f64::from(x) - 100.0) / 60.0).powi(2) + ((f64::from(y) - 80.0) / 40.0).powi(2);
+        let ink = (93..99).contains(&x) && (75..82).contains(&y);
+        Rgb([if radius < 0.9 && !ink {
+            245
+        } else if radius <= 1.0 {
+            12
+        } else {
+            40
+        }; 3])
+    });
+    let mut speech = region("p0001r001", [80., 68., 40., 25.], "speech");
+    speech.source_text = "Old".into();
+    speech.erase = true;
+    speech.locked = true;
+    import_page(&fixture, &original, &[speech]);
+    success(&fixture.run(&["mask", "--doc", DOC], b""));
+    let mut work = read_document(&fixture);
+    let region = &mut work["pages"][0]["regions"][0];
+    assert!(region["balloon"].is_object());
+    region["bbox"] = json!([93, 73, 24, 15]);
+    region["polarity"] = json!("dark");
+    write_document(&fixture, &work);
+    for args in [
+        vec!["clean", "--doc", DOC],
+        vec!["clean", "--doc", DOC, "--capture-editions"],
+        vec!["clean", "--doc", DOC, "--bubbles-only"],
+    ] {
+        let before = fs::read(fixture.cwd.join(DOC)).unwrap();
+        let report = fixture.run(&args, b"");
+        assert!(!report.status.success(), "{report:?}");
+        assert_eq!(fs::read(fixture.cwd.join(DOC)).unwrap(), before);
     }
 }

@@ -7,6 +7,8 @@ use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
+pub const SFX_SEED_LIMIT: u32 = 400;
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DetectionOptions {
@@ -54,6 +56,11 @@ impl Default for DetectionOptions {
 
 impl DetectionOptions {
     pub fn validate(&self) -> Result<()> {
+        if !(1..=SFX_SEED_LIMIT).contains(&self.sfx_min_glyphs) {
+            return Err(VisionError::invalid(format!(
+                "sfx-min-glyphs must be in 1..={SFX_SEED_LIMIT}"
+            )));
+        }
         if ![
             self.balloon_min_area,
             self.balloon_max_area,
@@ -74,7 +81,6 @@ impl DetectionOptions {
             || self.balloon_min_area >= self.balloon_max_area
             || self.ink_min >= self.ink_max
             || self.glyph_min >= self.glyph_max
-            || self.sfx_min_glyphs == 0
             || !self.sfx_max_spread.is_finite()
             || self.sfx_max_spread <= 0.0
         {
@@ -102,6 +108,15 @@ pub struct Detection {
     pub regions: Vec<DetectedRegion>,
     pub panels: Vec<Rect>,
     pub size: [u32; 2],
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sfx_truncations: Vec<SfxTruncation>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SfxTruncation {
+    pub polarity: String,
+    pub seeds: usize,
+    pub limit: u32,
 }
 
 pub fn find_panels(image: &GrayImage, rtl: bool) -> Result<Vec<Rect>> {
@@ -320,6 +335,7 @@ fn free_lettering(
     taken: &[DetectedRegion],
     dark: bool,
     options: &DetectionOptions,
+    truncations: &mut Vec<SfxTruncation>,
 ) -> Result<Vec<DetectedRegion>> {
     let (w, h) = oriented.dimensions();
     let side = f64::from(w.min(h));
@@ -365,7 +381,19 @@ fn free_lettering(
             seeds.push(b.0.map(i64::from).to_vec());
         }
     }
-    let groups = hotcore_rs::port::cluster_boxes(seeds, Some(400), Some(1.1))
+    if seeds.len() > SFX_SEED_LIMIT as usize {
+        truncations.push(SfxTruncation {
+            polarity: if dark {
+                "light-on-dark"
+            } else {
+                "dark-on-light"
+            }
+            .into(),
+            seeds: seeds.len(),
+            limit: SFX_SEED_LIMIT,
+        });
+    }
+    let groups = hotcore_rs::port::cluster_boxes(seeds, Some(i64::from(SFX_SEED_LIMIT)), Some(1.1))
         .map_err(VisionError::kernel)?;
     Ok(groups
         .into_iter()
@@ -436,15 +464,29 @@ pub fn detect_page(page: &RgbImage, options: &DetectionOptions) -> Result<Detect
             regions.push(candidate);
         }
     }
+    let mut sfx_truncations = Vec::new();
     if options.find_sfx {
-        regions.extend(free_lettering(&light, &regions, false, options)?);
-        regions.extend(free_lettering(&dark, &regions, true, options)?);
+        regions.extend(free_lettering(
+            &light,
+            &regions,
+            false,
+            options,
+            &mut sfx_truncations,
+        )?);
+        regions.extend(free_lettering(
+            &dark,
+            &regions,
+            true,
+            options,
+            &mut sfx_truncations,
+        )?);
     }
     let order = order_regions(&regions, &panels, options.rtl, h)?;
     Ok(Detection {
         regions: order.into_iter().map(|i| regions[i].clone()).collect(),
         panels,
         size: [w, h],
+        sfx_truncations,
     })
 }
 

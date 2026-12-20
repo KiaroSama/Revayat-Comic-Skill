@@ -216,11 +216,12 @@ assignment/snapshot contract from `references/parallel-workflow.md`:**
 >     is wine and not the verb prefix. It records **which words** you
 >     settled, so a later edit that introduces a different ambiguity is
 >     still raised rather than covered by the old decision.
->     Rebuilt lint and compression approvals carry `code@<fingerprint>` as
+>     Merged and rebuilt lint and compression approvals carry `code@<fingerprint>` as
 >     prior evidence, not a fresh decision. Changed source/revision or displayed
 >     wording reopens lint review. Compare the edited pair before replacing a
 >     stamp with its bare code to explicitly approve it again. Compression also
 >     binds the full rendering and layout; old decisions remain in history.
+>     Omitting `src` retains a known source. Keep the original reading visible when reviewing protected artwork.
 >   - `propose: <name>, <name>` — a name or term this balloon *mentions*
 >     but does not say. It reaches the glossary without claiming somebody
 >     else is talking.

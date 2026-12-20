@@ -51,6 +51,8 @@ the extra installation before editing a chapter.
 
 ## Native entry points
 
+A nonempty `REVAYAT_BIN` selects the only executable both installers will try. If the path is invalid, installation stops. Clear it to allow discovery in the checkout and then on PATH.
+
 Run the script by absolute path if you are outside the checkout. Both scripts pass the checkout root as `--repo`. They use a built executable from the checkout or one on `PATH`; set `REVAYAT_BIN` to an executable path to override discovery.
 
 ```powershell

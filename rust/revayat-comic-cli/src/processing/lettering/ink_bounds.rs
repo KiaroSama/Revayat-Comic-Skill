@@ -37,7 +37,7 @@ pub(super) struct Placement {
     region_id: String,
     clipped: Rect,
     dirty: masks::RegionMask,
-    changed_bounds: Option<Rect>,
+    changed_bounds: Rect,
     reviewed: Option<Authorship>,
 }
 
@@ -156,7 +156,7 @@ impl Placement {
         clipped: Rect,
         cleaned: &RgbImage,
         edited: &RgbImage,
-    ) -> Result<Self> {
+    ) -> Result<Option<Self>> {
         let dirty = masks::RegionMask {
             bounds: patch.bounds,
             pixels: GrayImage::from_fn(patch.bounds.width(), patch.bounds.height(), |x, y| {
@@ -177,13 +177,28 @@ impl Placement {
                     .verify(root, region, source_sha256, &dirty, cleaned, edited)
             })
             .transpose()?;
-        Ok(Self {
+        let Some(changed_bounds) = tight(&dirty) else {
+            return Ok(None);
+        };
+        let anchor = bounds(region)?;
+        if reviewed.is_none()
+            && !positioned_pixels(&dirty).any(|(x, y)| {
+                anchor.contains(x, y)
+                    && revayat_vision::qachecks::pixel_changed(
+                        cleaned.get_pixel(x, y),
+                        edited.get_pixel(x, y),
+                    )
+            })
+        {
+            return Ok(None);
+        }
+        Ok(Some(Self {
             region_id: region.id.clone(),
             clipped,
-            changed_bounds: tight(&dirty),
+            changed_bounds,
             dirty,
             reviewed,
-        })
+        }))
     }
 }
 
@@ -226,14 +241,12 @@ pub(super) fn record_bounds(regions: &mut [RegionRecord], placements: &[Placemen
                 tight(&reviewed.ink).ok_or_else(|| invalid("empty ink mask"))?,
                 "reviewed-mask",
             )
-        } else if let Some(changed) = placement.changed_bounds
-            && !positioned_pixels(&placement.dirty).any(|(x, y)| {
-                overlapping.iter().any(|other| {
-                    other.region_id != placement.region_id && active(&other.dirty, x, y)
-                })
-            })
-        {
-            (changed, "pixel-delta")
+        } else if !positioned_pixels(&placement.dirty).any(|(x, y)| {
+            overlapping
+                .iter()
+                .any(|other| other.region_id != placement.region_id && active(&other.dirty, x, y))
+        }) {
+            (placement.changed_bounds, "pixel-delta")
         } else {
             (placement.clipped, "legacy-patch")
         };

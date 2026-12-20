@@ -22,10 +22,17 @@ Set-StrictMode -Version Latest
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $candidates = @()
-if ($env:REVAYAT_BIN) { $candidates += $env:REVAYAT_BIN }
-$candidates += (Join-Path $repoRoot 'bin\revayat-comic.exe')
-$onPath = Get-Command revayat-comic -CommandType Application -ErrorAction SilentlyContinue
-if ($onPath) { $candidates += $onPath.Path }
+if ($env:REVAYAT_BIN) {
+    if (-not (Test-Path -LiteralPath $env:REVAYAT_BIN -PathType Leaf)) {
+        [Console]::Error.WriteLine('REVAYAT_BIN must point to an existing executable.')
+        exit 1
+    }
+    $candidates += (Resolve-Path -LiteralPath $env:REVAYAT_BIN).ProviderPath
+} else {
+    $candidates += (Join-Path $repoRoot 'bin\revayat-comic.exe')
+    $onPath = Get-Command revayat-comic -CommandType Application -ErrorAction SilentlyContinue
+    if ($onPath) { $candidates += $onPath.Path }
+}
 
 $binary = $candidates | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -First 1
 if (-not $binary) {

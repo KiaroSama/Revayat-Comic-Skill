@@ -60,6 +60,8 @@ Prebuilt release binaries and CI cover four 64-bit targets:
 
 ## Releases and Tags
 
+Version `2.5.2` protects completed work on import, preserves cleared speech when on-art repairs overlap a balloon and checks whether new lettering is visible through the original alpha channel. See the [release notes](docs/release-notes.md).
+
 Version `2.5.1` measures external lettering separately from its repair margin. The [lettering guide](skills/revayat-comic/references/lettering-workflow.md) explains how to review overlapping patches and preserve the strokes of a Japanese effect next to a translated gloss. Automatic balloon cleanup reuses the same source search window as masking. The three plugin commands now follow the Rust CLI, and the coverage badge reads the latest function coverage status from CI.
 
 Version `2.5.0` embeds the [official logo](docs/brand/Logo.svg) in each Linux and Windows CLI. Windows also displays the icon in Explorer. Run `revayat-comic doctor --json` and compare `logo_sha256` with the SHA-256 of `docs/brand/Logo.png` in the CLI archive. Verify the archive signature before running it.
@@ -101,12 +103,12 @@ openssl dgst -sha256 publisher-key.der
 
 The public key fingerprint must be `bf9c3a3c5117f4bf82749dd587657b51acb22534c2b61d11c774ba3a5a0d4415`. Compare it with `public_key_sha256` in the publisher record from a trusted repository checkout. [Publisher record](docs/signing/publisher.json)
 
-The example uses the `v2.5.1` Linux x64 filenames. Substitute the ZIP and signature names from the release you downloaded.
+The example uses the `v2.5.2` Linux x64 filenames. Substitute the ZIP and signature names from the release you downloaded.
 
 ```sh
 openssl dgst -sha256 -verify publisher-key.pem -signature SHA256SUMS.sig SHA256SUMS
-openssl dgst -sha256 -verify publisher-key.pem -signature revayat-comic-v2.5.1-linux-x64.zip.sig revayat-comic-v2.5.1-linux-x64.zip
-openssl dgst -sha256 revayat-comic-v2.5.1-linux-x64.zip
+openssl dgst -sha256 -verify publisher-key.pem -signature revayat-comic-v2.5.2-linux-x64.zip.sig revayat-comic-v2.5.2-linux-x64.zip
+openssl dgst -sha256 revayat-comic-v2.5.2-linux-x64.zip
 ```
 
 Extract the archive after both signatures verify and the ZIP's SHA-256 digest matches its entry in `SHA256SUMS`. Windows Authenticode uses the same self-signed publisher certificate and requires explicit trust in that certificate.

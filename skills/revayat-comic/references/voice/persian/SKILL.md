@@ -40,8 +40,8 @@ anything longer or important.
 
 **1. Prep.** Read the source. Name its register (literary, contemporary dialogue, nonfiction,
 official, children's) and audience; see `references/register-guide.md`. Build a terminology brief
-with `revayat-comic voice lookup <source_file>` (`--json` for structured output); it surfaces only the
-idioms and collocations that occur in this text. If the text has measurements, settle the unit
+with `revayat-comic voice lookup "comic books"`. Supply the actual phrase.
+The default output is JSON. Use `--reverse` for Persian terms. For measurements, settle the unit
 policy with the user before drafting (see Numbers and units).
 
 For a comic chapter, first look up official character names, pronunciations,
@@ -96,8 +96,10 @@ The highest-frequency ways a draft betrays itself. Apply while drafting; the ful
 
 Finish every piece of Persian by running the linter:
 
+Start with a read-only check. Apply fixes to a copy if you need the original.
+
     revayat-comic voice lint --check  file.txt          # report issues
-    revayat-comic voice lint --fix    file.txt          # normalized text to stdout
+    revayat-comic voice lint --fix    file.txt          # rewrites the file in place and prints a JSON report
     revayat-comic voice lint --check --style file.txt   # also flag officialese / AI phrases
 
 It fixes Arabic → Persian letters (ي→ی, ك→ک, ة→ه, ى→ی), kashida, digits, punctuation

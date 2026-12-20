@@ -82,11 +82,7 @@ pub(super) fn excluded_balloon_regions(
 ) -> Result<Vec<Rect>> {
     page.regions
         .iter()
-        .filter(|region| {
-            !region.dropped
-                && region.state != Some(revayat_ir::RegionState::Dropped)
-                && !clears_balloon(region, policy, source_language)
-        })
+        .filter(|region| !dropped(region) && !clears_balloon(region, policy, source_language))
         .map(bounds)
         .collect()
 }
@@ -145,9 +141,7 @@ pub fn clean(
             let panels = page_panels(page)?;
             let neighbors = on_art_bounds(page)?;
             let mut excluded = excluded_balloon_regions(page, &policy, source_lang.as_deref())?;
-            if capture_editions {
-                excluded.extend(neighbors.iter().copied());
-            }
+            excluded.extend(neighbors.iter().copied());
             let preserved =
                 protection::Preserved::read(&root, page, &policy, source_lang.as_deref())?;
             for (index, region) in page.regions.iter_mut().enumerate() {
@@ -172,7 +166,7 @@ pub fn clean(
                         record_balloon(&image, region, balloon)?;
                         balloons.push(balloon);
                         balloon_regions.push(index);
-                    } else if capture_editions && bubble_kind(region) {
+                    } else if (capture_editions || bubbles_only) && bubble_kind(region) {
                         return Err(failed(format!(
                             "No verified balloon interior for {} on {}",
                             region.id, page.id
@@ -187,8 +181,8 @@ pub fn clean(
                 external.as_ref(),
             )
             .map_err(failed)?;
-            for ((index, balloon), strategy) in balloon_regions
-                .into_iter()
+            for ((&index, balloon), strategy) in balloon_regions
+                .iter()
                 .zip(balloons)
                 .zip(&cleaned.strategies)
             {
@@ -227,31 +221,47 @@ pub fn clean(
             if !bubbles_only {
                 let mut measured_regions = Vec::new();
                 let mut repair_mask = None;
-                let mut all_lettering_mask = capture_editions.then(|| cleaned.mask.clone());
+                let balloon_mask = cleaned.mask.clone();
                 for (index, region) in page.regions.iter_mut().enumerate() {
                     if !editable(region, &policy)
                         || protected_japanese(source_lang.as_deref(), region)
                         || (bubble_kind(region)
                             && (!clears_balloon(region, &policy, source_lang.as_deref())
-                                || balloon(region)?.is_some()))
+                                || balloon_regions.binary_search(&index).is_ok()))
                     {
                         continue;
                     }
-                    let mut mask = local_mask(&root, region)?
+                    let saved = local_mask(&root, region)?
                         .ok_or_else(|| failed("missing region mask; run mask first"))?;
-                    // Saved masks must never override a current keep decision.
-                    preserved.exclude(&mut mask, Some(&region.id));
-                    if let Some(combined) = &mut all_lettering_mask {
-                        mask.exclude_page_mask(&cleaned.mask).map_err(failed)?;
-                        mask.apply_to(combined).map_err(failed)?;
+                    let mut mask = if bubble_kind(region) {
+                        region.extra.remove("balloon");
+                        let mut current =
+                            region_mask(&masks::page_luminance(&image), region, None, false)?;
+                        preserved.exclude(&mut current, Some(&region.id));
+                        if current.bounds != saved.bounds
+                            || current.pixels != saved.pixels
+                            || !current.pixels.iter().any(|&p| p != 0)
+                        {
+                            return Err(failed(format!(
+                                "{} has no current safe balloon mask; run mask and inspect its paper",
+                                region.id
+                            )));
+                        }
+                        current
                     } else {
-                        mask.apply_to(&mut cleaned.mask).map_err(failed)?;
+                        saved
+                    };
+                    let watermark_erase = approved_watermark_erase(region)?;
+                    let require_external = watermark_erase
+                        || region.extra.get("solid_mask").and_then(Value::as_bool) == Some(true);
+                    preserved.exclude(&mut mask, Some(&region.id));
+                    mask.exclude_page_mask(&balloon_mask).map_err(failed)?;
+                    if (watermark_erase || bubble_kind(region))
+                        && !mask.pixels.iter().any(|&p| p != 0)
+                    {
+                        return Err(failed(format!("No removable on-art ink for {}", region.id)));
                     }
-                    let require_external = region
-                        .extra
-                        .get("solid_mask")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(false);
+                    mask.apply_to(&mut cleaned.mask).map_err(failed)?;
                     if hosted && (require_external || mask.pixels.iter().all(|&p| p != 0)) {
                         let union = repair_mask
                             .get_or_insert_with(|| GrayImage::new(page.width, page.height));
@@ -262,18 +272,19 @@ pub fn clean(
                         }
                         continue;
                     }
-                    let (repaired, strategy) = clean::clean_region_with_solid(
-                        &cleaned.image,
+                    let strategy = clean::clean_region_in_place(
+                        &mut cleaned.image,
                         &mask,
                         None,
                         external.as_ref(),
                         require_external,
                     )
                     .map_err(failed)?;
-                    if capture_editions && expects_ink_removal(region, strategy) {
+                    if (capture_editions || watermark_erase)
+                        && expects_ink_removal(region, strategy)
+                    {
                         measured_regions.push(index);
                     }
-                    cleaned.image = repaired;
                     region.fill = serde_json::to_value(strategy)
                         .map_err(failed)?
                         .as_str()
@@ -320,9 +331,6 @@ pub fn clean(
                             region.id, page.id
                         )));
                     }
-                }
-                if let Some(combined) = all_lettering_mask {
-                    cleaned.mask = combined;
                 }
             }
             let native_clean =
@@ -497,7 +505,7 @@ pub fn typeset(path: &Path, external: Option<&Path>, fonts: &[String]) -> Result
             let neighbors = on_art_bounds(page)?;
             let excluded = excluded_balloon_regions(page, &policy, source_lang.as_deref())?;
             let mut balloon_rects = Vec::new();
-            for region in &page.regions {
+            for region in page.regions.iter().filter(|region| !dropped(region)) {
                 if let Some(b) = resolve_balloon(&source, region, &panels, &neighbors, None)? {
                     let (_, open) = masks::balloon_paper(&source, b).map_err(failed)?;
                     balloon_rects.push(if open { b.text_bounds } else { b.bounds });
@@ -533,14 +541,7 @@ pub fn typeset(path: &Path, external: Option<&Path>, fonts: &[String]) -> Result
                         .map_err(failed)?;
                     patch.exclude(&excluded);
                     patch.exclude(&balloon_rects);
-                    let Some(tight) = revayat_vision::mask_bounds(&patch.pixels) else {
-                        region.typeset.insert("status".into(), json!("unreliable"));
-                        region.typeset.insert(
-                            "reason".into(),
-                            json!("external patch empty after clipping"),
-                        );
-                        continue;
-                    };
+                    let tight = revayat_vision::mask_bounds(&patch.pixels);
                     let changed = patch.pixels.enumerate_pixels().any(|(x, y, p)| {
                         p[0] != 0
                             && revayat_vision::qachecks::pixel_changed(
@@ -548,14 +549,14 @@ pub fn typeset(path: &Path, external: Option<&Path>, fonts: &[String]) -> Result
                                 ext_img.get_pixel(patch.bounds.x() + x, patch.bounds.y() + y),
                             )
                     });
-                    if changed {
+                    if changed && let Some(tight) = tight {
                         let effective_box = Rect([
                             patch.bounds.x() + tight.x(),
                             patch.bounds.y() + tight.y(),
                             tight.width(),
                             tight.height(),
                         ]);
-                        external_placements.push(ink_bounds::Placement::measure(
+                        if let Some(placement) = ink_bounds::Placement::measure(
                             &root,
                             region,
                             &page.sha256,
@@ -563,15 +564,17 @@ pub fn typeset(path: &Path, external: Option<&Path>, fonts: &[String]) -> Result
                             effective_box,
                             &cleaned,
                             ext_img,
-                        )?);
-                        patch.apply_to(&mut external_mask).map_err(failed)?;
-                        patch.apply_to(&mut allowed).map_err(failed)?;
-                        region.typeset.insert("status".into(), json!("external"));
-                        region.typeset.insert(
-                            "mask_sha256".into(),
-                            json!(ir::sha256_bytes(patch.pixels.as_raw())),
-                        );
-                        continue;
+                        )? {
+                            external_placements.push(placement);
+                            patch.apply_to(&mut external_mask).map_err(failed)?;
+                            patch.apply_to(&mut allowed).map_err(failed)?;
+                            region.typeset.insert("status".into(), json!("external"));
+                            region.typeset.insert(
+                                "mask_sha256".into(),
+                                json!(ir::sha256_bytes(patch.pixels.as_raw())),
+                            );
+                            continue;
+                        }
                     }
                 }
                 let mut entry =

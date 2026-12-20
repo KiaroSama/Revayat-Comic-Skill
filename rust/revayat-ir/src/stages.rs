@@ -417,8 +417,12 @@ pub fn stamp_stage(
         ("options".into(), options),
     ]);
     doc.stages.insert(stage.into(), Value::Object(record));
-    doc.meta.remove("stage_seq");
+    normalize_stage_metadata(doc);
     Ok(())
+}
+
+pub fn normalize_stage_metadata(doc: &mut ComicDocument) {
+    doc.meta.remove("stage_seq");
 }
 
 pub fn why_stale(stage: &str, id: &str, record: &Value, records: &ir::Fields) -> String {

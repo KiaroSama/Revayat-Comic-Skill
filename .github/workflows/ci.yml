@@ -479,7 +479,21 @@ jobs:
                   else:
                       launcher = ["bash", str(bundle / "install/install.sh"), "--agent", "codex",
                                   "--scope", "project", "--base", str(project)]
+                  # explicit_bin_invalid must fail even with a usable binary on PATH.
+                  invalid = {**env, "REVAYAT_BIN": str(root / "missing binary")}
+                  invalid_run = subprocess.run(launcher, env=invalid, capture_output=True, timeout=30)
+                  assert invalid_run.returncode != 0
+                  assert not (project / ".codex/skills/revayat-comic").exists()
                   subprocess.run(launcher, env=env, check=True, capture_output=True, timeout=30)
+                  pinned = root / "pinned installer"
+                  pinned.mkdir()
+                  executable = pinned / binary.name
+                  shutil.copy2(binary, executable)
+                  second = root / "pinned project"
+                  second.mkdir()
+                  subprocess.run([*launcher[:-1], str(second)], env={**env, "REVAYAT_BIN": str(executable)},
+                                 check=True, capture_output=True, timeout=30)
+                  assert (second / ".codex/skills/revayat-comic/SKILL.md").is_file()
                   assert (project / ".codex/skills/revayat-comic/SKILL.md").is_file()
               print(json.dumps(report, sort_keys=True))
           finally:

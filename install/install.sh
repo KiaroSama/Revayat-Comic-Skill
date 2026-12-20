@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Native entry point invoking the pure-Rust revayat-comic CLI binary (no Python required).
 set -euo pipefail
-root="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+root="$(CDPATH="" cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 binary="${REVAYAT_BIN:-}"
 if [ -z "$binary" ]; then
     for candidate in "$root/bin/revayat-comic" "$(command -v revayat-comic 2>/dev/null || true)"; do

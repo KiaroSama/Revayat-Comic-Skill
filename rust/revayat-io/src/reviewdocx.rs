@@ -452,10 +452,7 @@ fn render_snapshot(
     {
         return Err(invalid("Invalid review metadata or too many pages"));
     }
-    let policy = meta["sfx_policy"].as_str().unwrap_or("keep");
-    if !matches!(policy, "keep" | "translate" | "bilingual" | "annotate") {
-        return Err(invalid("Invalid sound-effects policy"));
-    }
+    let policy = revayat_ir::ir::validate_sfx_policy(meta.get("sfx_policy"))?;
     let mut review = Review {
         xml: declare()?,
         chars: 0,

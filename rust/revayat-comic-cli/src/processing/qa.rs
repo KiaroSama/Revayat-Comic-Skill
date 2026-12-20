@@ -56,6 +56,46 @@ fn covered_by_translation(
     Ok(false)
 }
 
+fn visible_rgb(image: &DynamicImage, alpha: Option<&GrayImage>) -> RgbImage {
+    let mut rgb = image.to_rgb8();
+    if let Some(alpha) = alpha.filter(|mask| mask.dimensions() == rgb.dimensions()) {
+        for (pixel, &visibility) in rgb.pixels_mut().zip(alpha.iter()) {
+            if visibility == 0 {
+                *pixel = image::Rgb([0; 3]);
+            }
+        }
+    }
+    rgb
+}
+
+fn page_alpha(image: &DynamicImage) -> Option<GrayImage> {
+    let classify = |value, max| {
+        image::Luma([if value == 0 {
+            0
+        } else if value == max {
+            255
+        } else {
+            128
+        }])
+    };
+    let (w, h) = (image.width(), image.height());
+    match image {
+        DynamicImage::ImageRgba8(samples) => Some(GrayImage::from_fn(w, h, |x, y| {
+            classify(u16::from(samples.get_pixel(x, y)[3]), 255)
+        })),
+        DynamicImage::ImageLumaA8(samples) => Some(GrayImage::from_fn(w, h, |x, y| {
+            classify(u16::from(samples.get_pixel(x, y)[1]), 255)
+        })),
+        DynamicImage::ImageRgba16(samples) => Some(GrayImage::from_fn(w, h, |x, y| {
+            classify(samples.get_pixel(x, y)[3], u16::MAX)
+        })),
+        DynamicImage::ImageLumaA16(samples) => Some(GrayImage::from_fn(w, h, |x, y| {
+            classify(samples.get_pixel(x, y)[1], u16::MAX)
+        })),
+        _ => None,
+    }
+}
+
 pub fn qa(path: &Path, strict: bool) -> Result<Value> {
     let document = ir::load_doc(path).map_err(failed)?;
     let root = ir::doc_dir(path);
@@ -75,6 +115,10 @@ pub fn qa(path: &Path, strict: bool) -> Result<Value> {
     for page in &document.pages {
         let native = original_native(&root, page)?;
         let image = native.to_rgb8();
+        let alpha = page_alpha(&native);
+        let visible_original = alpha
+            .as_ref()
+            .map(|alpha| visible_rgb(&native, Some(alpha)));
         let native_clean = page
             .cleaned
             .as_deref()
@@ -82,7 +126,7 @@ pub fn qa(path: &Path, strict: bool) -> Result<Value> {
                 images::load_image(&asset(&root, path)?, MAX_PAGE_PIXELS).map_err(failed)
             })
             .transpose()?;
-        let clean = native_clean.as_ref().unwrap_or(&native).to_rgb8();
+        let clean = visible_rgb(native_clean.as_ref().unwrap_or(&native), alpha.as_ref());
         let native_rendered = page
             .rendered
             .as_deref()
@@ -90,7 +134,9 @@ pub fn qa(path: &Path, strict: bool) -> Result<Value> {
                 images::load_image(&asset(&root, path)?, MAX_PAGE_PIXELS).map_err(failed)
             })
             .transpose()?;
-        let rendered = native_rendered.as_ref().map(DynamicImage::to_rgb8);
+        let rendered = native_rendered
+            .as_ref()
+            .map(|page| visible_rgb(page, alpha.as_ref()));
         let source_lang = document.meta.get("source_language").and_then(Value::as_str);
         let preserved = protection::Preserved::read(&root, page, document.policy(), source_lang)?;
         let mask = preserved.clip(read_mask(
@@ -280,6 +326,30 @@ pub fn qa(path: &Path, strict: bool) -> Result<Value> {
                     "detail": detail,
                 }));
             }
+            let mut opaque_ink = true;
+            if let (Some(alpha), Some(final_page), Some(ink)) =
+                (&alpha, &rendered, region.typeset.get("ink_box"))
+            {
+                let ink: Rect = serde_json::from_value(ink.clone()).map_err(failed)?;
+                if final_page.dimensions() == clean.dimensions()
+                    && final_page.dimensions() == alpha.dimensions()
+                    && let Ok(ink) = ink.checked(alpha.dimensions())
+                {
+                    let pixels = || {
+                        (ink.y()..ink.bottom())
+                            .flat_map(|y| (ink.x()..ink.right()).map(move |x| (x, y)))
+                    };
+                    opaque_ink = pixels().all(|(x, y)| alpha.get_pixel(x, y)[0] == 255);
+                    if pixels().any(|(x, y)| {
+                        alpha.get_pixel(x, y)[0] == 128
+                            && clean.get_pixel(x, y) != final_page.get_pixel(x, y)
+                    }) {
+                        errors += 1;
+                        findings.push(json!({"code":"low-contrast", "page":page.id, "region":region.id,
+                            "detail":"Review the partially transparent lettering on its intended background."}));
+                    }
+                }
+            }
             if let Some(final_page) = &rendered
                 && native_fit
                 && matching_font
@@ -312,7 +382,7 @@ pub fn qa(path: &Path, strict: bool) -> Result<Value> {
                         rtl_target,
                     )
                     .map(|contrast| {
-                        if cosmetic_effect {
+                        if cosmetic_effect && opaque_ink {
                             native_contrast.push((region.id.as_str(), contrast));
                         }
                         0
@@ -340,6 +410,7 @@ pub fn qa(path: &Path, strict: bool) -> Result<Value> {
                         rtl_target,
                     );
                     if cosmetic_effect
+                        && opaque_ink
                         && matches!(missing, Ok(0))
                         && let Ok(contrast) = qa::native_contrast_in_direction(
                             &mut shaper,
@@ -402,9 +473,9 @@ pub fn qa(path: &Path, strict: bool) -> Result<Value> {
                 spans: spans[index].as_deref(),
             })
             .collect::<Vec<_>>();
-        let mut result = qa::run_strict_qa_with_clearance(
+        let mut result = qa::run_strict_qa_with_alpha(
             qa::QaPage {
-                original: &image,
+                original: visible_original.as_ref().unwrap_or(&image),
                 cleaned: &clean,
                 final_image: rendered.as_ref().unwrap_or(&clean),
                 authorized: &mask,
@@ -412,6 +483,7 @@ pub fn qa(path: &Path, strict: bool) -> Result<Value> {
             },
             &reviews,
             page.extra.get("optical_clearance").and_then(Value::as_bool) == Some(true),
+            alpha.as_ref(),
         )
         .map_err(failed)?;
         for (region, contrast) in native_contrast {

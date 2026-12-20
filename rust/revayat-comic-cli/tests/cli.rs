@@ -708,3 +708,47 @@ mod recheck29_clean;
 
 #[path = "cli/cleanup_editions.rs"]
 mod cleanup_editions;
+
+#[test]
+fn input_errors_contract() {
+    let fixture = Fixture::staged();
+    let input = fixture.cwd.join("input.txt");
+    for (bytes, label) in [(vec![0xff], "UTF-8"), (vec![b'a'; 1_048_577], "1 MiB")] {
+        fs::write(&input, &bytes).unwrap();
+        let out = fixture.run(&["voice", "lint", "input.txt", "--fix"], b"");
+        assert_eq!(out.status.code(), Some(2));
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            error.contains("file") && error.contains(label) && !error.contains("stdin"),
+            "{error}"
+        );
+        assert_eq!(fs::read(&input).unwrap(), bytes);
+    }
+    let out = fixture.run(&["voice", "lint", "absent.txt"], b"");
+    assert_eq!(out.status.code(), Some(4));
+    let out = fixture.run(&["normalize-persian"], &[0xff]);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("stdin"));
+}
+
+#[test]
+fn voice_file_ownership_contract() {
+    let fixture = Fixture::staged();
+    let path = fixture.cwd.join("editable.txt");
+    fs::write(&path, "اين").unwrap();
+    let claim = revayat_ir::workspace::destination_claim(&path, &path).unwrap();
+    let fixed = ["voice", "lint", "editable.txt", "--fix"];
+    assert_eq!(fixture.run(&fixed, b"").status.code(), Some(4));
+    assert_eq!(fs::read_to_string(&path).unwrap(), "اين");
+    assert_eq!(
+        fixture
+            .run(&["voice", "lint", "editable.txt", "--check"], b"")
+            .status
+            .code(),
+        Some(1)
+    );
+    drop(claim);
+    success(&fixture.run(&fixed, b""));
+    assert!(fs::read_to_string(&path).unwrap().contains("این"));
+    success(&fixture.run(&fixed, b""));
+    assert!(!fixture.cwd.join("editable.txt.revayat-claim").exists());
+}

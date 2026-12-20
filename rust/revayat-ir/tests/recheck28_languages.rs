@@ -52,6 +52,71 @@ fn language_guards_preserve_english_locale_aliases_and_halfwidth_kana() {
 }
 
 #[test]
+fn script_evidence_contract() {
+    for text in ["۱۲۳،؟٫", "×÷", "٠١۔", "…！", "\u{064e}\u{0488}"] {
+        assert_eq!(ir::dominant_script(text), "none");
+        assert!(!ir::looks_like(text, "fa"));
+    }
+    for text in ["・ゴゴ、１２٣×÷", "々ヽ", "ｺﾞﾞ"] {
+        assert_eq!(
+            ir::foreign_script_guard(Some("en"), text),
+            ir::ForeignScriptGuard::ProtectedJapanese
+        );
+    }
+    assert_eq!(
+        ir::foreign_script_guard(Some("en"), "々〇۱۲۳"),
+        ir::ForeignScriptGuard::ReviewAmbiguousCjk
+    );
+    assert_eq!(
+        ir::foreign_script_guard(Some("en"), "ゴ English"),
+        ir::ForeignScriptGuard::Translatable
+    );
+    assert!(ir::looks_like("سلام ۱۲۳", "fa"));
+}
+
+#[test]
+fn retain_known_source_contract() -> Result<(), IrError> {
+    for force in [false, true] {
+        let tmp = tempfile::tempdir()?;
+        let path = tmp.path().join("comic.json");
+        let reply = tmp.path().join("worksheets/p0001.done.txt");
+        let mut doc = rendered_document()?;
+        doc.pages[0].regions[0].source_text = "ゴゴゴ".into();
+        doc.pages[0].regions[0].target_text.clear();
+        ir::save_doc(&doc, &path)?;
+        for replacement in [
+            "erase: yes\nfa:",
+            "src:\nkeep: yes\nfa:",
+            "src: BOOM\nfa: غرش",
+        ] {
+            worksheet_reply(&path, "src: ゴゴゴ\nfa:", replacement)?;
+            let body = fs::read(&reply)?;
+            let chapter = fs::read(&path)?;
+            assert_eq!(
+                worksheet::merge_document(&path, None, None, force)
+                    .unwrap_err()
+                    .code(),
+                "protected_japanese_artwork"
+            );
+            assert_eq!(fs::read(&path)?, chapter);
+            assert_eq!(fs::read(&reply)?, body);
+        }
+        worksheet_reply(&path, "src: ゴゴゴ\n", "keep: yes\n")?;
+        worksheet::merge_document(&path, None, None, force)?;
+        assert_eq!(
+            ir::load_doc(&path)?.pages[0].regions[0].source_text,
+            "ゴゴゴ"
+        );
+        doc.pages[0].regions[0].source_text = "BOOM".into();
+        ir::save_doc(&doc, &path)?;
+        worksheet_reply(&path, "src: BOOM\nfa:", "src: BANG\nfa: غرش")?;
+        worksheet::merge_document(&path, None, None, force)?;
+        assert_eq!(ir::load_doc(&path)?.pages[0].regions[0].source_text, "BANG");
+    }
+    Ok(())
+}
+
+#[test]
 fn target_direction_uses_language_subtags_without_changing_defaults() {
     for target in [
         None,

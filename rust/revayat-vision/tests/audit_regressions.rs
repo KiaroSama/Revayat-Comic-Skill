@@ -648,3 +648,48 @@ fn reading_order_uses_sixty_percent_membership_and_first_matching_panel() -> Res
     assert_eq!(order, [1, 0]);
     Ok(())
 }
+
+#[test]
+fn qa_modules_contract() -> Result<()> {
+    use revayat_vision::qa::{QaPage, QaRegion, rgb_contrast, run_strict_qa};
+    let original = RgbImage::from_pixel(40, 40, Rgb([245; 3]));
+    let allowed = image::GrayImage::from_pixel(40, 40, image::Luma([255]));
+    let mut final_page = original.clone();
+    for x in 7..12 {
+        for y in 8..13 {
+            final_page.put_pixel(x, y, Rgb([211; 3]));
+        }
+    }
+    assert!(rgb_contrast([245; 3], [211; 3]) < 3.0);
+    let report = run_strict_qa(QaPage {
+        original: &original,
+        cleaned: &original,
+        final_image: &final_page,
+        authorized: &allowed,
+        regions: &[
+            QaRegion {
+                id: "missing",
+                target: "ب",
+                balloon: None,
+                ink_box: None,
+                font_size: None,
+                line_height: None,
+            },
+            QaRegion {
+                id: "low",
+                target: "پ",
+                balloon: None,
+                ink_box: Some(Rect([5, 5, 10, 10])),
+                font_size: None,
+                line_height: None,
+            },
+        ],
+    })?;
+    let findings: Vec<_> = report
+        .findings
+        .iter()
+        .map(|item| item.code.as_str())
+        .collect();
+    assert_eq!(findings, ["text-not-rendered", "low-contrast"]);
+    Ok(())
+}

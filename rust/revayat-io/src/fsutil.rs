@@ -1,12 +1,14 @@
 use std::{
     fs::{self, File},
-    io::{self, Read, Write},
+    io::{self, Read},
     path::{Component, Path, PathBuf},
 };
 
 use crate::{IoError, invalid};
 
 pub use revayat_ir::ir::sha256_bytes as digest;
+
+pub(crate) const CHAPTER_LIMIT: u64 = 64 << 20;
 
 pub fn file_digest(path: &Path) -> Result<String, IoError> {
     Ok(revayat_ir::ir::sha256_reader(File::open(path)?)?)
@@ -51,10 +53,6 @@ pub fn atomic_file(
     Ok(())
 }
 
-pub fn write_file(path: &Path, bytes: &[u8]) -> Result<(), IoError> {
-    atomic_file(path, |file| Ok(file.write_all(bytes)?))
-}
-
 pub fn canonical_destination(path: &Path) -> Result<PathBuf, IoError> {
     resolve_path(path, false)
 }
@@ -87,7 +85,7 @@ fn resolve_path(path: &Path, follow_dangling_links: bool) -> Result<PathBuf, IoE
     }
 }
 
-fn overlaps(a: &Path, b: &Path) -> bool {
+pub(crate) fn overlaps(a: &Path, b: &Path) -> bool {
     if cfg!(windows) {
         // Missing components keep the caller's spelling. Compare through the shorter path.
         return a.components().zip(b.components()).all(|(left, right)| {

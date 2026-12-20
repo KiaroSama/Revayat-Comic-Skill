@@ -3,11 +3,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
-    fs, io,
+    fs,
+    io::{self, Read},
     path::{Component, Path, PathBuf},
 };
 
 pub const PENDING_SUFFIX: &str = ".export-pending.json";
+pub const PROGRESS_SUFFIX: &str = ".export-progress.json";
+const PROGRESS_LIMIT: u64 = 8192;
 /// Internal entry key. A colon cannot occur in a published page name.
 pub const REVIEW_ENTRY: &str = "review:docx";
 const CONFLICT_SUFFIX: &str = ".export-conflict";
@@ -31,6 +34,17 @@ pub struct Journal {
     pub progress: Progress,
     pub intent: String,
     pub progress_hash: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    transaction: String,
+    #[serde(default)]
+    checkpointed: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Checkpoint {
+    intent: String,
+    progress: Progress,
+    hash: String,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -103,15 +117,59 @@ fn locations(record: &Journal, name: &str) -> Result<(PathBuf, PathBuf, PathBuf)
 fn intent(record: &Journal) -> Result<String, IrError> {
     let mut raw = serde_json::to_value(record)?;
     if let Some(fields) = raw.as_object_mut() {
-        for key in ["intent", "progress", "progress_hash"] {
+        for key in ["intent", "progress", "progress_hash", "checkpointed"] {
             fields.remove(key);
         }
     }
     Ok(ir::sha256_bytes(stages::sorted_json(&raw)?.as_bytes()))
 }
-fn persist(doc_path: &Path, record: &mut Journal) -> Result<(), IrError> {
-    record.progress_hash = ir::sha256_bytes(ir::dumps(&record.progress)?.as_bytes());
-    ir::write_bytes(path_for(doc_path)?, &ir::json_bytes(record)?)
+fn progress_hash(record: &Journal) -> Result<String, IrError> {
+    hash_progress(record, &record.progress)
+}
+fn hash_progress(record: &Journal, progress: &Progress) -> Result<String, IrError> {
+    let value = if record.transaction.is_empty() {
+        ir::dumps(progress)?
+    } else {
+        ir::dumps(&(&record.intent, progress))?
+    };
+    Ok(ir::sha256_bytes(value.as_bytes()))
+}
+fn persist(doc_path: &Path, record: &Journal) -> Result<(), IrError> {
+    write_record(&path_for(doc_path)?, &ir::json_bytes(record)?)
+}
+fn write_record(path: &Path, bytes: &[u8]) -> Result<(), IrError> {
+    #[cfg(test)]
+    tests::record_write(bytes.len());
+    ir::write_bytes(path, bytes)
+}
+fn checkpoint_path(doc_path: &Path) -> Result<PathBuf, IrError> {
+    workspace::suffix(doc_path, PROGRESS_SUFFIX)
+}
+fn read_checkpoint(doc_path: &Path, owner: &str) -> Result<Option<Checkpoint>, IrError> {
+    let path = checkpoint_path(doc_path)?;
+    if !exists(&path)? {
+        return Ok(None);
+    }
+    if !fs::symlink_metadata(&path)?.is_file() {
+        return Err(bad("publication checkpoint is not a regular file"));
+    }
+    let mut bytes = Vec::new();
+    fs::File::open(path)?
+        .take(PROGRESS_LIMIT + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > PROGRESS_LIMIT {
+        return Err(bad("publication checkpoint is too large"));
+    }
+    let checkpoint: Checkpoint = serde_json::from_slice(&bytes)?;
+    if checkpoint.intent != owner
+        || checkpoint.hash
+            != ir::sha256_bytes(ir::dumps(&(&checkpoint.intent, &checkpoint.progress))?.as_bytes())
+    {
+        return Err(bad(
+            "publication checkpoint belongs to another transaction or has changed",
+        ));
+    }
+    Ok(Some(checkpoint))
 }
 pub fn write(
     doc_path: &Path,
@@ -144,12 +202,36 @@ pub fn write_for_generation(
     generation: (&str, &ComicDocument),
     inputs: BTreeMap<PathBuf, String>,
 ) -> Result<Journal, IrError> {
+    let (before, document) = generation;
+    write_for_bytes(
+        doc_path,
+        destination,
+        published,
+        result,
+        options,
+        (before, document, &ir::json_bytes(document)?),
+        inputs,
+    )
+}
+
+/// Record the exact chapter bytes already checked by publication.
+pub fn write_for_bytes(
+    doc_path: &Path,
+    destination: &Path,
+    published: BTreeMap<String, String>,
+    result: Value,
+    options: Value,
+    generation: (&str, &ComicDocument, &[u8]),
+    inputs: BTreeMap<PathBuf, String>,
+) -> Result<Journal, IrError> {
     let destination = std::path::absolute(destination)?;
-    if exists(&path_for(doc_path)?)? || exists(&workspace::suffix(&destination, ".revayat-kept")?)?
+    if exists(&path_for(doc_path)?)?
+        || exists(&checkpoint_path(doc_path)?)?
+        || exists(&workspace::suffix(&destination, ".revayat-kept")?)?
     {
         return Err(bad("recovery data already exists; recover it first"));
     }
-    let (before, document) = generation;
+    let (before, document, bytes) = generation;
     if ir::sha256_file(doc_path)? != before {
         return Err(bad("chapter changed while staging the export"));
     }
@@ -159,7 +241,7 @@ pub fn write_for_generation(
         published,
         result,
         options,
-        schema: 2,
+        schema: 4,
         previous: BTreeMap::new(),
         inputs,
         export_stamp: document
@@ -167,16 +249,18 @@ pub fn write_for_generation(
             .get("export")
             .cloned()
             .unwrap_or_else(|| json!({})),
-        document_after: ir::sha256_bytes(&ir::json_bytes(document)?),
+        document_after: ir::sha256_bytes(bytes),
         progress: Progress {
             phase: "prepared".into(),
             entries: BTreeMap::new(),
         },
         intent: String::new(),
         progress_hash: String::new(),
+        transaction: workspace::transaction_token(),
+        checkpointed: false,
     };
     if entry.review_destination().is_some() {
-        entry.schema = 3;
+        entry.schema = 5;
         let backup = locations(&entry, REVIEW_ENTRY)?.2;
         if exists(&backup)? {
             return Err(bad("review recovery data already exists; recover it first"));
@@ -187,14 +271,14 @@ pub fn write_for_generation(
         entry.previous.insert(name.clone(), batch::digest(&target)?);
     }
     entry.intent = intent(&entry)?;
-    entry.progress_hash = ir::sha256_bytes(ir::dumps(&entry.progress)?.as_bytes());
+    entry.progress_hash = progress_hash(&entry)?;
     validate(&entry)?;
     input_problem(&entry)?;
     check_files(&entry)?;
-    persist(doc_path, &mut entry)?;
+    persist(doc_path, &entry)?;
     Ok(entry)
 }
-pub fn clear(doc_path: &Path) -> Result<(), IrError> {
+fn clear(doc_path: &Path) -> Result<(), IrError> {
     unlink(&path_for(doc_path)?)
 }
 pub fn read(doc_path: &Path) -> Result<Option<Journal>, IrError> {
@@ -205,12 +289,25 @@ pub fn read(doc_path: &Path) -> Result<Option<Journal>, IrError> {
     if !fs::symlink_metadata(&path)?.is_file() {
         return Err(bad("journal is not a regular file"));
     }
-    let record = serde_json::from_slice(&fs::read(path)?)?;
+    let mut record: Journal = serde_json::from_slice(&fs::read(path)?)?;
+    validate(&record)?;
+    if !record.transaction.is_empty() {
+        if let Some(checkpoint) = read_checkpoint(doc_path, &record.intent)? {
+            if !matches!(record.progress.phase.as_str(), "committed" | "restored") {
+                record.progress = checkpoint.progress;
+                record.progress_hash = checkpoint.hash;
+            }
+        } else if record.checkpointed {
+            return Err(bad("publication checkpoint is missing"));
+        }
+        validate(&record)?;
+    }
     Ok(Some(record))
 }
 pub fn validate(record: &Journal) -> Result<(), IrError> {
     let review = record.review_destination();
-    let expected_schema = if review.is_some() { 3 } else { 2 };
+    let expected_schema =
+        if record.transaction.is_empty() { 2 } else { 4 } + u32::from(review.is_some());
     if record.schema != expected_schema
         || review.is_some() != record.published.contains_key(REVIEW_ENTRY)
         || review.is_some_and(|path| {
@@ -263,11 +360,19 @@ pub fn validate(record: &Journal) -> Result<(), IrError> {
     let phase = |state: &str| {
         matches!(
             state,
-            "prepared" | "backing-up" | "backed-up" | "promoted" | "published"
+            "prepared"
+                | "backing-up"
+                | "backed-up"
+                | "promoted"
+                | "published"
+                | "rolling-back"
+                | "committed"
+                | "restored"
         )
     };
     if record.intent != intent(record)?
-        || record.progress_hash != ir::sha256_bytes(ir::dumps(&record.progress)?.as_bytes())
+        || record.progress_hash != progress_hash(record)?
+        || (!record.transaction.is_empty() && record.progress.entries.len() > 1)
         || !phase(&record.progress.phase)
         || record
             .progress
@@ -384,8 +489,18 @@ pub fn verifies(doc_path: &Path, record: &Journal) -> Result<(), IrError> {
     }
     Ok(())
 }
-pub fn promote(doc_path: &Path, record: &mut Journal) -> Result<(), IrError> {
+fn current_journal(doc_path: &Path, record: &Journal) -> Result<Journal, IrError> {
     validate(record)?;
+    read(doc_path)?
+        .filter(|current| current.intent == record.intent)
+        .ok_or_else(|| bad("publication journal ownership changed"))
+}
+
+pub fn promote(doc_path: &Path, record: &mut Journal) -> Result<(), IrError> {
+    *record = current_journal(doc_path, record)?;
+    if matches!(record.progress.phase.as_str(), "rolling-back" | "restored") {
+        return Err(bad("the publication is rolling back"));
+    }
     input_problem(record)?;
     check_files(record)?;
     let current = ir::sha256_file(doc_path)?;
@@ -426,15 +541,49 @@ fn progress(
     state: &str,
     name: Option<&str>,
 ) -> Result<(), IrError> {
-    record.progress.phase = state.into();
+    let mut next = record.progress.clone();
+    next.phase = state.into();
     if let Some(name) = name {
-        record.progress.entries.insert(name.into(), state.into());
+        if !record.transaction.is_empty() {
+            next.entries.clear();
+        }
+        next.entries.insert(name.into(), state.into());
     }
-    persist(doc_path, record)
+    let hash = hash_progress(record, &next)?;
+    if !record.transaction.is_empty() {
+        let _ = read_checkpoint(doc_path, &record.intent)?;
+        let checkpoint = Checkpoint {
+            intent: record.intent.clone(),
+            progress: next.clone(),
+            hash: hash.clone(),
+        };
+        let bytes = ir::json_bytes(&checkpoint)?;
+        if bytes.len() as u64 > PROGRESS_LIMIT {
+            return Err(bad("publication checkpoint is too large"));
+        }
+        write_record(&checkpoint_path(doc_path)?, &bytes)?;
+    }
+    if !record.checkpointed {
+        let mut durable = record.clone();
+        durable.checkpointed = !record.transaction.is_empty();
+        durable.progress = next.clone();
+        durable.progress_hash = hash.clone();
+        persist(doc_path, &durable)?;
+        record.checkpointed = durable.checkpointed;
+    }
+    record.progress = next;
+    record.progress_hash = hash;
+    Ok(())
 }
-pub fn rollback(record: &Journal) -> Result<(), IrError> {
-    validate(record)?;
+pub fn rollback(doc_path: &Path, record: &mut Journal) -> Result<(), IrError> {
+    *record = current_journal(doc_path, record)?;
+    if record.progress.phase == "committed" {
+        return Err(bad("publication has already committed"));
+    }
     check_files(record)?;
+    if ir::sha256_file(doc_path)? != record.document {
+        return Err(bad("chapter changed before rollback"));
+    }
     for (name, old) in &record.previous {
         let (target, _, backup) = locations(record, name)?;
         if old.is_some() && batch::digest(&target)? != *old && batch::digest(&backup)? != *old {
@@ -442,6 +591,9 @@ pub fn rollback(record: &Journal) -> Result<(), IrError> {
                 "neither generation can be recovered; backups were preserved",
             ));
         }
+    }
+    if !matches!(record.progress.phase.as_str(), "rolling-back" | "restored") {
+        progress(doc_path, record, "rolling-back", None)?;
     }
     for (name, old) in record.previous.iter().rev() {
         let (target, _, backup) = locations(record, name)?;
@@ -457,7 +609,14 @@ pub fn rollback(record: &Journal) -> Result<(), IrError> {
     Ok(())
 }
 pub fn finish(doc_path: &Path, record: &Journal, committed: bool) -> Result<(), IrError> {
-    validate(record)?;
+    let record = &current_journal(doc_path, record)?;
+    if (committed && matches!(record.progress.phase.as_str(), "rolling-back" | "restored"))
+        || (!committed && record.progress.phase == "committed")
+    {
+        return Err(bad(
+            "publication progress disagrees with the requested outcome",
+        ));
+    }
     check_files(record)?;
     if committed {
         if ir::sha256_file(doc_path)? != record.document_after {
@@ -490,30 +649,67 @@ pub fn finish(doc_path: &Path, record: &Journal, committed: bool) -> Result<(), 
             fs::remove_dir(staged)?;
         }
     }
+    if !record.transaction.is_empty() {
+        let mut retired = record.clone();
+        retired.progress.phase = if committed { "committed" } else { "restored" }.into();
+        retired.checkpointed = false;
+        retired.progress_hash = progress_hash(&retired)?;
+        persist(doc_path, &retired)?;
+        if read_checkpoint(doc_path, &record.intent)?.is_some() {
+            unlink(&checkpoint_path(doc_path)?)?;
+        }
+    }
     clear(doc_path)
 }
 pub fn resume(doc_path: &Path, record: &mut Journal) -> Result<Recovery, IrError> {
-    validate(record)?;
-    input_problem(record)?;
+    *record = current_journal(doc_path, record)?;
     check_files(record)?;
     let current = ir::sha256_file(doc_path)?;
     if current != record.document && current != record.document_after {
         return Err(bad("the document has changed since this export ran"));
     }
+    if matches!(record.progress.phase.as_str(), "rolling-back" | "restored") {
+        rollback(doc_path, record)?;
+        finish(doc_path, record, false)?;
+        return Ok(Recovery::RolledBack);
+    }
+    input_problem(record)?;
     // A repeated export can add or restore a companion without changing the chapter.
     // In that case only the recorded progress distinguishes staging from publication.
     if (current == record.document_after && current != record.document)
-        || record.progress.phase == "published"
+        || matches!(record.progress.phase.as_str(), "published" | "committed")
     {
-        verifies(doc_path, record)?;
-        return Ok(Recovery::Published);
+        match verifies(doc_path, record) {
+            Ok(()) => return Ok(Recovery::Published),
+            Err(error)
+                if !record.transaction.is_empty()
+                    || record.progress.phase != "published"
+                    || current != record.document =>
+            {
+                return Err(error);
+            }
+            Err(_) => {
+                for (name, old) in &record.previous {
+                    let (_, _, backup) = locations(record, name)?;
+                    if old.is_some()
+                        && old.as_ref() != record.published.get(name)
+                        && batch::digest(&backup)? != *old
+                    {
+                        return Err(bad("legacy rollback cannot prove its backups"));
+                    }
+                }
+                rollback(doc_path, record)?;
+                finish(doc_path, record, false)?;
+                return Ok(Recovery::RolledBack);
+            }
+        }
     }
     for (name, wanted) in &record.published {
         let (target, staged, _) = locations(record, name)?;
         if batch::digest(&target)?.as_ref() != Some(wanted)
             && batch::digest(&staged)?.as_ref() != Some(wanted)
         {
-            rollback(record)?;
+            rollback(doc_path, record)?;
             finish(doc_path, record, false)?;
             return Ok(Recovery::RolledBack);
         }
@@ -535,6 +731,14 @@ pub fn reject(doc_path: &Path, reason: &str) -> Result<PathBuf, IrError> {
         let kept = workspace::suffix(doc_path, &format!("{CONFLICT_SUFFIX}-{index:02}.json"))?;
         if !exists(&kept)? {
             ir::write_bytes(&kept, &ir::json_bytes(&raw)?)?;
+            if exists(&checkpoint_path(doc_path)?)? {
+                let record: Journal = serde_json::from_slice(&bytes)?;
+                validate(&record)?;
+                if read_checkpoint(doc_path, &record.intent)?.is_some() {
+                    let kept_progress = workspace::suffix(&kept, PROGRESS_SUFFIX)?;
+                    fs::rename(checkpoint_path(doc_path)?, kept_progress)?;
+                }
+            }
             clear(doc_path)?;
             return Ok(kept);
         }
@@ -543,3 +747,6 @@ pub fn reject(doc_path: &Path, reason: &str) -> Result<PathBuf, IrError> {
         "recovery conflict archive is full; preserve and inspect it",
     ))
 }
+
+#[cfg(test)]
+mod tests;

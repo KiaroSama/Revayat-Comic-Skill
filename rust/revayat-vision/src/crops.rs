@@ -12,6 +12,7 @@ const MAX_CROP_SIDE: u32 = 1100;
 const MAX_SHEET_HEIGHT: u32 = 4200;
 const GUTTER: u32 = 14;
 const LABEL_WIDTH: u32 = 190;
+const MAX_LABEL_GUTTER: u32 = 560;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CropRegion {
@@ -27,22 +28,13 @@ pub struct Overview {
     pub scale: f64,
 }
 
-fn label(
-    canvas: &mut RgbImage,
-    shaper: &mut Shaper,
-    s: &str,
-    x: u32,
-    y: u32,
-    size: f32,
-    color: [u8; 3],
-) -> Result<()> {
-    let line = shaper.draw(s, size, Weight::MEDIUM)?;
-    if x.saturating_add(line.pixels.width()) <= canvas.width()
-        && y.saturating_add(line.pixels.height()) <= canvas.height()
-    {
-        typestyle::paint(canvas, &line.pixels, x, y, color, 255);
+fn label(shaper: &mut Shaper, text: &str, size: f32) -> Result<image::GrayImage> {
+    if text.len() > 512 || text.contains(['\n', '\r']) {
+        return Err(VisionError::invalid(
+            "crop label must fit a single bounded line",
+        ));
     }
-    Ok(())
+    Ok(shaper.draw(text, size, Weight::MEDIUM)?.pixels)
 }
 
 fn color(kind: &str) -> Rgb<u8> {
@@ -97,15 +89,20 @@ pub fn render_overview(page: &RgbImage, regions: &[CropRegion]) -> Result<Overvi
         ])
         .clip(image.width(), image.height());
         frame(&mut image, projected, color(&r.kind));
-        label(
+        let label = label(&mut shaper, &r.id, 12.0)?;
+        let max_x = image.width().checked_sub(label.width());
+        let max_y = image.height().checked_sub(label.height());
+        let (Some(max_x), Some(max_y)) = (max_x, max_y) else {
+            return Err(VisionError::invalid("crop ID cannot fit on the overview"));
+        };
+        typestyle::paint(
             &mut image,
-            &mut shaper,
-            &r.id,
-            projected.x(),
-            projected.y().saturating_sub(13),
-            12.0,
+            &label,
+            projected.x().min(max_x),
+            projected.y().saturating_sub(13).min(max_y),
             color(&r.kind).0,
-        )?;
+            255,
+        );
     }
     Ok(Overview { image, scale })
 }
@@ -138,24 +135,35 @@ pub fn crop_for(page: &RgbImage, region: &CropRegion) -> Result<RgbImage> {
 }
 
 pub fn render_sheets(page: &RgbImage, regions: &[CropRegion]) -> Result<Vec<RgbImage>> {
+    render_sheets_with_crops(page, regions, |_, _| Ok(()), std::convert::identity)
+}
+
+/// Save or inspect each prepared crop before its sheet row is assembled.
+pub fn render_sheets_with_crops<E>(
+    page: &RgbImage,
+    regions: &[CropRegion],
+    mut prepared: impl FnMut(usize, &RgbImage) -> std::result::Result<(), E>,
+    map_error: impl Fn(VisionError) -> E,
+) -> std::result::Result<Vec<RgbImage>, E> {
     if regions.is_empty() {
         return Ok(Vec::new());
     }
     let mut sheets = Vec::new();
     let mut rows = Vec::new();
     let mut used = GUTTER;
-    let mut shaper = Shaper::new()?;
-    for region in regions {
-        let crop = crop_for(page, region)?;
+    let mut shaper = Shaper::new().map_err(&map_error)?;
+    for (index, region) in regions.iter().enumerate() {
+        let crop = crop_for(page, region).map_err(&map_error)?;
+        prepared(index, &crop)?;
         let row = crop.height().max(64) + GUTTER;
         if used + row > MAX_SHEET_HEIGHT && !rows.is_empty() {
-            sheets.push(compose(std::mem::take(&mut rows), used, &mut shaper)?);
+            sheets.push(compose(std::mem::take(&mut rows), used, &mut shaper).map_err(&map_error)?);
             used = GUTTER;
         }
         rows.push((region, crop));
         used += row;
     }
-    sheets.push(compose(rows, used, &mut shaper)?);
+    sheets.push(compose(rows, used, &mut shaper).map_err(&map_error)?);
     Ok(sheets)
 }
 
@@ -169,37 +177,50 @@ fn compose(
         .map(|(_, c)| c.width())
         .max()
         .ok_or_else(|| VisionError::invalid("empty crop sheet"))?;
-    let mut out =
-        RgbImage::from_pixel(max + LABEL_WIDTH + GUTTER * 2, height, Rgb([250, 250, 248]));
+    let labels = rows
+        .iter()
+        .map(|(region, _)| {
+            let [x, y, w, h] = region.bounds.0;
+            Ok([
+                label(shaper, &region.id, 15.0)?,
+                label(shaper, &region.kind, 13.0)?,
+                label(shaper, &format!("{x} {y} {w} {h}"), 13.0)?,
+            ])
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let gutter = labels
+        .iter()
+        .flatten()
+        .map(|label| 22 + label.width())
+        .max()
+        .unwrap_or(0)
+        .max(LABEL_WIDTH);
+    if gutter > MAX_LABEL_GUTTER {
+        return Err(VisionError::invalid(
+            "crop ID or kind exceeds the sheet label gutter",
+        ));
+    }
+    let mut out = RgbImage::from_pixel(max + gutter + GUTTER * 2, height, Rgb([250, 250, 248]));
     let mut y = GUTTER;
-    for (region, crop) in rows {
-        let x = LABEL_WIDTH + GUTTER;
+    for ((region, crop), labels) in rows.into_iter().zip(labels) {
+        let x = gutter + GUTTER;
         imageops::replace(&mut out, &crop, i64::from(x), i64::from(y));
         frame(
             &mut out,
             Rect([x - 1, y - 1, crop.width() + 2, crop.height() + 2]),
             Rgb([196, 196, 190]),
         );
-        label(&mut out, shaper, &region.id, 22, y + 4, 15.0, [20; 3])?;
-        label(
-            &mut out,
-            shaper,
-            &region.kind,
-            22,
-            y + 21,
-            13.0,
-            color(&region.kind).0,
-        )?;
-        let [x0, y0, w, h] = region.bounds.0;
-        label(
-            &mut out,
-            shaper,
-            &format!("{x0} {y0} {w} {h}"),
-            22,
-            y + 38,
-            13.0,
-            [90; 3],
-        )?;
+        for ((label, offset), color) in
+            labels
+                .iter()
+                .zip([4, 21, 38])
+                .zip([[20; 3], color(&region.kind).0, [90; 3]])
+        {
+            if offset + label.height() > crop.height().max(64) {
+                return Err(VisionError::invalid("crop label exceeds its sheet row"));
+            }
+            typestyle::paint(&mut out, label, 22, y + offset, color, 255);
+        }
         y += crop.height().max(64) + GUTTER;
     }
     Ok(out)

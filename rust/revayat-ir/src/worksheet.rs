@@ -1,5 +1,5 @@
 pub use crate::replies::{Block, Reply, parse_worksheet as parse};
-use crate::replies::{apply, field_lines, reply_digest};
+use crate::replies::{apply, field_lines, reply_digest, restamp};
 mod reply_files;
 use crate::worksheet_paths::worksheet_folder;
 use crate::{
@@ -126,6 +126,9 @@ fn render_page(doc: &ComicDocument, page: &PageRecord, glossary: &str) -> String
             "\n@@ {} {} {}",
             region.id, region.kind, region.orientation
         );
+        if region.detector == "free" && region.confidence < 0.5 {
+            text.push_str("# LOW CONFIDENCE: review this detection against the source.\n");
+        }
         text.push_str(&field_lines("src", &region.source_text));
         text.push_str(&field_lines("fa", &region.target_text));
         for (field, value) in [
@@ -381,6 +384,51 @@ fn check_protected_japanese(
     Ok(())
 }
 
+fn block_region<'a>(page: &'a PageRecord, block: &Block) -> Option<&'a RegionRecord> {
+    page.regions.iter().find(|region| {
+        block
+            .id
+            .strip_prefix('+')
+            .map_or(region.id == block.id, |slug| {
+                region.extra.get("added_as").and_then(Value::as_str) == Some(slug)
+            })
+    })
+}
+
+fn matches_reply_path(receipt: &Value, path: &Path) -> bool {
+    receipt["path"]
+        .as_str()
+        .map(Path::new)
+        .filter(|saved| saved.is_absolute())
+        .is_some_and(|saved| {
+            saved == path
+                || fs::canonicalize(saved)
+                    .is_ok_and(|saved| fs::canonicalize(path).is_ok_and(|current| current == saved))
+        })
+}
+
+fn stamp_reply(
+    raw: &str,
+    reply: &Reply,
+    page: &PageRecord,
+    geometry: &str,
+    content: &str,
+) -> String {
+    let reviews = reply
+        .blocks
+        .iter()
+        .filter_map(|block| {
+            block.value("reviewed")?;
+            let region = block_region(page, block)?;
+            Some((
+                block.id.clone(),
+                crate::review::carried_acknowledgements(region),
+            ))
+        })
+        .collect();
+    restamp(raw, geometry, content, &reviews)
+}
+
 pub fn status(doc_path: &Path, worksheets: Option<&Path>) -> Result<WorksheetStatus, IrError> {
     status_selected(doc_path, worksheets, None)
 }
@@ -390,6 +438,7 @@ pub fn status_selected(
     worksheets: Option<&Path>,
     selection: Option<&[String]>,
 ) -> Result<WorksheetStatus, IrError> {
+    let doc_path = &fs::canonicalize(doc_path)?;
     let doc = ir::load_doc(doc_path)?;
     let folder = worksheet_folder(doc_path, &doc, worksheets);
     let mut result = WorksheetStatus::default();
@@ -420,6 +469,7 @@ pub fn build_document(
     pages: Option<&[String]>,
     force: bool,
 ) -> Result<Vec<PathBuf>, IrError> {
+    let doc_path = &fs::canonicalize(doc_path)?;
     let claim = workspace::workspace_lock(ir::doc_dir(doc_path), "worksheet")?;
     let mut loaded = workspace::LoadedDocument::open(doc_path)?;
     let doc = &loaded.document;
@@ -459,6 +509,7 @@ pub fn merge_document(
     selection: Option<&[String]>,
     force: bool,
 ) -> Result<Vec<String>, IrError> {
+    let doc_path = &fs::canonicalize(doc_path)?;
     let claim = workspace::workspace_lock(ir::doc_dir(doc_path), "merge")?;
     let mut loaded = workspace::LoadedDocument::open(doc_path)?;
     let doc = &mut loaded.document;
@@ -498,19 +549,33 @@ pub fn merge_document(
         addresses(&reply, page)?;
         for block in &reply.blocks {
             crate::replies::validate(block)?;
+            let stored = block_region(page, block).map_or("", |region| &region.source_text);
+            let proposed = block.value("src").unwrap_or(stored);
+            let protected = |source| {
+                ir::foreign_script_guard(source_lang.as_deref(), source)
+                    == ir::ForeignScriptGuard::ProtectedJapanese
+            };
+            let target = ["fa", "fa_full"].iter().any(|field| {
+                block
+                    .value(field)
+                    .is_some_and(|text| !text.trim().is_empty())
+            });
+            if protected(stored)
+                && (proposed.trim().is_empty()
+                    || target
+                    || block.affirmative("erase")
+                    || (proposed != stored
+                        && !block.affirmative("keep")
+                        && !block.affirmative("drop")))
+            {
+                return Err(protected_japanese_error(&block.id));
+            }
             // These actions clear targets before the persisted region is checked.
             if ["keep", "drop", "erase"]
                 .iter()
                 .any(|action| block.affirmative(action))
-                && ir::foreign_script_guard(
-                    source_lang.as_deref(),
-                    block.value("src").unwrap_or_default(),
-                ) == ir::ForeignScriptGuard::ProtectedJapanese
-                && ["fa", "fa_full"].iter().any(|field| {
-                    block
-                        .value(field)
-                        .is_some_and(|text| !text.trim().is_empty())
-                })
+                && protected(proposed)
+                && target
             {
                 return Err(protected_japanese_error(&block.id));
             }
@@ -518,6 +583,22 @@ pub fn merge_document(
         let digest = reply_digest(&reply)?;
         let before = ir::page_fingerprint(page);
         let content_before = content_fingerprint(page);
+        if let Some(receipt) = page.extra.get("worksheet_receipt")
+            && receipt.get("input_digest").and_then(Value::as_str) == Some(&digest)
+            && receipt["raw"] == ir::sha256_bytes(raw.as_bytes())
+            && matches_reply_path(receipt, &path)
+            && receipt["after"] == before
+            && receipt["content_after"] == content_before
+        {
+            let stamped = stamp_reply(&raw, &reply, page, &before, &content_before);
+            let stamped_reply = parse(&stamped)?;
+            let stamped_digest = reply_digest(&stamped_reply)?;
+            if already_applied(page, &stamped_reply, &stamped_digest) {
+                check_protected_japanese(page, source_lang.as_deref(), &policy)?;
+                files.queue_stamped(path, raw, Some(stamped));
+                continue;
+            }
+        }
         if already_applied(page, &reply, &digest) {
             check_protected_japanese(page, source_lang.as_deref(), &policy)?;
             if check_stamp(&reply, page, Some(&stamp)).is_err() || missing_saved_stamp(page, &reply)
@@ -532,7 +613,7 @@ pub fn merge_document(
                         .is_some_and(|content| content != &content_before)
                     || receipt["raw"] != ir::sha256_bytes(raw.as_bytes())
                     || receipt["digest"] != digest
-                    || receipt["path"] != json!(std::path::absolute(&path)?)
+                    || !matches_reply_path(receipt, &path)
                     || receipt
                         .get("accepted")
                         .or_else(|| receipt.get("before"))
@@ -549,6 +630,21 @@ pub fn merge_document(
                 files.queue(path, raw, None);
             }
             continue;
+        }
+        if missing_saved_stamp(page, &reply)
+            && reply.blocks.iter().any(|block| {
+                block
+                    .value("reviewed")
+                    .is_some_and(review::has_unbound_approval)
+            })
+        {
+            return Err(IrError::refused(
+                "stale-worksheets",
+                format!(
+                    "{}: rebuild the worksheet before reapproving changed words",
+                    page.id
+                ),
+            ));
         }
         if !force
             && reply.content_fingerprint.is_none()
@@ -571,16 +667,21 @@ pub fn merge_document(
         check_protected_japanese(page, source_lang.as_deref(), &policy)?;
         let after = ir::page_fingerprint(page);
         let content_after = content_fingerprint(page);
+        let stamped = stamp_reply(&raw, &reply, page, &after, &content_after);
+        let stamped_digest = reply_digest(&parse(&stamped)?)?;
+        page.extra
+            .insert("worksheet_digest".into(), json!(stamped_digest));
         page.extra.insert(
             "worksheet_receipt".into(),
             json!({
                 "path":std::path::absolute(&path)?, "raw":ir::sha256_bytes(raw.as_bytes()),
-                "before":before, "after":after, "accepted":reply.fingerprint, "digest":digest,
+                "before":before, "after":after, "accepted":reply.fingerprint,
+                "input_digest":digest, "digest":stamped_digest,
                 "content_after":content_after, "accepted_content":reply.content_fingerprint,
             }),
         );
         changed.push(page.id.clone());
-        files.queue(path, raw, Some((after, content_after)));
+        files.queue_stamped(path, raw, Some(stamped));
     }
     let mut save = !changed.is_empty();
     if worksheets.is_some() && !selected.is_empty() {
@@ -611,6 +712,7 @@ pub fn reconcile_document(
             "reconciliation requires explicit page IDs",
         ));
     }
+    let doc_path = &fs::canonicalize(doc_path)?;
     let _claim = workspace::workspace_lock(ir::doc_dir(doc_path), "reconcile")?;
     let doc = ir::load_doc(doc_path)?;
     let folder = worksheet_folder(doc_path, &doc, worksheets);

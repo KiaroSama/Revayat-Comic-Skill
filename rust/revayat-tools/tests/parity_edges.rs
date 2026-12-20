@@ -9,6 +9,88 @@ use serde_json::{Value, json};
 
 struct NoStages;
 
+#[test]
+fn crlf_literals_contract() -> Result<(), Box<dyn std::error::Error>> {
+    for indent in ["    ", "\t"] {
+        for ending in ["", "\n", "\r\n"] {
+            let trailing = if ending.is_empty() {
+                ""
+            } else {
+                "اين كتاب چيست?"
+            };
+            let input = format!("اين همان كتاب است.\n{indent}echo ي 42{ending}{trailing}");
+            let fixed = voice::lint_persian(&input, voice::Digits::Persian, false)?.fixed;
+            assert!(fixed.starts_with("این همان کتاب است.\n"));
+            assert!(fixed.contains(&format!("{indent}\u{2067}echo ي 42\u{2069}{ending}")));
+            if !ending.is_empty() {
+                assert!(fixed.ends_with("این کتاب چیست؟"));
+            }
+            assert_eq!(
+                voice::lint_persian(&fixed, voice::Digits::Persian, false)?.fixed,
+                fixed
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn voice_mixed_contract() -> Result<(), Box<dyn std::error::Error>> {
+    let english = "Which one? Apples, oranges; pears.";
+    let mixed = "\"نسخهٔ beta\"";
+    let url = "https://example.test/path?q=one,two";
+    let source = format!(
+        "اين جمله دربارهٔ ميوه‌هاست و نام‌ همهٔ آن‌ها در اين فهرست آمده است: {english} او گفت {mixed} و سپس نامش را نوشت; عدد 12,5. {url}\nاو گفت \"سلام\", بعد پرسيد چه‌خبر?"
+    );
+    let report = voice::lint_persian(&source, voice::Digits::Persian, false)?;
+    for wanted in [
+        english,
+        mixed,
+        url,
+        "را نوشت؛",
+        "۱۲,۵",
+        "گفت «سلام»،",
+        "چه‌خبر؟",
+    ] {
+        assert!(
+            report.fixed.contains(wanted),
+            "{} missing from {}",
+            wanted,
+            report.fixed
+        );
+    }
+    assert_eq!(report.changed_lines, 2);
+    assert_eq!(
+        voice::lint_persian(&report.fixed, voice::Digits::Persian, false)?.changed_lines,
+        0
+    );
+    Ok(())
+}
+
+#[test]
+fn eval_unicode_contract() -> Result<(), Box<dyn std::error::Error>> {
+    let case: eval::EvalCase = serde_json::from_value(
+        json!({"id":"nd","must_preserve":{"numbers":["12","3:15","-1.25"]}}),
+    )?;
+    for equivalent in [
+        "۱۲ و ۳:۱۵ و −۱٫۲۵",
+        "１２ و ３:١۵ و -१.２۵",
+        "١٢ و ٣:١٥ و -١٫٢٥",
+    ] {
+        assert_eq!(
+            eval::check_preserved(&case, equivalent)?["numbers"]["ok"],
+            true
+        );
+    }
+    for distinct in ["Ⅻ و ３:۱۵:００ و 1.25", "v１２ و ۳:１５０ و -۱٫۵۲"] {
+        assert_eq!(
+            eval::check_preserved(&case, distinct)?["numbers"]["missing"],
+            json!(["12", "3:15", "-1.25"])
+        );
+    }
+    Ok(())
+}
+
 impl server::StageDispatcher for NoStages {
     fn descriptors(&self) -> &[server::StageDescriptor] {
         &[]

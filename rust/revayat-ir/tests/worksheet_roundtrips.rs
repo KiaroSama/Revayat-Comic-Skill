@@ -29,6 +29,135 @@ fn reply(page: &PageRecord) -> String {
 }
 
 #[test]
+fn bind_replayed_review_contract() -> Result<(), IrError> {
+    let tmp = tempfile::tempdir()?;
+    let doc = chapter(tmp.path())?;
+    let path = tmp.path().join("comic.json");
+    let file = tmp.path().join("worksheets/p0001.done.txt");
+    let raw = format!(
+        "{}\nreviewed: zwnj-review , quotation-review\nnote: keep this",
+        reply(&doc.pages[0])
+    )
+    .replace('\n', "\r\n");
+    ir::write_text(&file, &raw)?;
+    let merge = || worksheet::merge_document(&path, None, Some(&page_one()), false);
+    assert_eq!(merge()?, ["p0001"]);
+    let saved = fs::read(&path)?;
+    let stamped = fs::read_to_string(&file)?;
+    assert!(stamped.contains("@@ +new speech horizontal\r\n"));
+    assert!(stamped.contains("reviewed: zwnj-review@"));
+    assert!(stamped.contains(" , quotation-review@"));
+    assert!(stamped.ends_with("\r\nnote: keep this"));
+    assert!(merge()?.is_empty());
+    ir::write_text(&file, &raw.replace("fa: سلام", "fa: درود"))?;
+    assert_eq!(merge().unwrap_err().code(), "stale-worksheets");
+    assert_eq!(fs::read(&path)?, saved);
+    ir::write_text(&file, &raw)?;
+    assert!(merge()?.is_empty());
+    assert_eq!(fs::read(&path)?, saved);
+    assert_eq!(fs::read_to_string(&file)?, stamped);
+    ir::write_text(&file, &stamped.replace("fa: سلام", "fa: درود"))?;
+    assert_eq!(merge()?, ["p0001"]);
+    let revised = ir::load_doc(&path)?;
+    assert!(!revayat_ir::review::settled(
+        &revised.pages[0].regions[0],
+        "zwnj-review"
+    ));
+    let fresh = fs::read_to_string(&file)?;
+    let old = fresh
+        .lines()
+        .find(|line| line.starts_with("reviewed:"))
+        .ok_or_else(|| IrError::refused("fixture", "missing reviewed"))?;
+    ir::write_text(&file, &fresh.replace(old, "reviewed: zwnj-review"))?;
+    assert_eq!(merge()?, ["p0001"]);
+    assert!(revayat_ir::review::settled(
+        &ir::load_doc(&path)?.pages[0].regions[0],
+        "zwnj-review"
+    ));
+    Ok(())
+}
+
+#[test]
+fn low_confidence_contract() -> Result<(), IrError> {
+    let mut doc = ComicDocument::default();
+    let mut page = PageRecord {
+        id: "p0001".into(),
+        width: 64,
+        height: 64,
+        ..Default::default()
+    };
+    for (id, kind, detector, confidence) in [
+        ("free", "sfx", "free", 0.35),
+        ("speech", "speech", "speech", 0.85),
+        ("added", "sfx", "worksheet", 0.35),
+    ] {
+        let mut region = ir::new_region(
+            id,
+            [1., 2., 10., 10.],
+            kind,
+            "horizontal",
+            detector,
+            confidence,
+        )?;
+        region.source_text = "Hello".into();
+        region.target_text = "سلام".into();
+        page.regions.push(region);
+    }
+    doc.pages.push(page);
+    let draft = worksheet::page_worksheet(&doc, &doc.pages[0])?;
+    let cue = "# LOW CONFIDENCE: review this detection against the source.\n";
+    assert!(draft.contains(&format!("@@ free sfx horizontal\n{cue}")));
+    assert_eq!(draft.matches(cue).count(), 1);
+    let reply = worksheet::parse(&draft)?;
+    let old = worksheet::parse(&draft.replace(cue, ""))?;
+    assert_eq!(reply, old);
+    assert_eq!(replies::reply_digest(&reply)?, replies::reply_digest(&old)?);
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn canonical_chapter_contract() -> Result<(), IrError> {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path().join("chapter");
+    fs::create_dir(&root)?;
+    let doc = chapter(&root)?;
+    let path = root.join("comic.json");
+    let alias = tmp.path().join("alias.json");
+    std::os::unix::fs::symlink(&path, &alias)?;
+    let claim = revayat_ir::workspace::workspace_lock(&root, "test")?;
+    assert_eq!(
+        worksheet::build_document(&alias, None, Some(&page_one()), false)
+            .unwrap_err()
+            .code(),
+        "workspace_busy"
+    );
+    drop(claim);
+    let draft = worksheet::build_document(&alias, None, Some(&page_one()), false)?;
+    assert_eq!(
+        draft,
+        [fs::canonicalize(root.join("worksheets/p0001.txt"))?]
+    );
+    let file = root.join("worksheets/p0001.done.txt");
+    ir::write_text(&file, &reply(&doc.pages[0]))?;
+    assert_eq!(
+        worksheet::merge_document(&alias, None, Some(&page_one()), false)?,
+        ["p0001"]
+    );
+    assert_eq!(
+        worksheet::reconcile_document(&alias, None, &page_one())?,
+        ["p0001"]
+    );
+    let entries = tmp.path().join("terms.json");
+    ir::write_text(&entries, r#"{"Hello": "سلام"}"#)?;
+    assert_eq!(revayat_ir::glossary::apply_file(&alias, &entries)?, 1);
+    assert!(alias.is_symlink());
+    assert!(ir::load_doc(&path)?.glossary["entries"]["Hello"].is_object());
+    assert!(!tmp.path().join("worksheets").exists());
+    Ok(())
+}
+
+#[test]
 fn status_validates_the_selection_before_reading_any_reply() -> Result<(), IrError> {
     let tmp = tempfile::tempdir()?;
     let doc = chapter(tmp.path())?;

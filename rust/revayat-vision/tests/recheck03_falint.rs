@@ -111,3 +111,25 @@ fn compact_scientific_ranges_keep_both_numeric_endpoints() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn script_lint_contract() -> Result<()> {
+    let script_codes = |text, reviewed: &[&str]| -> Result<Vec<String>> {
+        Ok(falint::lint_acknowledged(text, reviewed, None)?
+            .into_iter()
+            .map(|issue| issue.code)
+            .filter(|code| matches!(code.as_str(), "untranslated" | "source-script-left"))
+            .collect())
+    };
+    assert_eq!(script_codes("Привет", &[])?, ["untranslated"]);
+    for text in ["𠀀", "ｶﾅ"] {
+        assert_eq!(
+            script_codes(text, &[])?,
+            ["source-script-left", "untranslated"]
+        );
+    }
+    assert!(script_codes("سلام・دنیا", &[])?.is_empty());
+    assert!(script_codes("NASA", &["untranslated"])?.is_empty());
+    assert!(script_codes("https://example.test/Manga", &[])?.is_empty());
+    Ok(())
+}

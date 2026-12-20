@@ -32,3 +32,9 @@ cargo test --locked -p pixcore-rs
 Cargo builds an `rlib` linked into the standalone CLI. Crate tests exercise
 the Rust kernels directly; run `cargo test --workspace --locked` for artwork
 preservation and typesetting/QA integration.
+
+`cargo test --locked -p pixcore-rs gpu_dispatch_contract` checks dispatch geometry
+on CPU-only hosts. On a GPU host, set `REVAYAT_REQUIRE_GPU=1` and run
+`cargo test --locked -p pixcore-rs packed_pixel_parity -- --nocapture`.
+The parity run must report a GPU backend and match the CPU histogram across
+the dispatch row boundary.

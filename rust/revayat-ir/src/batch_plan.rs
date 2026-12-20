@@ -1,6 +1,6 @@
 use super::{
-    BatchItem, BatchPlan, bad, check_page, children, copy, digest, folder, owned, page_files, rel,
-    retarget, snapshot, stage_slice, write_manifest,
+    BatchItem, BatchPlan, bad, check_page, children, copy, digest, folder, font_files, owned,
+    page_files, rel, retarget, snapshot, stage_slice, worksheet_index, write_manifest,
 };
 use crate::{IrError, ir, workspace};
 use serde_json::json;
@@ -48,14 +48,21 @@ pub fn plan_shards(root: &Path, shards: usize, out: Option<&Path>) -> Result<Bat
     }
     let worksheets = folder(&root, &doc)?;
     let worksheet_name = rel(&root, &worksheets)?;
+    let frozen = snapshot(&root, &doc)?;
     let mut plan = BatchPlan {
         mode: "shards".into(),
         source: root.clone(),
         workers: shards,
         items: vec![],
-        snapshot: Some(snapshot(&root, &doc)?),
+        snapshot: Some(frozen.clone()),
     };
     prepare_folder(&out, |staging| {
+        let worksheet_index = worksheet_index(&worksheets)?;
+        let mut shared = font_files(&root, &doc)?;
+        let glossary_path = owned(&root, Path::new("glossary.json"))?;
+        if digest(&glossary_path)?.is_some() {
+            shared.insert(glossary_path);
+        }
         let mut start = 0;
         for number in 0..shards {
             let stop =
@@ -66,14 +73,13 @@ pub fn plan_shards(root: &Path, shards: usize, out: Option<&Path>) -> Result<Bat
             local.pages = doc.pages[start..stop].to_vec();
             for page in &mut local.pages {
                 check_page(page)?;
-                for path in page_files(&root, page, &worksheets, true)? {
-                    copy(&path, &shard.join(rel(&root, &path)?))?;
+                for path in page_files(&root, page, &worksheet_index, true)? {
+                    copy_frozen(&root, &shard, &path, &frozen.assets)?;
                 }
                 retarget(page, &out.join(&id).join(&worksheet_name));
             }
-            let glossary_path = owned(&root, Path::new("glossary.json"))?;
-            if digest(&glossary_path)?.is_some() {
-                copy(&glossary_path, &shard.join("glossary.json"))?;
+            for path in &shared {
+                copy_frozen(&root, &shard, path, &frozen.assets)?;
             }
             local.stages = stage_slice(
                 &doc.stages,
@@ -96,9 +102,30 @@ pub fn plan_shards(root: &Path, shards: usize, out: Option<&Path>) -> Result<Bat
             });
             start = stop;
         }
+        if snapshot(&root, &doc)? != frozen {
+            return Err(bad(
+                "snapshot_drift",
+                "chapter or assets changed while copying shards",
+            ));
+        }
         write_manifest(staging, &plan)
     })?;
     Ok(plan)
+}
+
+fn copy_frozen(
+    root: &Path,
+    shard: &Path,
+    from: &Path,
+    assets: &super::AssetSnapshot,
+) -> Result<(), IrError> {
+    let name = rel(root, from)?;
+    let to = shard.join(&name);
+    copy(from, &to)?;
+    if assets.get(&name).and_then(Option::as_ref) != digest(&to)?.as_ref() {
+        return Err(bad("snapshot_drift", from.display().to_string()));
+    }
+    Ok(())
 }
 pub fn plan_books(input: &Path, out: &Path, workers: Option<usize>) -> Result<BatchPlan, IrError> {
     let root = fs::canonicalize(input)?;

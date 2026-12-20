@@ -383,13 +383,18 @@ pub(crate) fn fit_region(
                         break;
                     }
                     let local_y = local_y as u32;
+                    let band = local_y - pad..local_y + ink.height() + pad;
+                    let required = ink.width() + 2 * pad;
                     let [left, right] = if let Some(spans) = &spans {
-                        let band = &spans
-                            [(local_y - pad) as usize..(local_y + ink.height() + pad) as usize];
-                        [
-                            band.iter().map(|s| s[0]).max().unwrap_or(0) as u32,
-                            band.iter().map(|s| s[1]).min().unwrap_or(0) as u32,
-                        ]
+                        let rows = &spans[band.start as usize..band.end as usize];
+                        let left = rows.iter().map(|s| s[0]).max().unwrap_or(0) as u32;
+                        let right = rows.iter().map(|s| s[1]).min().unwrap_or(0) as u32;
+                        if right.saturating_sub(left) >= required {
+                            [left, right]
+                        } else {
+                            mask.and_then(|mask| common_band_span(mask, band, required))
+                                .unwrap_or([0, 0])
+                        }
                     } else {
                         [0, bounds.width()]
                     };
@@ -471,6 +476,25 @@ pub(crate) fn fit_region(
         }
     }
     Ok(None)
+}
+
+fn common_band_span(
+    mask: &GrayImage,
+    band: std::ops::Range<u32>,
+    minimum: u32,
+) -> Option<[u32; 2]> {
+    let mut start = 0;
+    let mut best = [0, 0];
+    for x in 0..=mask.width() {
+        if x < mask.width() && band.clone().all(|y| mask.get_pixel(x, y)[0] != 0) {
+            continue;
+        }
+        if x - start > best[1] - best[0] {
+            best = [start, x];
+        }
+        start = x + 1;
+    }
+    (best[1] - best[0] >= minimum).then_some(best)
 }
 
 fn brush_blocked(
@@ -705,4 +729,20 @@ mod tests {
         assert_ne!(moved.bounds.y(), first.bounds.y());
         Ok(())
     }
+}
+
+#[test]
+fn band_fit_contract() {
+    use image::Luma;
+
+    let mask = GrayImage::from_fn(180, 12, |x, y| {
+        let common = (71..111).contains(&x);
+        let wider = if y % 2 == 0 { x < 70 } else { x > 111 };
+        Luma([u8::from(common || wider) * 255])
+    });
+    assert_eq!(common_band_span(&mask, 2..9, 40), Some([71, 111]));
+    assert_eq!(common_band_span(&mask, 2..9, 41), None);
+    let mut notched = mask;
+    notched.put_pixel(90, 5, Luma([0]));
+    assert_eq!(common_band_span(&notched, 2..9, 26), None);
 }

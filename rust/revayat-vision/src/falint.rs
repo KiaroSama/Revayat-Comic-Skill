@@ -69,8 +69,9 @@ fn regex<T, E: std::fmt::Display>(input: &std::result::Result<T, E>) -> Result<&
 pub fn has_persian(text: &str) -> bool {
     text.chars().any(persian)
 }
+
 fn persian(c: char) -> bool {
-    matches!(c,'ء'..='غ'|'ف'..='ي'|'ٮ'..='ۓ'|'ۺ'..='ۿ')
+    matches!(c, 'ء'..='غ' | 'ف'..='ي' | 'ٮ'..='ۓ' | 'ۺ'..='ۿ')
 }
 
 fn parts<'a>(text: &'a str, expression: &Fancy) -> Result<Vec<(bool, &'a str)>> {
@@ -290,11 +291,15 @@ fn lint_inner(
             "Arabic letter variants or digits outside the selected style remain",
         );
     }
-    let (opens, closes) = (visible.matches('«').count(), visible.matches('»').count());
-    if opens != closes {
+    let depth = visible.chars().try_fold(0usize, |depth, ch| match ch {
+        '«' => depth.checked_add(1),
+        '»' => depth.checked_sub(1),
+        _ => Some(depth),
+    });
+    if depth != Some(0) {
         note(
             "guillemets",
-            &format!("unbalanced Persian quotes: {opens} opening vs {closes} closing"),
+            "Persian quotation marks are unbalanced or out of order",
         );
     }
     if visible.contains(['"', '“', '”']) {
@@ -313,18 +318,12 @@ fn lint_inner(
         );
     }
     let addressless = without_addresses(text)?;
-    let (mut latin, mut fa, mut source) = (0, 0, 0);
-    for c in addressless.chars() {
-        if c.is_ascii_alphabetic() {
-            latin += 1;
-        } else if persian(c) {
-            fa += 1;
-        } else if matches!(c,'\u{3040}'..='\u{30ff}'|'\u{3400}'..='\u{9fff}'|'\u{ac00}'..='\u{d7af}'|'\u{ff66}'..='\u{ff9f}')
-        {
-            source += 1;
-        }
-    }
-    if latin as f64 > 0.35 * f64::from(latin + fa + source)
+    let scripts = revayat_ir::ir::script_counts(&addressless);
+    let latin = scripts["latin"];
+    let fa = scripts["arabic"];
+    let source = scripts["han"] + scripts["hiragana"] + scripts["katakana"] + scripts["hangul"];
+    let letter_count: usize = scripts.values().sum();
+    if latin as f64 > 0.35 * letter_count as f64
         && let Some(m) = regex(&*LATIN)?.find(&addressless)
     {
         note(
@@ -341,7 +340,7 @@ fn lint_inner(
             &format!("{source} character(s) of the source script survive"),
         );
     }
-    if fa == 0 && latin + source > 0 {
+    if fa == 0 && letter_count > 0 {
         note("untranslated", "no Persian characters at all");
     }
     if regex(&*COLLISION)?.is_match(&addressless) {

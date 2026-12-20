@@ -132,6 +132,14 @@ pub fn run(
     result.filter(|_| !FAILED.load(Ordering::Relaxed))
 }
 
+const WORKGROUP_SIZE: u32 = 128;
+const GROUPS_PER_ROW: u32 = 32_768;
+
+fn dispatch_shape(items: u32) -> [u32; 2] {
+    let groups = items.div_ceil(WORKGROUP_SIZE);
+    [groups.min(GROUPS_PER_ROW), groups.div_ceil(GROUPS_PER_ROW)]
+}
+
 struct Gpu {
     device: w::Device,
     queue: w::Queue,
@@ -257,7 +265,7 @@ impl Gpu {
         };
         let reverse = (passes > 1).then(|| group(&output, &input));
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        let groups = items.div_ceil(128);
+        let [groups_x, groups_y] = dispatch_shape(items);
         for step in 0..passes {
             let bindings = if step % 2 == 0 {
                 &forward
@@ -267,7 +275,7 @@ impl Gpu {
             let mut pass = encoder.begin_compute_pass(&Default::default());
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, bindings, &[]);
-            pass.dispatch_workgroups(groups.min(32768), groups.div_ceil(32768), 1);
+            pass.dispatch_workgroups(groups_x, groups_y, 1);
         }
         let last = if passes % 2 == 1 { &output } else { &input };
         encoder.copy_buffer_to_buffer(last, 0, &read, 0, size);
@@ -290,6 +298,31 @@ impl Gpu {
 }
 
 #[test]
+fn gpu_dispatch_contract() {
+    for (items, requested) in [
+        (128, [1, 1]),
+        (129, [2, 1]),
+        (4_194_303, [32_768, 1]),
+        (4_194_304, [32_768, 1]),
+        (4_194_305, [32_768, 2]),
+    ] {
+        assert_eq!(dispatch_shape(items), requested);
+        let [x, y] = requested;
+        let width = x * WORKGROUP_SIZE;
+        let stride = GROUPS_PER_ROW * WORKGROUP_SIZE;
+        let mut covered = 0;
+        for row in 0..y {
+            assert_eq!(row * stride, covered);
+            covered += width.min(items - covered);
+        }
+        assert_eq!(covered, items);
+        assert!(width * y - covered < stride);
+    }
+    assert!(include_str!("pixels.wgsl").contains("@workgroup_size(128)"));
+    assert!(include_str!("pixels.wgsl").contains("id.x+id.y*(32768u*128u)"));
+}
+
+#[test]
 fn packed_pixel_parity() {
     use Kernel::*;
     let started = std::time::Instant::now();
@@ -298,6 +331,17 @@ fn packed_pixel_parity() {
     if device["backend"] == "cpu" {
         assert!(std::env::var_os("REVAYAT_REQUIRE_GPU").is_none());
         return;
+    }
+    if std::env::var_os("REVAYAT_REQUIRE_GPU").is_some() {
+        let count = 4_194_305;
+        let input: Vec<u8> = (0..count).map(|pixel| (pixel % 251) as u8).collect();
+        let mut expected = [0u32; 256];
+        for &value in &input {
+            expected[value as usize] += 1;
+        }
+        let actual = run(Histogram, count, &input, &[], &[], 0)
+            .expect("GPU dispatch reached the adapter but failed across the row boundary");
+        assert_eq!(actual, expected.map(u32::to_le_bytes).concat());
     }
     let width = 257;
     let len = width * 259;

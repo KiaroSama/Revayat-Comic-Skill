@@ -5,7 +5,7 @@ use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::time::Duration;
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use image::ImageFormat;
+use image::{GrayImage, ImageFormat, Rgb, RgbImage, Rgba, RgbaImage};
 use serde_json::{Map, Value, json};
 use ureq::config::Config;
 use ureq::http::{HeaderValue, Uri, header::AUTHORIZATION};
@@ -187,6 +187,15 @@ impl ProviderClient {
         if !status.is_success() {
             return Err(ProviderError::Status(status.as_u16()));
         }
+        if response
+            .headers()
+            .get(ureq::http::header::CONTENT_LENGTH)
+            .and_then(|size| size.to_str().ok())
+            .and_then(|size| size.parse::<u64>().ok())
+            .is_some_and(|size| size > MAX_RESPONSE_BYTES)
+        {
+            return Err(ProviderError::InvalidResponse);
+        }
         let reply: Value = response
             .body_mut()
             .with_config()
@@ -260,6 +269,32 @@ impl ProviderClient {
             return Ok(None);
         }
         let mask = edit_mask(page_png, mask_png)?;
+        self.send_repair(model, page_png, &mask, instructions)
+    }
+
+    /// Send the supplied PNG of `page` and derive the wire mask from the original pixels.
+    pub fn repair_pixels(
+        &self,
+        model: &str,
+        page_png: &[u8],
+        page: &RgbImage,
+        mask: &GrayImage,
+        instructions: &str,
+    ) -> Result<Option<Vec<u8>>, ProviderError> {
+        if model.is_empty() {
+            return Err(ProviderError::MissingSetting(IMAGE_MODEL));
+        }
+        let mask = encode_edit_mask(page.dimensions(), mask, |x, y| *page.get_pixel(x, y))?;
+        self.send_repair(model, page_png, &mask, instructions)
+    }
+
+    fn send_repair(
+        &self,
+        model: &str,
+        page_png: &[u8],
+        mask: &[u8],
+        instructions: &str,
+    ) -> Result<Option<Vec<u8>>, ProviderError> {
         let part = |bytes, name| {
             Part::bytes(bytes)
                 .file_name(name)
@@ -270,7 +305,7 @@ impl ProviderClient {
             .text("model", model)
             .text("prompt", instructions)
             .part("image", part(page_png, "page.png")?)
-            .part("mask", part(&mask, "mask.png")?);
+            .part("mask", part(mask, "mask.png")?);
         if !model.starts_with("gpt-image") {
             form = form.text("response_format", "b64_json");
         }
@@ -303,6 +338,9 @@ fn transport_error(error: ureq::Error) -> ProviderError {
 }
 
 pub fn text_reply(reply: &Value) -> Result<Option<String>, ProviderError> {
+    if reply.get("error").is_some_and(|error| !error.is_null()) {
+        return Err(ProviderError::InvalidResponse);
+    }
     let Some(choices) = reply.get("choices").filter(|v| !v.is_null()) else {
         return Ok(None);
     };
@@ -345,14 +383,23 @@ pub fn edit_mask(page_png: &[u8], mask_png: &[u8]) -> Result<Vec<u8>, ProviderEr
         image::load_from_memory_with_format(bytes, ImageFormat::Png)
             .map_err(|_| ProviderError::InvalidImage)
     };
-    let mut page = decode(page_png)?.into_rgba8();
+    let page = decode(page_png)?.into_rgb8();
     let mask = decode(mask_png)?.into_luma8();
-    if page.dimensions() != mask.dimensions() {
+    encode_edit_mask(page.dimensions(), &mask, |x, y| *page.get_pixel(x, y))
+}
+
+fn encode_edit_mask(
+    (width, height): (u32, u32),
+    mask: &GrayImage,
+    color: impl Fn(u32, u32) -> Rgb<u8>,
+) -> Result<Vec<u8>, ProviderError> {
+    if (width, height) != mask.dimensions() {
         return Err(ProviderError::MaskDimensions);
     }
-    for (pixel, alpha) in page.pixels_mut().zip(mask.pixels()) {
-        pixel[3] = 255 - alpha[0];
-    }
+    let page = RgbaImage::from_fn(width, height, |x, y| {
+        let [r, g, b] = color(x, y).0;
+        Rgba([r, g, b, 255 - mask.get_pixel(x, y)[0]])
+    });
     let mut buffer = Cursor::new(Vec::new());
     page.write_to(&mut buffer, ImageFormat::Png)
         .map_err(|_| ProviderError::InvalidImage)?;

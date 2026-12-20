@@ -300,8 +300,8 @@ fn hybrid_edits_replace_only_on_art_ink_and_keep_gloss_policies_nondestructive()
     let mut doc = read_doc();
     doc["meta"]["sfx_policy"] = json!("translate");
     doc["pages"][0]["regions"] = json!([
-        {"id":format!("{id}r001"), "bbox":[59,60,22,22], "kind":"speech", "orientation":"horizontal", "reading_order":0, "source_text":"Yes", "target_text":"باشه."},
-        {"id":format!("{id}r002"), "bbox":[171,50,44,34], "kind":"sfx", "orientation":"horizontal", "reading_order":1, "source_text":"Boom", "target_text":"بوم!"}
+        {"id":format!("{id}r001"), "bbox":[59,60,22,22], "kind":"speech", "orientation":"horizontal", "reading_order":1, "source_text":"Yes", "target_text":"باشه."},
+        {"id":format!("{id}r002"), "bbox":[171,50,44,34], "kind":"sfx", "orientation":"horizontal", "reading_order":2, "source_text":"Boom", "target_text":"بوم!"}
     ]);
     fs::write(&path, serde_json::to_vec(&doc).unwrap()).unwrap();
     run(&["mask", "--doc", DOC, "--free-lettering", "solid"]);
@@ -309,6 +309,33 @@ fn hybrid_edits_replace_only_on_art_ink_and_keep_gloss_policies_nondestructive()
     let manifest = run(&["fullpage-prompt", "--doc", DOC, "--page", id]);
     assert_eq!(manifest["regions"].as_array().unwrap().len(), 1);
     assert_eq!(manifest["regions"][0]["kind"], "sfx");
+    assert_eq!(
+        manifest["regions"][0]["location_cue"],
+        format!("Region {id}r002, reading position 2")
+    );
+    let mut work = read_doc();
+    work["pages"][0]["regions"][0]["reading_order"] = json!(0);
+    work["pages"][0]["regions"][1]["reading_order"] = json!(i64::MAX);
+    fs::write(&path, serde_json::to_vec(&work).unwrap()).unwrap();
+    let all = run(&[
+        "fullpage-prompt",
+        "--doc",
+        DOC,
+        "--page",
+        id,
+        "--all-regions",
+    ]);
+    let cues = all["regions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|region| region["location_cue"].as_str().unwrap())
+        .collect::<Vec<_>>();
+    assert!(cues.contains(&format!("Region {id}r001, reading position unknown").as_str()));
+    assert!(cues.contains(&format!("Region {id}r002, reading position {}", i64::MAX).as_str()));
+    work["pages"][0]["regions"][0]["reading_order"] = json!(1);
+    work["pages"][0]["regions"][1]["reading_order"] = json!(2);
+    fs::write(&path, serde_json::to_vec(&work).unwrap()).unwrap();
     RgbImage::from_pixel(130, 70, Rgb([80; 3]))
         .save(&external)
         .unwrap();

@@ -10,6 +10,16 @@ use std::time::{SystemTime, UNIX_EPOCH};
 static NEXT_TOKEN: AtomicU64 = AtomicU64::new(0);
 const CLAIM_LIMIT: u64 = 65_536;
 
+pub(crate) fn transaction_token() -> String {
+    let pid = std::process::id();
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let sequence = NEXT_TOKEN.fetch_add(1, Ordering::Relaxed);
+    format!("{pid:x}{nanos:x}{sequence:x}")
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct ClaimRecord {
     pub owner: String,
@@ -38,14 +48,9 @@ impl Claim {
     fn create(path: PathBuf, what: &str, document: Option<PathBuf>) -> Result<Self, IrError> {
         fs::create_dir_all(ir::doc_dir(&path))?;
         let pid = std::process::id();
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos();
-        let sequence = NEXT_TOKEN.fetch_add(1, Ordering::Relaxed);
         let record = ClaimRecord {
             owner: "revayat-comic".into(),
-            token: format!("{pid:x}{nanos:x}{sequence:x}"),
+            token: transaction_token(),
             pid,
             host: host().unwrap_or_default(),
             what: what.into(),

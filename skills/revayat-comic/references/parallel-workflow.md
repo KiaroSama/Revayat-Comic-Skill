@@ -106,3 +106,7 @@ Before handoff, all workers are completed or cancelled, every assigned region ha
 a final decision, shared glossary/voice drift is settled, and the actual QA,
 package and [activity-log](translation-log.md) gates pass. Report the mode and
 effective worker count, plus any sequential fallback or unresolved result.
+
+## Before splitting a chapter
+
+Check every registered font path and its license before sharing a workspace. A split copies pinned font files and page-specific cleanup and review evidence. Keep font paths relative to the chapter. A missing file, a changed digest or an absolute path requires correction before splitting. Merge only the worker’s assigned pages. Keep the coordinator’s shared font files unchanged.

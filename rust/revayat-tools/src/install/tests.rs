@@ -1,6 +1,193 @@
 use super::*;
 
 #[test]
+fn manifest_entry_contract() -> Result<()> {
+    let root = tempfile::tempdir_in(std::env::current_dir()?)?;
+    let repo = root.path().join("source");
+    let inventory = repo.join("install/skill-files.txt");
+    let skill = repo.join("skills/revayat-comic");
+    fs::create_dir_all(inventory.parent().unwrap())?;
+    fs::create_dir_all(&skill)?;
+    fs::write(skill.join("reference.md"), "reference")?;
+    for force in [false, true] {
+        let base = root.path().join(if force { "existing" } else { "fresh" });
+        fs::create_dir(&base)?;
+        let pointer_file = base.join("AGENTS.md");
+        let installed = base.join(".agents/skills/revayat-comic/SKILL.md");
+        fs::write(&pointer_file, "owner text\n")?;
+        fs::write(&inventory, "SKILL.md\n")?;
+        fs::write(skill.join("SKILL.md"), "valid skill")?;
+        if force {
+            safe_install(&repo, &base, "antigravity", false, false)?;
+        }
+        let old_pointer = fs::read(&pointer_file)?;
+        let old_skill = digest(&installed)?;
+        fs::write(skill.join("SKILL.md"), "")?;
+        for invalid in ["reference.md\n", "skill.md\n", "SKILL.md\n"] {
+            fs::write(&inventory, invalid)?;
+            assert!(safe_install(&repo, &base, "antigravity", force, false).is_err());
+            assert_eq!(fs::read(&pointer_file)?, old_pointer);
+            assert_eq!(digest(&installed)?, old_skill);
+            assert!(safe_install(&repo, &base, "antigravity", force, true)?.is_empty());
+        }
+        fs::write(skill.join("SKILL.md"), "updated skill")?;
+        safe_install(&repo, &base, "antigravity", force, false)?;
+        assert_eq!(fs::read_to_string(installed)?, "updated skill");
+    }
+    Ok(())
+}
+
+#[test]
+fn pointer_limit_contract() -> Result<()> {
+    let root = tempfile::tempdir_in(std::env::current_dir()?)?;
+    let base = unlinked_base(root.path())?;
+    let repo = fs::canonicalize(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))?;
+    let target = base.join(".agents/skills/revayat-comic");
+    let path = base.join("AGENTS.md");
+    let prefix = "مالک\r\n";
+    let overhead = pointer(prefix, std::slice::from_ref(&target))?.len();
+    let at_limit = format!("{}{prefix}", "x".repeat(LIMIT as usize - overhead));
+    fs::write(&path, &at_limit)?;
+    safe_install(&repo, &base, "antigravity", false, false)?;
+    let installed = digest(&target)?;
+    assert_eq!(fs::metadata(&path)?.len(), LIMIT);
+    safe_install(&repo, &base, "antigravity", true, false)?;
+    assert_eq!(fs::metadata(&path)?.len(), LIMIT);
+    let over = format!("x{at_limit}");
+    fs::write(&path, &over)?;
+    assert!(matches!(
+        safe_install(&repo, &base, "antigravity", true, false),
+        Err(InstallError::Invalid("generated AGENTS.md is too large"))
+    ));
+    assert_eq!(digest(&target)?, installed);
+    assert_eq!(fs::read_to_string(&path)?, over);
+    Ok(())
+}
+
+#[test]
+fn pointer_paths_contract() -> Result<()> {
+    #[cfg(windows)]
+    let cases = [
+        (r"\\?\C:\Project Space\مهارت", "C:/Project Space/مهارت"),
+        (
+            r"\\server\share\Project Space",
+            "//server/share/Project Space",
+        ),
+        (
+            r"\\?\UNC\server\share\Project Space",
+            "//server/share/Project Space",
+        ),
+    ];
+    #[cfg(not(windows))]
+    let cases = [(r"/project/نام\skill", r"/project/نام\skill")];
+    for (raw, expected) in cases {
+        let destinations = [PathBuf::from(raw)];
+        let rendered = pointer("Owner rules\r\n", &destinations)?;
+        assert!(rendered.contains(&format!("{expected}/SKILL.md")));
+        assert_eq!(pointer(&rendered, &destinations)?, rendered);
+    }
+    #[cfg(windows)]
+    assert!(pointer("", &[PathBuf::from(r"\\.\CON")]).is_err());
+    assert!(pointer("", &[PathBuf::from("bad\tpath")]).is_err());
+    Ok(())
+}
+
+#[test]
+fn installer_recovery_contract() -> Result<()> {
+    enum State {
+        BeforePointer,
+        PartRestored,
+        Committed,
+        MissingBackup,
+        CorruptBackup,
+    }
+    let root = tempfile::tempdir_in(std::env::current_dir()?)?;
+    for (index, state) in [
+        State::BeforePointer,
+        State::PartRestored,
+        State::Committed,
+        State::MissingBackup,
+        State::CorruptBackup,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let base = root.path().join(format!("case-{index}"));
+        fs::create_dir(&base)?;
+        let base = unlinked_base(&base)?;
+        let tx = "tx-pointer";
+        let control = base.join(CONTROL);
+        let pending = control.join("pending.json");
+        fs::create_dir_all(control.join(tx))?;
+        let mut record = Record {
+            tx: tx.into(),
+            phase: if matches!(state, State::Committed) {
+                Phase::Committed
+            } else {
+                Phase::Prepared
+            },
+            items: Vec::new(),
+        };
+        let skill = Path::new(".agents/skills/revayat-comic");
+        fs::create_dir_all(base.join(skill))?;
+        fs::write(base.join(skill).join("SKILL.md"), "old skill")?;
+        fs::write(base.join("AGENTS.md"), "owner\r\nold pointer\r\n")?;
+        let staged_skill = control.join(tx).join("stage-0");
+        fs::create_dir(&staged_skill)?;
+        fs::write(staged_skill.join("SKILL.md"), "new skill")?;
+        fs::write(control.join(tx).join("stage-1"), "owner\r\nnew pointer\r\n")?;
+        for (i, target) in [skill, Path::new("AGENTS.md")].into_iter().enumerate() {
+            record.items.push(Item {
+                target: target.into(),
+                old: digest(&base.join(target))?,
+                new: digest(&control.join(tx).join(format!("stage-{i}")))?.unwrap(),
+            });
+        }
+        for i in 0..2 {
+            let (target, stage, backup) = record.paths(&base, i)?;
+            if i == 0 || !matches!(state, State::PartRestored) {
+                rename(&target, &backup)?;
+                if i == 0 || matches!(state, State::Committed) {
+                    rename(&stage, &target)?;
+                }
+            }
+            if i == 1 && matches!(state, State::MissingBackup) {
+                fs::remove_file(&backup)?;
+            } else if i == 1 && matches!(state, State::CorruptBackup) {
+                fs::write(&backup, "unexpected generation")?;
+            }
+        }
+        journal(&pending, &record, false)?;
+        let refused = matches!(state, State::MissingBackup | State::CorruptBackup);
+        for _ in 0..2 {
+            let result = safe_install(&base, &base, "antigravity", true, true);
+            if refused {
+                assert!(matches!(result, Err(InstallError::Changed(_))));
+                assert!(pending.is_file());
+                let (target, _, _) = record.paths(&base, 0)?;
+                assert_eq!(
+                    digest(&target)?.as_deref(),
+                    Some(record.items[0].new.as_str())
+                );
+            } else {
+                assert!(result?.is_empty());
+                for item in &record.items {
+                    let expected = if matches!(state, State::Committed) {
+                        Some(item.new.as_str())
+                    } else {
+                        item.old.as_deref()
+                    };
+                    assert_eq!(digest(&base.join(&item.target))?.as_deref(), expected);
+                }
+                assert!(fs::read_to_string(base.join("AGENTS.md"))?.starts_with("owner\r\n"));
+                assert!(!pending.exists());
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn resolves_install_scope() {
     let base = PathBuf::from("sandbox");
     let project = resolve_install_scope(Some(base.clone()), Some("project"), false);

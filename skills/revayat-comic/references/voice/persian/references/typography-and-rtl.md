@@ -4,8 +4,10 @@ The deterministic parts are enforced by `revayat-comic voice lint`. This file ex
 behind it and, more important, the cases the linter leaves to your judgment. If you cannot run
 the binary (no code execution), apply sections 1 to 4 by hand; they are short.
 
+Start with a read-only check. Apply fixes to a copy if you need the original.
+
     revayat-comic voice lint --check file.txt          # report
-    revayat-comic voice lint --fix   file.txt          # normalized text to stdout
+    revayat-comic voice lint --fix   file.txt          # rewrites the file in place and prints a JSON report
     revayat-comic voice lint --check --style file.txt  # also flag bureaucratic / AI phrases
 
 ## 1. Letters: Persian, not Arabic

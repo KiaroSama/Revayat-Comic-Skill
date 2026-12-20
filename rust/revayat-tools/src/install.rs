@@ -50,7 +50,7 @@ fn metadata(path: &Path) -> Result<Option<fs::Metadata>> {
     }
 }
 
-fn linked(meta: &fs::Metadata) -> bool {
+pub(crate) fn linked(meta: &fs::Metadata) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
@@ -232,16 +232,46 @@ fn manifest(repo: &Path) -> Result<(PathBuf, Vec<(PathBuf, String)>)> {
         let rel = PathBuf::from(entry);
         let path = source.join(&rel);
         safe_path(&source, &path)?;
-        if !metadata(&path)?.is_some_and(|meta| meta.is_file()) {
+        if !metadata(&path)?
+            .is_some_and(|meta| meta.is_file() && (entry != "SKILL.md" || meta.len() != 0))
+        {
             return Err(InstallError::Invalid("incomplete source bundle"));
         }
         let hash = digest(&path)?.ok_or_else(|| InstallError::Changed(path.clone()))?;
         files.push((rel, hash));
     }
-    if files.is_empty() {
-        return Err(InstallError::Invalid("empty skill manifest"));
+    if !files.iter().any(|(path, _)| path == Path::new("SKILL.md")) {
+        return Err(InstallError::Invalid(
+            "skill manifest must include SKILL.md",
+        ));
     }
     Ok((source, files))
+}
+
+fn pointer_name(target: &Path) -> Result<String> {
+    let invalid = || InstallError::Invalid("invalid pointer destination");
+    let raw = target
+        .to_str()
+        .ok_or(InstallError::Invalid("pointer destination is not UTF-8"))?;
+    if raw.contains('`') || raw.chars().any(char::is_control) {
+        return Err(invalid());
+    }
+    #[cfg(windows)]
+    {
+        use std::path::{Component, Prefix};
+        let name = match target.components().next() {
+            Some(Component::Prefix(prefix)) => match prefix.kind() {
+                Prefix::Disk(_) | Prefix::UNC(..) if target.has_root() => raw.to_owned(),
+                Prefix::VerbatimDisk(_) if target.has_root() => raw[4..].to_owned(),
+                Prefix::VerbatimUNC(..) => format!("//{}", &raw[8..]),
+                _ => return Err(invalid()),
+            },
+            _ => raw.to_owned(),
+        };
+        Ok(name.replace('\\', "/"))
+    }
+    #[cfg(not(windows))]
+    Ok(raw.to_owned())
 }
 
 fn pointer(raw: &str, destinations: &[PathBuf]) -> Result<String> {
@@ -282,13 +312,7 @@ fn pointer(raw: &str, destinations: &[PathBuf]) -> Result<String> {
         "Use the installed skill below to translate a comic into Persian.".into(),
     ];
     for target in destinations {
-        let raw = target
-            .to_str()
-            .ok_or(InstallError::Invalid("pointer destination is not UTF-8"))?;
-        let name = raw.trim_start_matches(r"\\?\").replace('\\', "/");
-        if name.contains(['\r', '\n', '`']) {
-            return Err(InstallError::Invalid("invalid pointer destination"));
-        }
+        let name = pointer_name(target)?;
         lines.push(format!(
             "Follow `{name}/SKILL.md`; resolve `{{SKILL_DIR}}` as `{name}`."
         ));
@@ -663,6 +687,9 @@ pub fn safe_install_scoped(
         };
         verify(&pointer_file, old.as_deref())?;
         let data = pointer(&raw, &pointers)?;
+        if data.len() as u64 > LIMIT {
+            return Err(InstallError::Invalid("generated AGENTS.md is too large"));
+        }
         let stage = staged.path().join(format!("stage-{}", record.items.len()));
         let mut file = OpenOptions::new()
             .write(true)

@@ -102,6 +102,10 @@ fn requested(value: &str) -> impl Iterator<Item = &str> {
         .filter(|s| !s.is_empty())
 }
 
+pub(crate) fn has_unbound_approval(value: &str) -> bool {
+    requested(value).any(|entry| !entry.contains('@'))
+}
+
 pub(crate) fn validate(value: &str) -> Result<(), IrError> {
     for entry in requested(value) {
         let (code, stamp) = entry

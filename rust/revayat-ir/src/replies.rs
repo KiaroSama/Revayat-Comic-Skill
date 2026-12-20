@@ -102,7 +102,12 @@ fn stamp_field(line: &str) -> Option<(&str, &str)> {
     matches!(key, "fingerprint" | "content-fingerprint" | "scheme").then_some((key, value.trim()))
 }
 
-pub(crate) fn restamp(raw: &str, stamp: &str, content: &str) -> String {
+pub(crate) fn restamp(
+    raw: &str,
+    stamp: &str,
+    content: &str,
+    reviews: &BTreeMap<String, Vec<String>>,
+) -> String {
     let (bom, raw) = match raw.strip_prefix('\u{feff}') {
         Some(body) => ("\u{feff}", body),
         None => ("", raw),
@@ -116,6 +121,8 @@ pub(crate) fn restamp(raw: &str, stamp: &str, content: &str) -> String {
     let mut output = format!(
         "{bom}# fingerprint: {stamp}{ending}# content-fingerprint: {content}{ending}# scheme: {scheme}{ending}"
     );
+    let mut block_reviews = None;
+    let mut reviewed_field = false;
     for (line, suffix) in lines {
         if stamp_field(line).is_none() {
             // Removing a stamp between a bare CR and an LF-only blank would
@@ -123,7 +130,37 @@ pub(crate) fn restamp(raw: &str, stamp: &str, content: &str) -> String {
             if line.is_empty() && suffix == "\n" && output.ends_with('\r') {
                 output.push_str("#\n");
             }
-            output.push_str(line);
+            let mut value_start = 0;
+            if !comment(line) {
+                if let Some(header) = HEADER.captures(line) {
+                    block_reviews = reviews.get(&header[1]);
+                    reviewed_field = false;
+                } else if let Some(field) = FIELD.captures(line) {
+                    reviewed_field = &field[1] == "reviewed";
+                    value_start = field.get(2).map_or(0, |value| value.start());
+                }
+            }
+            if let Some(reviews) = block_reviews.filter(|_| reviewed_field && !comment(line)) {
+                output.push_str(&line[..value_start]);
+                for entry in line[value_start..].split_inclusive([',', '،']) {
+                    let token = entry.trim_end_matches([',', '،']).trim();
+                    let code = token.strip_prefix('\\').unwrap_or(token);
+                    if let Some(stamp) = reviews
+                        .iter()
+                        .find(|stamp| stamp.split_once('@').is_some_and(|(name, _)| name == code))
+                    {
+                        let offset = entry.len() - entry.trim_start().len()
+                            + usize::from(token.starts_with('\\'));
+                        output.push_str(&entry[..offset]);
+                        output.push_str(stamp);
+                        output.push_str(&entry[offset + code.len()..]);
+                    } else {
+                        output.push_str(entry);
+                    }
+                }
+            } else {
+                output.push_str(line);
+            }
             output.push_str(suffix);
         }
     }
@@ -374,12 +411,13 @@ pub fn apply(
         }
         region.kind = kind.into();
     }
-    let source = block.value("src").unwrap_or_default();
-    if source != region.source_text {
+    if let Some(source) = block.value("src")
+        && source != region.source_text
+    {
         region.extra.remove("reviewed_keep");
         region.extra.remove("reviewed_external_ink");
+        region.source_text = source.into();
     }
-    region.source_text = source.into();
     let target = block.value("fa").unwrap_or_default();
     if target != region.target_text {
         region.extra.remove("reviewed_external_ink");

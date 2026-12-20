@@ -89,7 +89,7 @@ fn run_stage(
 
 fn execute(command: Command) -> Result<u8, Failure> {
     let input = if command.reads_input() {
-        read_input(io::stdin().lock())?
+        read_input(io::stdin().lock(), InputSource::Stdin)?
     } else {
         String::new()
     };
@@ -102,16 +102,33 @@ fn execute(command: Command) -> Result<u8, Failure> {
     Ok(code)
 }
 
-fn read_input(input: impl Read) -> Result<String, Failure> {
+enum InputSource {
+    Stdin,
+    VoiceFile,
+}
+
+fn read_input(input: impl Read, source: InputSource) -> Result<String, Failure> {
+    let (read, oversized, invalid) = match source {
+        InputSource::Stdin => (
+            "could not read stdin",
+            "stdin exceeds 1 MiB",
+            "stdin is not valid UTF-8",
+        ),
+        InputSource::VoiceFile => (
+            "could not read input file",
+            "input file exceeds 1 MiB",
+            "input file is not valid UTF-8",
+        ),
+    };
     let mut bytes = Vec::new();
     input
         .take(INPUT_LIMIT + 1)
         .read_to_end(&mut bytes)
-        .map_err(|_| Failure::Runtime("could not read stdin"))?;
+        .map_err(|_| Failure::Runtime(read))?;
     if bytes.len() as u64 > INPUT_LIMIT {
-        return Err(Failure::Usage("stdin exceeds 1 MiB"));
+        return Err(Failure::Usage(oversized));
     }
-    String::from_utf8(bytes).map_err(|_| Failure::Usage("stdin is not valid UTF-8"))
+    String::from_utf8(bytes).map_err(|_| Failure::Usage(invalid))
 }
 
 fn diagnostic(message: &str) {

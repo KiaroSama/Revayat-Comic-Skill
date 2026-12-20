@@ -42,74 +42,13 @@ pub struct Diff {
     pub worst_delta: u8,
 }
 
-/// WCAG 2.1 relative luminance for an sRGB triple.
-fn srgb_luminance(rgb: [u8; 3]) -> f64 {
-    let linear = |c: u8| {
-        let s = f64::from(c) / 255.0;
-        if s <= 0.03928 {
-            s / 12.92
-        } else {
-            ((s + 0.055) / 1.055).powf(2.4)
-        }
-    };
-    0.2126 * linear(rgb[0]) + 0.7152 * linear(rgb[1]) + 0.0722 * linear(rgb[2])
-}
-
-/// WCAG 2.1 contrast ratio between two sRGB triples.
-pub fn rgb_contrast(a: [u8; 3], b: [u8; 3]) -> f64 {
-    luminance_contrast(srgb_luminance(a), srgb_luminance(b))
-}
-
-fn luminance_contrast(a: f64, b: f64) -> f64 {
-    let (hi, lo) = if a >= b { (a, b) } else { (b, a) };
-    (hi + 0.05) / (lo + 0.05)
-}
-
-/// Core-stroke WCAG contrast against unchanged surround, avoiding false failures from anti-aliased glyph edges.
-fn core_stroke_contrast(after: &RgbImage, changed: &GrayImage) -> f64 {
-    let mut bg = Vec::new();
-    let mut fg = Vec::new();
-    for (p, m) in after.pixels().zip(changed.pixels()) {
-        let l = srgb_luminance(p.0);
-        if m[0] == 0 {
-            bg.push(l);
-        } else {
-            fg.push(l);
-        }
-    }
-    if bg.is_empty() || fg.len() < 4 {
-        return 0.0;
-    }
-    bg.sort_by(f64::total_cmp);
-    let bg_luma = bg[bg.len() / 2];
-    fg.sort_by(|a, b| (b - bg_luma).abs().total_cmp(&(a - bg_luma).abs()));
-    let core_len = (fg.len() * 3 / 10).max(1);
-    let fg_luma = fg[core_len / 2];
-    let (hi, lo) = if fg_luma >= bg_luma {
-        (fg_luma, bg_luma)
-    } else {
-        (bg_luma, fg_luma)
-    };
-    (hi + 0.05) / (lo + 0.05)
-}
-
-/// Internal p1-vs-p99 WCAG contrast inside a solid external patch that includes both art and lettering.
-fn patch_internal_contrast(after: &RgbImage, changed: &GrayImage) -> f64 {
-    let mut lumas: Vec<f64> = after
-        .pixels()
-        .zip(changed.pixels())
-        .filter(|(_, m)| m[0] != 0)
-        .map(|(p, _)| srgb_luminance(p.0))
-        .collect();
-    if lumas.len() < 4 {
-        return 0.0;
-    }
-    lumas.sort_by(f64::total_cmp);
-    let idx = lumas.len() / 100;
-    let lo = lumas[idx];
-    let hi = lumas[lumas.len() - 1 - idx];
-    (hi + 0.05) / (lo + 0.05)
-}
+mod contrast;
+mod rotation;
+pub use contrast::{
+    NativeContrast, native_contrast_in_direction, native_core_contrast_in_direction, rgb_contrast,
+};
+use contrast::{core_stroke_contrast, patch_internal_contrast, tight_surround_contrast};
+pub use rotation::{rotated_native_contrast, verified_rotated_core_contrast, verify_rotated_ink};
 
 pub fn compare_outside_mask(
     original: &RgbImage,
@@ -237,6 +176,16 @@ pub fn run_strict_qa_with_clearance(
     reviews: &[QaTextReview<'_>],
     optical: bool,
 ) -> Result<QaReport> {
+    run_strict_qa_with_alpha(page, reviews, optical, None)
+}
+
+/// Assess visible lettering in RGB previews with transparent changes removed.
+pub fn run_strict_qa_with_alpha(
+    page: QaPage<'_>,
+    reviews: &[QaTextReview<'_>],
+    optical: bool,
+    alpha: Option<&GrayImage>,
+) -> Result<QaReport> {
     let QaPage {
         original,
         cleaned,
@@ -245,6 +194,9 @@ pub fn run_strict_qa_with_clearance(
         regions,
     } = page;
     let mut report = QaReport::new();
+    if let Some(alpha) = alpha {
+        same_geometry(original.dimensions(), alpha.dimensions())?;
+    }
     for stage in qachecks::check_page_dimensions(
         original.dimensions(),
         cleaned.dimensions(),
@@ -390,21 +342,33 @@ pub fn run_strict_qa_with_clearance(
                 format!("{ink_count} ink pixels for {visible} visible characters"),
             );
         }
-        let contrast = qacore_rs::port::measure_region_contrast(
-            Some(after.as_raw()),
-            Some(changed.as_raw()),
-            i128::from(sw),
-            i128::from(sh),
-            3,
-        )
-        .map_err(VisionError::kernel)?;
-        let mut has_contrast = contrast.first().is_some_and(|&x| x >= 3.0);
+        let visibility = alpha
+            .map(|alpha| imageops::crop_imm(alpha, b.x(), b.y(), b.width(), b.height()).to_image())
+            .filter(|alpha| alpha.iter().any(|&p| p != 255));
+        let mut has_contrast = if visibility.is_none() {
+            qacore_rs::port::measure_region_contrast(
+                Some(after.as_raw()),
+                Some(changed.as_raw()),
+                i128::from(sw),
+                i128::from(sh),
+                3,
+            )
+            .map_err(VisionError::kernel)?
+            .first()
+            .is_some_and(|&x| x >= 3.0)
+        } else {
+            false
+        };
         if !has_contrast {
-            has_contrast = if region.font_size.is_none() && region.balloon.is_none() {
-                patch_internal_contrast(&after, &changed) >= 3.0
-            } else {
-                core_stroke_contrast(&after, &changed) >= 3.0
-            };
+            has_contrast =
+                if visibility.is_none() && region.font_size.is_none() && region.balloon.is_none() {
+                    patch_internal_contrast(&after, &changed) >= 3.0
+                } else {
+                    core_stroke_contrast(&after, &changed, visibility.as_ref()) >= 3.0
+                };
+        }
+        if !has_contrast && ink_count != 0 && ink_count as u64 == b.area() {
+            has_contrast = tight_surround_contrast(cleaned, final_image, b, alpha) >= 3.0;
         }
         if !has_contrast {
             report.add(
@@ -435,432 +399,6 @@ pub fn run_strict_qa_with_clearance(
 }
 
 /// Checks that each shaped cluster survives rotation and that the core strokes contrast.
-pub fn verify_rotated_ink(
-    shaper: &mut crate::typefont::Shaper,
-    target: &str,
-    region: &crate::typeset::TypesetRegion,
-    style: &crate::typestyle::TextStyle,
-    clean: &RgbImage,
-    rendered: &RgbImage,
-    rtl_target: bool,
-) -> Result<()> {
-    check_rotated_ink(
-        shaper,
-        target,
-        region,
-        style,
-        (clean, rendered),
-        rtl_target,
-        false,
-    )
-    .map(|_| ())
-}
-
-/// Verifies rotated coverage and reports whether its cores can discharge a generic
-/// contrast finding caused by cosmetic effects. The stronger contrast result does
-/// not change the existing rotated coverage API's acceptance requirements.
-pub fn verified_rotated_core_contrast(
-    shaper: &mut crate::typefont::Shaper,
-    target: &str,
-    region: &crate::typeset::TypesetRegion,
-    style: &crate::typestyle::TextStyle,
-    clean: &RgbImage,
-    rendered: &RgbImage,
-    rtl_target: bool,
-) -> Result<bool> {
-    Ok(
-        rotated_native_contrast(shaper, target, region, style, clean, rendered, rtl_target)?
-            == NativeContrast::Readable,
-    )
-}
-
-/// Verifies rotated cluster coverage and measures contrast inside the delivered effect.
-pub fn rotated_native_contrast(
-    shaper: &mut crate::typefont::Shaper,
-    target: &str,
-    region: &crate::typeset::TypesetRegion,
-    style: &crate::typestyle::TextStyle,
-    clean: &RgbImage,
-    rendered: &RgbImage,
-    rtl_target: bool,
-) -> Result<NativeContrast> {
-    check_rotated_ink(
-        shaper,
-        target,
-        region,
-        style,
-        (clean, rendered),
-        rtl_target,
-        true,
-    )
-}
-
-fn check_rotated_ink(
-    shaper: &mut crate::typefont::Shaper,
-    target: &str,
-    region: &crate::typeset::TypesetRegion,
-    style: &crate::typestyle::TextStyle,
-    (clean, rendered): (&RgbImage, &RgbImage),
-    rtl_target: bool,
-    check_final_surround: bool,
-) -> Result<NativeContrast> {
-    use crate::{mask_bounds, typefit, typestyle};
-
-    same_geometry(clean.dimensions(), rendered.dimensions())?;
-    if region.font != shaper.font_proof(style)? {
-        return Err(VisionError::invalid(
-            "rotated lettering font proof does not match the selected face",
-        ));
-    }
-    let b = region.ink_box.checked(clean.dimensions())?;
-    let angle = region.angle_deg;
-    if !angle.is_finite() || !(typestyle::MIN_ROTATION_DEG..=45.0).contains(&angle.abs()) {
-        return Err(VisionError::invalid("invalid rotated lettering angle"));
-    }
-    if missing_line_text(target, &region.lines).is_some() {
-        return Err(VisionError::invalid(
-            "rotated lines do not match the target text",
-        ));
-    }
-    let rtl = bidi::should_shape_rtl(target, rtl_target);
-    let mut lines = Vec::new();
-    let mut clusters = Vec::new();
-    for line in &region.lines {
-        line.bbox.checked(clean.dimensions())?;
-        let shaped = shaper.draw_in_direction(&line.text, region.font_size, style, rtl)?;
-        let ink = if style.italic {
-            typestyle::italicize(&shaped.pixels)
-        } else {
-            shaped.pixels
-        };
-        if ink.dimensions() != (line.bbox.width(), line.bbox.height()) {
-            return Err(VisionError::invalid(
-                "rotated line bounds do not match the shaped ink",
-            ));
-        }
-        clusters.extend(
-            shaped
-                .cluster_ink
-                .into_iter()
-                .filter(|cluster| !cluster.is_empty())
-                .map(|cluster| {
-                    cluster
-                        .into_iter()
-                        .map(|(x, y)| {
-                            let dx = if style.italic {
-                                typestyle::italic_shift(ink.height(), y)
-                            } else {
-                                0
-                            };
-                            (line.bbox.x() + x + dx, line.bbox.y() + y)
-                        })
-                        .collect::<Vec<_>>()
-                }),
-        );
-        lines.push((line.clone(), ink));
-    }
-    let extent = lines
-        .iter()
-        .map(|(line, _)| line.bbox)
-        .reduce(Rect::union)
-        .ok_or_else(|| VisionError::invalid("missing rotated lines"))?;
-    let rotated = typefit::rotate_line_ink(&lines, extent, angle);
-    let tight = mask_bounds(&rotated)
-        .ok_or_else(|| VisionError::invalid("missing expected rotated ink"))?;
-    let border = region.outline_px;
-    let [dx, dy] = if style.shadow {
-        typestyle::shadow_offset(angle)
-    } else {
-        [0, 0]
-    };
-    if border > typestyle::MAX_OUTLINE_RADIUS
-        || b.width() != tight.width() + 2 * border + dx.unsigned_abs() as u32
-        || b.height() != tight.height() + 2 * border + dy.unsigned_abs() as u32
-    {
-        return Err(VisionError::invalid(
-            "rotated ink does not fit its recorded footprint",
-        ));
-    }
-    let glyph_x = b.x() + border + (-dx).max(0) as u32;
-    let glyph_y = b.y() + border + (-dy).max(0) as u32;
-    let mut coverage = GrayImage::new(rotated.width(), rotated.height());
-    let (mut expected, mut changed, mut contrasting) = (0_u64, 0_u64, 0_u64);
-    for (x, y, alpha) in rotated.enumerate_pixels().filter(|(_, _, p)| p[0] != 0) {
-        let x_page = glyph_x + (x - tight.x());
-        let y_page = glyph_y + (y - tight.y());
-        let before = clean.get_pixel(x_page, y_page);
-        let after = rendered.get_pixel(x_page, y_page);
-        let present = qachecks::pixel_changed(before, after);
-        coverage.get_pixel_mut(x, y)[0] = u8::from(present);
-        if alpha[0] >= 64 {
-            expected += 1;
-            changed += u64::from(present);
-            contrasting += u64::from(present && rgb_contrast(before.0, after.0) >= 3.0);
-        }
-    }
-    if expected == 0 || changed * 5 < expected * 3 {
-        return Err(VisionError::invalid(
-            "less than 60% of expected rotated ink is visible",
-        ));
-    }
-    if contrasting < changed.div_ceil(10) {
-        return Err(VisionError::invalid(
-            "rotated lettering has less than 3:1 core-stroke contrast",
-        ));
-    }
-
-    // Forward-map the source cluster cores into the same canvas used by the renderer.
-    let (sin, cos) = f64::from(angle).to_radians().sin_cos();
-    let center = |size| (f64::from(size) - 1.0) * 0.5;
-    for cluster in clusters {
-        let present = cluster
-            .iter()
-            .filter(|&&(x, y)| {
-                let x = f64::from(x - extent.x()) - center(extent.width());
-                let y = f64::from(y - extent.y()) - center(extent.height());
-                let rx = (cos * x - sin * y + center(rotated.width())).round() as u32;
-                let ry = (sin * x + cos * y + center(rotated.height())).round() as u32;
-                coverage
-                    .get_pixel_checked(rx, ry)
-                    .is_some_and(|pixel| pixel[0] != 0)
-            })
-            .count();
-        if present * 5 < cluster.len() * 3 {
-            return Err(VisionError::invalid(
-                "a shaped cluster is missing rotated ink",
-            ));
-        }
-    }
-    if !check_final_surround {
-        return Ok(NativeContrast::Inconclusive);
-    }
-
-    let glyphs = Rect([glyph_x, glyph_y, tight.width(), tight.height()]);
-    let surround = final_surround(&rotated, [tight.x(), tight.y()], glyphs, rendered)?;
-    let mut samples = CoreSamples::default();
-    for (x, y, _) in rotated
-        .enumerate_pixels()
-        .filter(|&(_, _, alpha)| alpha[0] >= 64)
-    {
-        let x = glyph_x + (x - tight.x());
-        let y = glyph_y + (y - tight.y());
-        samples.observe(
-            clean.get_pixel(x, y),
-            rendered.get_pixel(x, y),
-            &surround,
-            [x, y],
-        );
-    }
-    Ok(samples.verdict())
-}
-
-fn native_contrast_waiver(changed: u64, contrasting: u64) -> bool {
-    // Match the sample index in core_stroke_contrast: the median of the most
-    // contrasting 30% must pass, not just the rotated verifier's 10% minimum.
-    changed > 0 && contrasting > (changed * 3 / 10).max(1) / 2
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NativeContrast {
-    /// Core contrast satisfies the clean and rendered-surround thresholds.
-    Readable,
-    /// Too few core pixels contrast with any adjacent edge of their ink runs.
-    LowFinalContrast,
-    /// Keep the generic contrast measurement.
-    Inconclusive,
-}
-
-struct Surround {
-    bounds: Rect,
-    median: Option<f64>,
-    readable_at_edge: GrayImage,
-}
-
-#[derive(Default)]
-struct CoreSamples {
-    expected: u64,
-    changed: u64,
-    verified: u64,
-    possibly_readable: u64,
-}
-
-impl CoreSamples {
-    fn observe(
-        &mut self,
-        before: &image::Rgb<u8>,
-        after: &image::Rgb<u8>,
-        surround: &Surround,
-        [x, y]: [u32; 2],
-    ) {
-        self.expected += 1;
-        let changed = qachecks::pixel_changed(before, after);
-        self.changed += u64::from(changed);
-        let Some(median) = surround.median else {
-            // No measured surrounding pixel can establish a negative verdict.
-            self.possibly_readable += 1;
-            return;
-        };
-        let core = srgb_luminance(after.0);
-        self.verified += u64::from(
-            changed
-                && luminance_contrast(core, median) >= 3.0
-                && luminance_contrast(core, srgb_luminance(before.0)) >= 3.0,
-        );
-        // Ink that matches the clean source can still be legible in an outline.
-        self.possibly_readable += u64::from(
-            surround
-                .readable_at_edge
-                .get_pixel(x - surround.bounds.x(), y - surround.bounds.y())[0]
-                != 0,
-        );
-    }
-
-    fn verdict(&self) -> NativeContrast {
-        if self.expected == 0 || self.changed * 5 < self.expected * 3 {
-            NativeContrast::Inconclusive
-        } else if native_contrast_waiver(self.changed, self.verified) {
-            NativeContrast::Readable
-        } else if !native_contrast_waiver(self.expected, self.possibly_readable) {
-            NativeContrast::LowFinalContrast
-        } else {
-            NativeContrast::Inconclusive
-        }
-    }
-}
-
-fn final_surround(
-    ink: &GrayImage,
-    [ink_x, ink_y]: [u32; 2],
-    glyphs: Rect,
-    rendered: &RgbImage,
-) -> Result<Surround> {
-    let sample = glyphs.expand(1, rendered.width(), rendered.height());
-    let shape = GrayImage::from_fn(sample.width(), sample.height(), |x, y| {
-        let x = sample.x() + x;
-        let y = sample.y() + y;
-        let is_ink = glyphs.contains(x, y)
-            && ink.get_pixel(ink_x + (x - glyphs.x()), ink_y + (y - glyphs.y()))[0] != 0;
-        image::Luma([if is_ink { 255 } else { 0 }])
-    });
-    let expanded = crate::masks::morphology(&shape, 1, false)?;
-    // The ring touches the whole shaped glyph, including its antialiasing.
-    let mut surroundings: Vec<_> = shape
-        .enumerate_pixels()
-        .filter(|&(x, y, p)| p[0] == 0 && expanded.get_pixel(x, y)[0] != 0)
-        .map(|(x, y, _)| srgb_luminance(rendered.get_pixel(sample.x() + x, sample.y() + y).0))
-        .collect();
-    let midpoint = surroundings.len() / 2;
-    let median = (!surroundings.is_empty()).then(|| {
-        *surroundings
-            .select_nth_unstable_by(midpoint, f64::total_cmp)
-            .1
-    });
-    // Scan from both corners. Every core sees the nearest non-ink pixel at
-    // each end of its horizontal and vertical runs. A single bright speck
-    // cannot supply contrast for unrelated glyphs elsewhere on the line.
-    let mut readable_at_edge = GrayImage::new(sample.width(), sample.height());
-    for reverse in [false, true] {
-        let mut vertical = vec![None; sample.width() as usize];
-        for row in 0..sample.height() {
-            let y = if reverse {
-                sample.height() - 1 - row
-            } else {
-                row
-            };
-            let mut horizontal = None;
-            for column in 0..sample.width() {
-                let x = if reverse {
-                    sample.width() - 1 - column
-                } else {
-                    column
-                };
-                let previous = &mut vertical[x as usize];
-                if shape.get_pixel(x, y)[0] == 0 {
-                    horizontal = (expanded.get_pixel(x, y)[0] != 0).then(|| {
-                        srgb_luminance(rendered.get_pixel(sample.x() + x, sample.y() + y).0)
-                    });
-                    *previous = horizontal;
-                } else if readable_at_edge.get_pixel(x, y)[0] == 0 {
-                    let core = srgb_luminance(rendered.get_pixel(sample.x() + x, sample.y() + y).0);
-                    if [horizontal, *previous]
-                        .into_iter()
-                        .flatten()
-                        .any(|edge| luminance_contrast(core, edge) >= 3.0)
-                    {
-                        readable_at_edge.put_pixel(x, y, image::Luma([255]));
-                    }
-                }
-            }
-        }
-    }
-    Ok(Surround {
-        bounds: sample,
-        median,
-        readable_at_edge,
-    })
-}
-
-/// Checks the actual unrotated glyph cores against the clean and final surroundings.
-/// Callers must also verify the font receipt and complete cluster coverage.
-pub fn native_core_contrast_in_direction(
-    shaper: &mut crate::typefont::Shaper,
-    target: &str,
-    lines: &[crate::typefit::PlacedLine],
-    size: f32,
-    style: &crate::typestyle::TextStyle,
-    (clean, rendered): (&RgbImage, &RgbImage),
-    rtl_target: bool,
-) -> Result<bool> {
-    Ok(native_contrast_in_direction(
-        shaper,
-        target,
-        lines,
-        size,
-        style,
-        (clean, rendered),
-        rtl_target,
-    )? == NativeContrast::Readable)
-}
-
-/// Measures actual unrotated glyph contrast after the caller verifies cluster coverage.
-pub fn native_contrast_in_direction(
-    shaper: &mut crate::typefont::Shaper,
-    target: &str,
-    lines: &[crate::typefit::PlacedLine],
-    size: f32,
-    style: &crate::typestyle::TextStyle,
-    (clean, rendered): (&RgbImage, &RgbImage),
-    rtl_target: bool,
-) -> Result<NativeContrast> {
-    same_geometry(clean.dimensions(), rendered.dimensions())?;
-    if missing_line_text(target, lines).is_some() {
-        return Ok(NativeContrast::Inconclusive);
-    }
-    let rtl = bidi::should_shape_rtl(target, rtl_target);
-    let mut samples = CoreSamples::default();
-    for line in lines {
-        line.bbox.checked(clean.dimensions())?;
-        let shaped = shaper.draw_in_direction(&line.text, size, style, rtl)?;
-        let ink = if style.italic {
-            crate::typestyle::italicize(&shaped.pixels)
-        } else {
-            shaped.pixels
-        };
-        if ink.dimensions() != (line.bbox.width(), line.bbox.height()) {
-            return Ok(NativeContrast::Inconclusive);
-        }
-        let surround = final_surround(&ink, [0, 0], line.bbox, rendered)?;
-        for (x, y, _) in ink.enumerate_pixels().filter(|(_, _, p)| p[0] >= 64) {
-            let x = line.bbox.x() + x;
-            let y = line.bbox.y() + y;
-            let before = clean.get_pixel(x, y);
-            let after = rendered.get_pixel(x, y);
-            samples.observe(before, after, &surround, [x, y]);
-        }
-    }
-    Ok(samples.verdict())
-}
-
 /// Re-shape the recorded lines and compare each visible cluster with delivered pixels.
 pub fn missing_clusters(
     shaper: &mut crate::typefont::Shaper,

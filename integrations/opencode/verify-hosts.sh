@@ -115,6 +115,8 @@ def session(installed):
         while True:
             plugins = fetch("plugin")
             local = [p for p in plugins if p["source"]["type"] == "local"]
+            # In 2.6.5 the only visible states are active and failed. A pending
+            # registration is absent from the list, so never retry a visible failure.
             assert all(p["state"]["status"] == "active" for p in local), local
             active = {p.get("id") for p in plugins if p["state"]["status"] == "active"}
             ready = ("revayat-comic" in active if installed else "opencode.config.skill" in active)

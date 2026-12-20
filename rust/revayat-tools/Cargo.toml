@@ -21,6 +21,7 @@ subtle = "2"
 tempfile = "3"
 textcore_rs = { package = "textcore-rs", path = "../textcore-rs", default-features = false }
 thiserror = "2"
-tokio = { version = "1.54", features = ["net", "rt-multi-thread", "time", "macros"] }
+tokio = { version = "1.54", features = ["net", "rt-multi-thread", "time", "macros", "sync"] }
+unicode-general-category = "1.0"
 ureq = { version = "3.6", default-features = false, features = ["rustls", "json", "multipart"] }
 url = "2"

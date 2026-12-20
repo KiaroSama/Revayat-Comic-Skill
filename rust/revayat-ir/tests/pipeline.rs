@@ -117,7 +117,10 @@ fn worksheet_addition_preserves_identity_on_replay_and_refuses_duplicate_alias()
     };
     ir::save_doc(&doc, &path)?;
     let draft = worksheet::build_document(&path, None, None, false)?;
-    assert_eq!(draft, [tmp.path().join("worksheets/p0001.txt")]);
+    assert_eq!(
+        draft,
+        [fs::canonicalize(tmp.path().join("worksheets/p0001.txt"))?]
+    );
     let reply = tmp.path().join("worksheets/p0001.done.txt");
     let text = format!(
         "{}\n@@ +missed speech horizontal\nbox: 1 2 20 30\nsrc: Hello\nfa: سلام\n",
@@ -170,6 +173,9 @@ fn worksheet_receipt_repairs_interrupted_restamp_without_reapplying_persian() ->
     ir::write_text(&reply, &raw)?;
     worksheet::merge_document(&path, None, None, false)?;
     let expected = fs::read_to_string(&reply)?;
+    let mut chapter: serde_json::Value = serde_json::from_slice(&fs::read(&path)?)?;
+    chapter["pages"][0]["worksheet_receipt"]["path"] = json!(std::path::absolute(&reply)?);
+    ir::write_bytes(&path, &ir::json_bytes(&chapter)?)?;
     ir::write_text(&reply, &raw)?;
     assert!(worksheet::merge_document(&path, None, None, false)?.is_empty());
     assert_eq!(fs::read_to_string(&reply)?, expected);

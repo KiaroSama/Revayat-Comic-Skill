@@ -17,7 +17,8 @@ the I/O, IR, and CLI crates.
 - `analyze_rgb_page` returns a 32-bit FNV-1a checksum, the luma range, the mean
   luma times 100 rounded down, and the number of pixels with luma below 245.
 - `compute_grayscale_histogram` counts all 256 integer luma levels.
-- `diff_raster_tiles` returns zero-based tile coordinates in row-major order,
+- `diff_raster_tiles` validates positive image and tile dimensions and both RGB buffer
+  lengths before returning zero-based tile coordinates in row-major order,
   the number of changed pixels, and the largest channel delta. A pixel counts
   only when the delta exceeds the given tolerance (0 through 255).
 

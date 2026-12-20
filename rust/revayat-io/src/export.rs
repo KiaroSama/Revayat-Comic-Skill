@@ -15,7 +15,10 @@ use serde_json::{Value, json};
 use crate::{
     IoError,
     cleanup_editions::{self, CleanupEdition},
-    fsutil::{canonical_destination, file_digest, parent, read_file, workspace_asset},
+    fsutil::{
+        CHAPTER_LIMIT, canonical_destination, file_digest, overlaps, parent, read_file,
+        workspace_asset,
+    },
     geometry::pdf_points,
     invalid,
     writers::{export_cbz, export_directory, export_pdf},
@@ -233,12 +236,20 @@ fn refuse_collisions(
         || work_folders
             .into_iter()
             .any(|dir| target.starts_with(root.join(dir)));
+    let publication_metadata = [
+        journal::path_for(doc_path)?,
+        workspace::suffix(doc_path, journal::PROGRESS_SUFFIX)?,
+        root.join(".revayat-lock"),
+    ];
     let dependencies = std::iter::once(fs::canonicalize(doc_path)?).chain(
         doc["source"]["path"]
             .as_str()
             .and_then(|source| canonical_destination(Path::new(source)).ok()),
     );
     if built_in_collision
+        || publication_metadata
+            .iter()
+            .any(|path| overlaps(target, path))
         || dependencies.into_iter().any(|source| {
             source == target
                 || (format == ExportFormat::Dir && source.starts_with(target))
@@ -265,6 +276,25 @@ fn ensure_distinct_outputs(
             return Err(invalid(
                 "An output overlaps transaction staging or recovery data",
             ));
+        }
+    }
+    Ok(())
+}
+
+fn protect_recorded_inputs(
+    target: &Path,
+    inputs: &BTreeMap<PathBuf, String>,
+) -> Result<(), IoError> {
+    let reserved = [
+        target.to_owned(),
+        workspace::suffix(target, ".revayat-part")?,
+        workspace::suffix(target, ".revayat-kept")?,
+        workspace::suffix(target, ".revayat-claim")?,
+    ];
+    for path in reserved {
+        let path = canonical_destination(&path)?;
+        if inputs.keys().any(|input| overlaps(input, &path)) {
+            return Err(invalid("Export overlaps a recorded page input"));
         }
     }
     Ok(())
@@ -323,7 +353,7 @@ pub fn export_document_with_review(
     let lock = workspace::workspace_lock(root, "export")?;
     recover_pending_claimed(doc_path, &lock)?;
     let cleanup = options.cleanup_edition;
-    let raw = read_file(doc_path, 64 << 20)?;
+    let raw = read_file(doc_path, CHAPTER_LIMIT)?;
     let generation = crate::fsutil::digest(&raw);
     let mut typed = ir::decode_doc(&raw)?;
     let doc: Value = serde_json::from_slice(&raw)?;
@@ -342,10 +372,8 @@ pub fn export_document_with_review(
     let meta = doc["meta"]
         .as_object()
         .ok_or_else(|| invalid("Chapter is missing metadata"))?;
-    let policy = meta
-        .get("sfx_policy")
-        .and_then(Value::as_str)
-        .unwrap_or("keep");
+    let policy = ir::validate_sfx_policy(meta.get("sfx_policy"))?;
+    crate::package::check_source_count(&doc, typed.pages.len())?;
     let mut resolved = options.clone();
     if cleanup.is_none()
         && !resolved.draft
@@ -420,11 +448,7 @@ pub fn export_document_with_review(
     }
     let dest = canonical_destination(out)?;
     refuse_collisions(&doc, requested_chapter, doc_path, &dest, format)?;
-    if pages.iter().any(|page| {
-        page.source == dest || (format == ExportFormat::Dir && page.source.starts_with(&dest))
-    }) {
-        return Err(invalid("Export overlaps a page artifact"));
-    }
+    protect_recorded_inputs(&dest, &inputs)?;
     let writer = match format {
         ExportFormat::Cbz => export_cbz,
         ExportFormat::Pdf => export_pdf,
@@ -454,7 +478,27 @@ pub fn export_document_with_review(
         .transpose()?;
     if let Some(target) = &review_target {
         ensure_distinct_outputs(&dest, format, target)?;
+        protect_recorded_inputs(target, &inputs)?;
     }
+    let verify_destinations = || -> Result<(), IoError> {
+        if canonical_destination(out)? != dest
+            || out
+                .symlink_metadata()
+                .is_ok_and(|meta| meta.file_type().is_symlink())
+            || match (review_out, &review_target) {
+                (Some(requested), Some(target)) => {
+                    canonical_destination(requested)? != *target
+                        || requested
+                            .symlink_metadata()
+                            .is_ok_and(|meta| meta.file_type().is_symlink())
+                }
+                _ => false,
+            }
+        {
+            return Err(invalid("An export destination changed during staging"));
+        }
+        Ok(())
+    };
     let mut claim = workspace::destination_claim(&dest, doc_path)?;
     let mut review_claim = review_target
         .as_deref()
@@ -477,7 +521,7 @@ pub fn export_document_with_review(
     } else {
         File::options().write(true).create_new(true).open(&stage)?;
     }
-    let prepared = (|| -> Result<(ExportReport, journal::Journal), IoError> {
+    let prepared = (|| -> Result<(ExportReport, journal::Journal, Vec<u8>), IoError> {
         claim.remember_staging(&stage)?;
         let mut report = writer(&pages, &stage, &resolved)?;
         if cleanup.is_some() {
@@ -540,13 +584,18 @@ pub fn export_document_with_review(
         let options =
             json!({"format": format, "quality": resolved.quality, "draft": resolved.draft});
         stages::stamp_stage(&mut typed, "export", stamp, Some(options.clone()), None)?;
+        let chapter_bytes = ir::json_bytes(&typed)?;
+        if chapter_bytes.len() as u64 > CHAPTER_LIMIT {
+            return Err(invalid(
+                "The resulting chapter exceeds the encoded-byte limit",
+            ));
+        }
         let mut result = result;
         if let (Some(target), Some(staged), Some(claim)) =
             (&review_target, &review_stage, &mut review_claim)
         {
             claim.remember_staging(staged)?;
-            let mut review =
-                crate::reviewdocx::stage_review(&ir::json_bytes(&typed)?, target, staged)?;
+            let mut review = crate::reviewdocx::stage_review(&chapter_bytes, target, staged)?;
             staged_review = true;
             if let Some(requested) = review_out {
                 review.path = requested.to_owned();
@@ -559,19 +608,20 @@ pub fn export_document_with_review(
             result["review_destination"] = serde_json::to_value(target)?;
         }
         verify_chapter()?;
+        verify_destinations()?;
         require_claims(&lock, &claim, review_claim.as_ref())?;
-        let record = journal::write_for_generation(
+        let record = journal::write_for_bytes(
             doc_path,
             &dest,
             published,
             result,
             options,
-            (&generation, &typed),
+            (&generation, &typed, &chapter_bytes),
             inputs,
         )?;
-        Ok((report, record))
+        Ok((report, record, chapter_bytes))
     })();
-    let (report, mut record) = match prepared {
+    let (report, mut record, chapter_bytes) = match prepared {
         Ok(prepared) => prepared,
         Err(error) => {
             if journal::read(doc_path)?.is_none() {
@@ -594,17 +644,18 @@ pub fn export_document_with_review(
     };
     // Once the journal exists, a new owner needs the stages and backups intact.
     require_claims(&lock, &claim, review_claim.as_ref())?;
-    let promoted = journal::promote(doc_path, &mut record);
+    let promoted = verify_destinations()
+        .and_then(|()| journal::promote(doc_path, &mut record).map_err(IoError::from));
     require_claims(&lock, &claim, review_claim.as_ref())?;
-    let committed =
-        promoted.and_then(|()| commit_document(doc_path, &record, &ir::json_bytes(&typed)?));
+    let committed = promoted
+        .and_then(|()| commit_document(doc_path, &record, &chapter_bytes).map_err(IoError::from));
     require_claims(&lock, &claim, review_claim.as_ref())?;
     if let Err(error) = committed {
         if ir::sha256_file(doc_path).is_ok_and(|hash| hash == record.document) {
-            journal::rollback(&record)?;
+            journal::rollback(doc_path, &mut record)?;
             journal::finish(doc_path, &record, false)?;
         }
-        return Err(error.into());
+        return Err(error);
     }
     journal::finish(doc_path, &record, true)?;
     Ok((report, review_report))
@@ -650,11 +701,15 @@ fn recover_pending_claimed(doc_path: &Path, lock: &workspace::Claim) -> Result<b
         journal::Recovery::Published
     ) {
         if file_digest(doc_path)? != record.document_after {
-            let mut document = ir::decode_doc(&read_file(doc_path, 64 << 20)?)?;
+            let mut document = ir::decode_doc(&read_file(doc_path, CHAPTER_LIMIT)?)?;
             document
                 .stages
                 .insert("export".into(), record.export_stamp.clone());
-            let bytes = ir::json_bytes(&document)?;
+            let mut bytes = ir::json_bytes(&document)?;
+            if crate::fsutil::digest(&bytes) != record.document_after {
+                stages::normalize_stage_metadata(&mut document);
+                bytes = ir::json_bytes(&document)?;
+            }
             if crate::fsutil::digest(&bytes) != record.document_after {
                 return Err(invalid(
                     "Recovered export metadata differs from the pending journal",

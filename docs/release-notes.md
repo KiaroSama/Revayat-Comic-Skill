@@ -1,6 +1,6 @@
-Revayat Comic 2.5.1 fixes the live coverage badge and updates the QA, resume and translation commands to match the Rust CLI. Verify a finished package with `revayat-comic qa package --doc work/comic.json --package chapter.pdf`.
+Revayat Comic 2.5.2 improves cleanup where free lettering overlaps speech. Restricted repairs use verified paper samples and preserve retained artwork. Review detailed textures at native size before publishing.
 
-Repeated balloon cleanup now uses the original sampling window and panel clip. External lettering uses the measured ink area when it can be identified. Ambiguous layers can carry source-bound [review evidence](https://github.com/KiaroSama/Revayat-Comic-Skill/blob/v2.5.1/skills/revayat-comic/references/lettering-workflow.md). A reviewer can also protect the actual strokes and halo of a Japanese effect while clearing an adjacent translated gloss. Without a review, the entire kept region remains protected.
+Import now requires a fresh workspace. Export checks the original page count and preserves recoverable delivery state. Editing a worksheet reopens superseded approvals. The voice linter protects against intervening file changes and reports file input errors directly.
 
 After updating the plugin and binary, start a new session. Use `revayat-comic doctor --json` to verify the version, embedded logo and selected device. Use `revayat-comic --cpu-only` before the command to disable Vulkan.
 

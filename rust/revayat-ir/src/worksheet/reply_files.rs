@@ -4,7 +4,7 @@ use std::{fs, path::PathBuf};
 struct ReplyFile {
     path: PathBuf,
     raw: String,
-    stamps: Option<(String, String)>,
+    stamped: Option<String>,
 }
 
 impl ReplyFile {
@@ -25,7 +25,13 @@ pub(super) struct ReplyFiles(Vec<ReplyFile>);
 
 impl ReplyFiles {
     pub(super) fn queue(&mut self, path: PathBuf, raw: String, stamps: Option<(String, String)>) {
-        self.0.push(ReplyFile { path, raw, stamps });
+        let stamped = stamps
+            .map(|(geometry, content)| restamp(&raw, &geometry, &content, &Default::default()));
+        self.queue_stamped(path, raw, stamped);
+    }
+
+    pub(super) fn queue_stamped(&mut self, path: PathBuf, raw: String, stamped: Option<String>) {
+        self.0.push(ReplyFile { path, raw, stamped });
     }
 
     pub(super) fn verify(&self) -> Result<(), IrError> {
@@ -34,12 +40,11 @@ impl ReplyFiles {
 
     pub(super) fn write_headers(self) -> Result<(), IrError> {
         for file in self.0 {
-            if let Some((geometry, content)) = &file.stamps {
-                let stamped = restamp(&file.raw, geometry, content);
-                if stamped != file.raw {
-                    file.verify()?;
-                    ir::write_text(file.path, &stamped)?;
-                }
+            if let Some(stamped) = &file.stamped
+                && stamped != &file.raw
+            {
+                file.verify()?;
+                ir::write_text(file.path, stamped)?;
             }
         }
         Ok(())

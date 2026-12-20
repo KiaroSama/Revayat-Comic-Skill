@@ -1,3 +1,4 @@
+mod voice_file;
 use std::{
     io::{self, Write},
     net::SocketAddr,
@@ -677,15 +678,15 @@ fn stage_output(stage: Stage, output: &mut dyn Write) -> Result<i32, StageError>
                 },
         } => {
             let path = path.ok_or_else(|| usage("voice lint requires a UTF-8 input path"))?;
-            let text = read_text(&path)?;
+            let input = voice_file::Input::open(&path, fix)?;
             let digits = match digits {
                 DigitMode::Latin => voice::Digits::Latin,
                 DigitMode::Persian => voice::Digits::Persian,
                 DigitMode::Keep => voice::Digits::Keep,
             };
-            let lint = voice::lint_persian(&text, digits, style).map_err(failed)?;
+            let lint = voice::lint_persian(&input.text, digits, style).map_err(failed)?;
             if fix && lint.changed_lines > 0 {
-                ir::write_text(&path, &lint.fixed).map_err(failed)?;
+                input.replace(&lint.fixed)?;
             }
             let code = i32::from(check && (lint.changed_lines > 0 || !lint.suggestions.is_empty()));
             return report(output, lint, code);
@@ -729,10 +730,4 @@ fn stage_output(stage: Stage, output: &mut dyn Write) -> Result<i32, StageError>
         }
     };
     report(output, value, 0)
-}
-
-fn read_text(path: &std::path::Path) -> Result<String, StageError> {
-    let file = std::fs::File::open(path)?;
-    let text = crate::read_input(file).map_err(|err| failed(err.message()))?;
-    Ok(text)
 }

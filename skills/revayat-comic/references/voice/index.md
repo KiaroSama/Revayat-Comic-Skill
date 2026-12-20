@@ -42,5 +42,5 @@ review.
 
 These are pinned local copies. Humanizer's front matter uses single-line fields
 for this project's loader checks; its instructions are unchanged. The Persian
-guide omits the command for an upstream-only test. Upstream installers,
+guide omits the command for an upstream-only test. Its local examples document the Rust CLI’s literal lookup and in-place lint behavior. Upstream installers,
 workflows and release tooling are not part of this package.

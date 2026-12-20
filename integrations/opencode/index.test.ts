@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -27,6 +27,17 @@ test("v1 respects a configured path with a trailing separator", async () => {
   const hooks = await legacy.default();
   await hooks.config(config);
   assert.deepEqual(config.skills.paths, [directory]);
+});
+
+test("v1 respects actual directory identity on case-sensitive and insensitive volumes", async () => {
+  const original = fileURLToPath(new URL("../../skills", import.meta.url));
+  const alternate = join(original, "..", "SKILLS");
+  const hooks = await legacy.default();
+  const config = { skills: { paths: [alternate, "./skills", "/missing/skills"] } };
+  await hooks.config(config);
+  assert.deepEqual(config.skills.paths.slice(0, 3), [alternate, "./skills", "/missing/skills"]);
+  const same = existsSync(alternate) && realpathSync.native(alternate) === realpathSync.native(original);
+  assert.deepEqual(config.skills.paths.slice(3), same ? [] : [original]);
 });
 
 test("repeated v2 discovery keeps one main skill with its resource directory", async () => {

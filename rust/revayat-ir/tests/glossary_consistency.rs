@@ -444,3 +444,24 @@ fn shared_alias_needs_one_supported_rendering_and_canonical_names_take_priority(
     assert!(glossary::check(&doc)?.is_empty());
     Ok(())
 }
+#[test]
+fn locked_glossary_contract() -> Result<(), IrError> {
+    let mut doc = ComicDocument::default();
+    for (key, value) in [
+        ("aliases", json!("invalid")),
+        ("target_forms", json!(["سلام", 12])),
+    ] {
+        doc.glossary.insert(
+            "entries".into(),
+            json!({"Hello": {"target": "سلام", "locked": true}}),
+        );
+        doc.glossary["entries"]["Hello"][key] = value;
+        assert_eq!(
+            glossary::check(&doc).unwrap_err().code(),
+            "invalid_glossary"
+        );
+        glossary::set_entry(&mut doc, "Hello", &json!({(key): ["سلام"]}))?;
+        assert!(glossary::check(&doc).is_ok());
+    }
+    Ok(())
+}

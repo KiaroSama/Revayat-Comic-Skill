@@ -15,9 +15,11 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use subtle::ConstantTimeEq;
 use tokio::net::TcpListener;
+use tokio::sync::Semaphore;
 
 pub const PROTOCOL_VERSION: &str = "2025-03-26";
 pub const MAX_BODY_BYTES: usize = 1 << 20;
+const PAGE_WORK_LIMIT: usize = 2;
 
 #[derive(Clone, Debug, Serialize)]
 pub struct StageDescriptor {
@@ -95,14 +97,26 @@ fn tools(dispatcher: &dyn StageDispatcher) -> Vec<StageDescriptor> {
 }
 
 pub fn run_stage(dispatcher: &dyn StageDispatcher, stage: &str, args: Option<&Value>) -> Value {
+    match prepare_stage(dispatcher, stage, args) {
+        Ok((stage, args)) => dispatch_stage(dispatcher, stage, &args),
+        Err(error) => error,
+    }
+}
+
+fn prepare_stage<'a>(
+    dispatcher: &dyn StageDispatcher,
+    stage: &'a str,
+    args: Option<&Value>,
+) -> Result<(&'a str, Vec<String>), Value> {
     let stage = stage.strip_prefix("revayat_").unwrap_or(stage);
-    let failure =
-        |kind: &str, error: &str| json!({"ok":false,"stage":stage,"kind":kind,"error":error});
+    let failure = |error: &str| {
+        Err(json!({"ok":false,"stage":stage,"kind":"invalid-arguments","error":error}))
+    };
     if !descriptor(dispatcher, stage) {
-        return failure("invalid-arguments", "unknown tool name");
+        return failure("unknown tool name");
     }
     let args = match args {
-        None | Some(Value::Null) => Vec::new(),
+        None => Vec::new(),
         Some(Value::Array(values)) => {
             let Some(args) = values
                 .iter()
@@ -113,22 +127,20 @@ pub fn run_stage(dispatcher: &dyn StageDispatcher, stage: &str, args: Option<&Va
                 })
                 .collect::<Option<Vec<_>>>()
             else {
-                return failure(
-                    "invalid-arguments",
-                    "args must contain only strings or numbers",
-                );
+                return failure("args must contain only strings or numbers");
             };
             args
         }
-        _ => {
-            return failure(
-                "invalid-arguments",
-                "args must be an array of strings or numbers",
-            );
-        }
+        _ => return failure("args must be an array of strings or numbers"),
     };
+    Ok((stage, args))
+}
+
+fn dispatch_stage(dispatcher: &dyn StageDispatcher, stage: &str, args: &[String]) -> Value {
+    let failure =
+        |kind: &str, error: &str| json!({"ok":false,"stage":stage,"kind":kind,"error":error});
     let mut output = Vec::new();
-    match dispatcher.dispatch(stage, &args, &mut output) {
+    match dispatcher.dispatch(stage, args, &mut output) {
         Ok(code) => {
             let Ok(text) = String::from_utf8(output) else {
                 return failure("stage-failed", "stage output is not UTF-8");
@@ -286,9 +298,6 @@ fn handle_request(
                 return fail(-32602, "unknown tool name");
             };
             let args = arguments.and_then(|a| a.get("args"));
-            if args.is_some_and(Value::is_null) {
-                return fail(-32602, "args must be an array of strings or numbers");
-            }
             let outcome = run_stage(dispatcher, stage, args);
             if outcome["kind"] == "invalid-arguments" {
                 return fail(
@@ -385,6 +394,7 @@ pub fn run_stdio_server(
 struct HttpState {
     dispatcher: Arc<dyn StageDispatcher>,
     token: Arc<str>,
+    page_work: Arc<Semaphore>,
 }
 
 type HttpReply = (StatusCode, axum::Json<Value>);
@@ -435,8 +445,46 @@ async fn call(
     let Some(Value::Object(body)) = parsed else {
         return http_failure(StatusCode::BAD_REQUEST, "expected a JSON object");
     };
+    let (stage, args) = match prepare_stage(state.dispatcher.as_ref(), &stage, body.get("args")) {
+        Ok((stage, args)) => (stage.to_owned(), args),
+        Err(error) => return (StatusCode::BAD_REQUEST, axum::Json(error)),
+    };
+    let permit = if matches!(
+        stage.as_str(),
+        "import"
+            | "detect"
+            | "mask"
+            | "crops"
+            | "clean"
+            | "typeset"
+            | "fullpage-prompt"
+            | "watermark"
+            | "qa"
+            | "export"
+            | "review-docx"
+            | "batch"
+            | "ocr"
+            | "translate"
+            | "eval"
+    ) {
+        match state.page_work.try_acquire_owned() {
+            Ok(permit) => Some(permit),
+            Err(_) => {
+                return (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    axum::Json(json!({
+                        "ok":false,"stage":stage,"kind":"busy","retryable":true,
+                        "error":"page work is at capacity; retry after a running stage finishes"
+                    })),
+                );
+            }
+        }
+    } else {
+        None
+    };
     let result = tokio::task::spawn_blocking(move || {
-        run_stage(state.dispatcher.as_ref(), &stage, body.get("args"))
+        let _permit = permit;
+        dispatch_stage(state.dispatcher.as_ref(), &stage, &args)
     })
     .await;
     match result {
@@ -480,6 +528,10 @@ pub async fn run_http_server(
         .route("/tools", get(list))
         .route("/tools/", get(list))
         .route("/tools/{stage}", post(call))
-        .with_state(HttpState { dispatcher, token });
+        .with_state(HttpState {
+            dispatcher,
+            token,
+            page_work: Arc::new(Semaphore::new(PAGE_WORK_LIMIT)),
+        });
     axum::serve(listener, router).await
 }

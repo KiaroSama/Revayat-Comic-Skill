@@ -1,3 +1,5 @@
+> Archived review. Branch choices, publication instructions and approvals below applied only to the original assignment. Follow the current request for any new work.
+
 # Round 13 — safe installation and preservation of owner instructions
 
 > Historical authoring work order. [PR11](https://github.com/KiaroSama/Revayat-Comic-Skill/pull/11)
