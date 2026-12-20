@@ -204,6 +204,7 @@ fn balloons(
             let bounds = Rect([x as u32, y as u32, bw as u32, bh as u32]).expand(2, w, h);
             let b = Balloon {
                 reviewed_points: None,
+                sampling: None,
                 bounds,
                 text_bounds: bounds,
                 dark,

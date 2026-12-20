@@ -343,3 +343,93 @@ fn reviewed_ink_requires_current_binary_mask_and_repair() {
         json!(revayat_ir::ir::sha256_file(&png).unwrap());
     assert!(!mask(&doc).status.success());
 }
+
+#[test]
+fn a_reviewed_gloss_can_only_touch_the_approved_gap_between_protected_strokes() {
+    let fixture = Fixture::staged();
+    let path = fixture.cwd.join(DOC);
+    let source = RgbImage::from_fn(72, 48, |x, y| {
+        Rgb([if (16..51).contains(&x) && (8..30).contains(&y) {
+            0
+        } else {
+            245
+        }; 3])
+    });
+    source.save(fixture.cwd.join("page.png")).unwrap();
+    success(&fixture.run(&["import", "page.png", "--out", "work"], b""));
+    let mut doc: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let work = fixture.cwd.join("work");
+    for name in ["reviewed-masks", "reviewed-keeps"] {
+        fs::create_dir(work.join(name)).unwrap();
+    }
+    fs::create_dir(fixture.cwd.join("repair")).unwrap();
+    RgbImage::from_pixel(72, 48, Rgb([245; 3]))
+        .save(fixture.cwd.join("repair/p0001.png"))
+        .unwrap();
+    let ink = work.join("reviewed-masks/gloss.png");
+    image::GrayImage::from_pixel(12, 12, image::Luma([255]))
+        .save(&ink)
+        .unwrap();
+    let keep = work.join("reviewed-keeps/kana.png");
+    image::GrayImage::from_fn(35, 22, |x, y| {
+        image::Luma([
+            if (16..31).contains(&x) && (3..17).contains(&y) && x != 20 {
+                0
+            } else {
+                255
+            },
+        ])
+    })
+    .save(&keep)
+    .unwrap();
+    doc["meta"]["source_language"] = json!("en");
+    doc["pages"][0]["regions"] = json!([
+        {"id":"kana","kind":"sfx","source_text":"ドン","bbox":[16,8,35,22],"locked":true,"keep":true},
+        {"id":"gloss","kind":"sign","bbox":[34,12,12,12],"locked":true,"source_text":"BOOM","target_text":"بوم",
+         "reviewed_ink":{"text_bounds":[34,12,12,12],"bounds":[34,12,12,12],"path":"reviewed-masks/gloss.png","sha256":revayat_ir::ir::sha256_file(&ink).unwrap()}}
+    ]);
+    let mask = |d: &serde_json::Value| {
+        fs::write(&path, serde_json::to_vec(d).unwrap()).unwrap();
+        fixture.run(&["mask", "--doc", DOC], b"")
+    };
+    let clean = || {
+        success(&fixture.run(&["clean", "--doc", DOC, "--external-dir", "repair"], b""));
+        let after: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        image::open(work.join(after["pages"][0]["clean"].as_str().unwrap()))
+            .unwrap()
+            .to_rgb8()
+    };
+    success(&mask(&doc));
+    assert_eq!(clean(), source);
+    let review = json!({"text_bounds":[16,8,35,22],"path":"reviewed-keeps/kana.png",
+      "sha256":revayat_ir::ir::sha256_file(&keep).unwrap(),"source_sha256":doc["pages"][0]["sha256"],
+      "gloss_id":"gloss","ink_sha256":revayat_ir::ir::sha256_file(&ink).unwrap(),"reviewer":"fixture"});
+    doc["pages"][0]["regions"][0]["reviewed_keep"] = review;
+    success(&mask(&doc));
+    let restored = clean();
+    assert_eq!(restored.get_pixel(41, 18)[0], 245);
+    for (x, y, pixel) in restored.enumerate_pixels() {
+        if !(34..46).contains(&x) || !(12..24).contains(&y) || x == 36 {
+            assert_eq!(pixel, source.get_pixel(x, y));
+        }
+    }
+    let invalid = |key: &str| {
+        let mut d = doc.clone();
+        d["pages"][0]["regions"][0]["reviewed_keep"][key] = json!("");
+        assert!(!mask(&d).status.success());
+    };
+    for key in [
+        "reviewer",
+        "sha256",
+        "source_sha256",
+        "ink_sha256",
+        "gloss_id",
+        "path",
+    ] {
+        invalid(key);
+    }
+    image::GrayImage::new(35, 22).save(&keep).unwrap();
+    doc["pages"][0]["regions"][0]["reviewed_keep"]["sha256"] =
+        json!(revayat_ir::ir::sha256_file(&keep).unwrap());
+    assert!(!mask(&doc).status.success());
+}

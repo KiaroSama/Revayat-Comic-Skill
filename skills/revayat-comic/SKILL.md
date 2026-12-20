@@ -3,7 +3,7 @@ name: revayat-comic
 description: Translate manga, manhwa, manhua and Western comics into Persian and produce a finished CBZ, PDF or folder of pages. Detects panels, speech balloons and sound effects, reads them with your own eyes from rendered crops, removes the original lettering without altering the artwork, and typesets real right-to-left Persian into each balloon. Use for translating a manga chapter, a webtoon, a comic, a CBZ/CBR archive or a comic PDF into Persian (فارسی).
 license: GPL-3.0-or-later
 compatibility: Requires the matching revayat-comic executable on PATH and a host that can read images and run local commands.
-metadata: {"homepage":"https://github.com/KiaroSama/Revayat-Comic-Skill","version":"2.5.0"}
+metadata: {"homepage":"https://github.com/KiaroSama/Revayat-Comic-Skill","version":"2.5.1"}
 ---
 
 # Revayat Comic: comics into Persian
@@ -262,8 +262,8 @@ Set the policy before step 8, in `comic.json` under `meta.sfx_policy`:
 | --- | --- | --- |
 | `keep` | the original stays, untouched | the default, and right for most chapters |
 | `translate` | the original is removed and Persian is set in its place | clean, simple lettering |
-| `bilingual` | the original stays and a small Persian gloss is added | reference and study editions |
-| `annotate` | the artwork is untouched and the meaning is noted beside it | busy pages |
+| `bilingual` | the original stays and the supplied Persian gloss goes into the page's `sfx_notes` | reference and study editions |
+| `annotate` | the original stays and the supplied note goes into the page's `sfx_notes` | busy pages |
 
 If an SFX reading is uncertain, prefer `keep`. Erasing hand-drawn lettering to
 replace it with a guess is worse than leaving it.

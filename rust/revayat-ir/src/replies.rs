@@ -349,6 +349,8 @@ pub fn apply(
             region.polygon.clear();
             region.extra.remove("reviewed_paper");
             region.extra.remove("reviewed_ink");
+            region.extra.remove("reviewed_keep");
+            region.extra.remove("reviewed_external_ink");
             region.typeset.clear();
             if let Some(balloon) = region.extra.get("balloon")
                 && let Some(old) = balloon
@@ -366,11 +368,21 @@ pub fn apply(
         }
     }
     if let Some(kind) = block.value("kind").filter(|s| !s.is_empty()) {
+        if kind != region.kind {
+            region.extra.remove("reviewed_keep");
+            region.extra.remove("reviewed_external_ink");
+        }
         region.kind = kind.into();
     }
-    region.source_text = block.value("src").unwrap_or_default().into();
+    let source = block.value("src").unwrap_or_default();
+    if source != region.source_text {
+        region.extra.remove("reviewed_keep");
+        region.extra.remove("reviewed_external_ink");
+    }
+    region.source_text = source.into();
     let target = block.value("fa").unwrap_or_default();
     if target != region.target_text {
+        region.extra.remove("reviewed_external_ink");
         region.typeset.clear();
     }
     region.target_text = target.into();
@@ -385,6 +397,7 @@ pub fn apply(
         let style = normalize_style(style)?;
         let current = region.extra.get("style").and_then(Value::as_str);
         if style != current.unwrap_or_default() {
+            region.extra.remove("reviewed_external_ink");
             region.typeset.clear();
         }
         if style.is_empty() {

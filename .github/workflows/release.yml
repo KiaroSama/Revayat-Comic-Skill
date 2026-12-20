@@ -69,7 +69,7 @@ jobs:
           fi
           if ! gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$CI_RUN_ID/jobs?per_page=100" | jq -se '
               [.[].jobs[]] as $jobs
-              | ["Rust formatting", "Repository hygiene (pure Rust)", "Packaging metadata and skill inventory",
+              | ["Rust formatting", "Publish coverage badge", "Repository hygiene (pure Rust)", "Packaging metadata and skill inventory",
                  "Rust workspace (linux-x64)", "Rust workspace (linux-arm64)",
                  "Rust workspace (windows-x64)", "Rust workspace (windows-arm64)",
                  "CLI artifact (linux-x64)", "CLI artifact (linux-arm64)",
@@ -77,7 +77,7 @@ jobs:
               | ([$jobs[].name] | sort) == ($required | sort)
                 and all($jobs[]; .status == "completed" and .conclusion == "success")
             ' >/dev/null; then
-            fail 'All eleven expected CI checks, including each native artifact verification, must complete successfully.'
+            fail 'All twelve expected CI checks, including each native artifact verification, must complete successfully.'
           fi
 
           scans=$(gh api --method GET --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/gitleaks.yml/runs" \

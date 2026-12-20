@@ -119,10 +119,10 @@ fn readme_badges_and_plugin_versions_match_the_cli_release() {
         }
         let (coverage, link) = badges[1];
         assert_eq!(link, format!("{workflows}/ci.yml"), "{path}");
-        assert!(coverage.starts_with("https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.github.com%2Frepos%2FKiaroSama%2FRevayat-Comic-Skill%2Fcommits%2Fmain%2Fstatus&query="));
-        assert!(coverage.contains(
-            "&query=%24.statuses%5B0%5D.description&label=coverage&style=flat-square&color="
-        ));
+        assert_eq!(
+            coverage, "https://kiarosama.github.io/Revayat-Comic-Skill/coverage.svg",
+            "{path}: use the live main coverage status"
+        );
         assert_eq!(
             badges[3],
             (
@@ -169,18 +169,31 @@ fn readme_badges_and_plugin_versions_match_the_cli_release() {
         let colors: BTreeSet<_> = badges
             .iter()
             .map(|(image, _)| {
+                if *image == coverage {
+                    let workflow =
+                        fs::read_to_string(repo.join(".github/workflows/ci.yml")).unwrap();
+                    let job = workflow.split_once("  coverage-badge:").unwrap().1;
+                    assert!(job.contains("cat > badge/coverage.svg"));
+                    assert!(
+                        job.contains("select(.context == \"coverage\" and .target_url == $url)")
+                    );
+                    assert!(job.contains("coverage: $percent"));
+                    assert!(job.contains("path: badge"));
+                    assert!(!job.contains("actions/checkout"));
+                    assert!(job.contains("success) color=047857"));
+                    return "047857";
+                }
                 let label = image.strip_prefix(shields).unwrap();
-                let color =
-                    if label.starts_with("github/") || label.starts_with("badge/dynamic/json?") {
-                        label.split_once("style=flat-square&color=").unwrap().1
-                    } else {
-                        let payload = label
-                            .strip_prefix("badge/")
-                            .unwrap()
-                            .strip_suffix("?style=flat-square")
-                            .unwrap();
-                        payload.rsplit_once('-').unwrap().1
-                    };
+                let color = if label.starts_with("github/") {
+                    label.split_once("style=flat-square&color=").unwrap().1
+                } else {
+                    let payload = label
+                        .strip_prefix("badge/")
+                        .unwrap()
+                        .strip_suffix("?style=flat-square")
+                        .unwrap();
+                    payload.rsplit_once('-').unwrap().1
+                };
                 assert_eq!(color.len(), 6, "{path}: {image}");
                 assert!(
                     color.bytes().all(|b| b.is_ascii_hexdigit()),
@@ -317,6 +330,78 @@ fn translation_guides_use_current_constraints_and_evidence() -> std::io::Result<
     assert!(roles.contains("translation-log.md"));
     assert!(roles.contains("references/delivery.md"));
     assert!(!roles.contains("*.log.md"));
+    Ok(())
+}
+
+#[test]
+fn command_wrappers_follow_the_current_publication_and_recovery_contract() -> std::io::Result<()> {
+    let repo = root();
+    for folder in ["commands", "com.github.copilot/commands"] {
+        for (name, required, obsolete) in [
+            (
+                "translate-comic.md",
+                &[
+                    "qa check --strict",
+                    "qa review-pack --verify-ledger",
+                    "qa package --package",
+                    "meta.sfx_policy",
+                ][..],
+                &["RAQM", "artwork-modified", "sheet*.png"][..],
+            ),
+            (
+                "revayat-comic-qa.md",
+                &[
+                    r#"qa check --doc "$DOC" --strict"#,
+                    r#"qa package --doc "$DOC" --package "$PACKAGE""#,
+                    "artwork-changed",
+                    "artwork_pixels_changed",
+                    "pages_expected",
+                    "pages_found",
+                    "findings",
+                ][..],
+                &["--file", "stats.states", "sfx-untranslated"][..],
+            ),
+            (
+                "revayat-comic-resume.md",
+                &[
+                    "worksheet status",
+                    "worksheet build --pages",
+                    "worksheet merge --pages",
+                    "references/recovery.md",
+                ][..],
+                &["worksheet reconcile", "stale_worksheets"][..],
+            ),
+        ] {
+            let path = repo.join(folder).join(name);
+            let wrapper = fs::read_to_string(&path)?;
+            for marker in required {
+                assert!(
+                    wrapper.contains(marker),
+                    "{} is missing current guidance: {marker}",
+                    path.display()
+                );
+            }
+            for marker in obsolete {
+                assert!(
+                    !wrapper.contains(marker),
+                    "{} still has obsolete guidance: {marker}",
+                    path.display()
+                );
+            }
+        }
+    }
+    let guide = fs::read_to_string(repo.join("skills/revayat-comic/references/sound-effects.md"))?;
+    assert!(guide.contains("`sfx_notes`"));
+    for obsolete in [
+        "annotation-unplaced",
+        "sfx-untranslated",
+        "inpaint_heavy_pages",
+    ] {
+        assert!(
+            !guide.contains(obsolete),
+            "obsolete sound-effect guidance: {obsolete}"
+        );
+    }
     Ok(())
 }
 

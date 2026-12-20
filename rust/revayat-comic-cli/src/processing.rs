@@ -1,5 +1,6 @@
 mod fonts;
 mod lettering;
+mod protection;
 mod qa;
 mod review_pack;
 pub use lettering::{clean, fullpage, typeset};
@@ -423,13 +424,42 @@ struct Restoration {
     reviewer: String,
 }
 
+fn binary_mask(root: &Path, path: &str, digest: &str, b: Rect) -> Result<GrayImage> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    // Limit even compressed ancillary data before decoding the region-sized PNG.
+    let limit = b.area() * 2 + 65536;
+    fs::File::open(asset(root, path)?)?
+        .take(limit + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit
+        || !bytes.starts_with(b"\x89PNG\r\n\x1a\n")
+        || ir::sha256_bytes(&bytes) != digest
+    {
+        return Err(failed("invalid or changed reviewed mask PNG"));
+    }
+    let DynamicImage::ImageLuma8(pixels) =
+        images::decode_image(&bytes, b.area()).map_err(failed)?
+    else {
+        return Err(failed("reviewed needs an 8-bit grayscale PNG"));
+    };
+    if pixels.dimensions() != (b.width(), b.height())
+        || pixels.iter().any(|&v| v != 0 && v != 255)
+        || !pixels.iter().any(|&v| v != 0)
+    {
+        return Err(failed(
+            "expected a nonempty binary mask at the reviewed dimensions",
+        ));
+    }
+    Ok(pixels)
+}
+
 fn reviewed_ink(
     root: &Path,
     region: &RegionRecord,
     size: (u32, u32),
     value: &Value,
 ) -> Result<masks::RegionMask> {
-    use std::io::Read;
     let review: InkReview = serde_json::from_value(value.clone()).map_err(failed)?;
     let text = bounds(region)?.checked(size).map_err(failed)?;
     let b = review.bounds.checked(size).map_err(failed)?;
@@ -446,28 +476,10 @@ fn reviewed_ink(
             region.id
         )));
     }
-    let mut bytes = Vec::new();
-    // Limit even compressed ancillary data before decoding the region-sized PNG.
-    let limit = b.area() * 2 + 65536;
-    fs::File::open(asset(root, &review.path)?)?
-        .take(limit + 1)
-        .read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > limit
-        || !bytes.starts_with(b"\x89PNG\r\n\x1a\n")
-        || ir::sha256_bytes(&bytes) != review.sha256
-    {
-        return Err(failed("invalid or changed reviewed ink PNG"));
-    }
-    let DynamicImage::ImageLuma8(pixels) =
-        images::decode_image(&bytes, b.area()).map_err(failed)?
-    else {
-        return Err(failed("reviewed ink needs an 8-bit grayscale PNG"));
-    };
-    if pixels.dimensions() != (b.width(), b.height())
-        || pixels.iter().any(|&v| v != 0 && v != 255)
-        || !pixels
-            .enumerate_pixels()
-            .any(|(x, y, v)| v[0] != 0 && text.contains(b.x() + x, b.y() + y))
+    let pixels = binary_mask(root, &review.path, &review.sha256, b)?;
+    if !pixels
+        .enumerate_pixels()
+        .any(|(x, y, v)| v[0] != 0 && text.contains(b.x() + x, b.y() + y))
     {
         return Err(failed(
             "reviewed ink must be binary and cover source lettering",
@@ -489,7 +501,7 @@ fn mask_page(
     let mut mask = GrayImage::new(page.width, page.height);
     let panels = page_panels(page)?;
     let neighbors = on_art_bounds(page)?;
-    let preserved = lettering::preserved_region_bounds(page, policy, source_language)?;
+    let preserved = protection::Preserved::read(root, page, policy, source_language)?;
     let mut count = 0;
     for region in &mut page.regions {
         region.extra.remove("solid_mask");
@@ -532,7 +544,7 @@ fn mask_page(
                 solid,
             )?
         };
-        local.exclude(&preserved);
+        preserved.exclude(&mut local, Some(&region.id));
         local.apply_to(&mut mask).map_err(failed)?;
         region.mask = Some(save_mask(root, &region.id, &local.pixels)?);
         region

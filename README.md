@@ -7,7 +7,7 @@
 **Translate manga, manhwa, manhua and Western comics into Persian, and deliver a lossless CBZ or PDF with verified artwork preservation.**
 
 [![Continuous integration](https://img.shields.io/github/actions/workflow/status/KiaroSama/Revayat-Comic-Skill/ci.yml?branch=main&label=CI&style=flat-square&color=0369a1)](https://github.com/KiaroSama/Revayat-Comic-Skill/actions/workflows/ci.yml)
-[![Workspace function coverage](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.github.com%2Frepos%2FKiaroSama%2FRevayat-Comic-Skill%2Fcommits%2Fmain%2Fstatus&query=%24.statuses%5B0%5D.description&label=coverage&style=flat-square&color=047857)](https://github.com/KiaroSama/Revayat-Comic-Skill/actions/workflows/ci.yml)
+[![Workspace function coverage](https://kiarosama.github.io/Revayat-Comic-Skill/coverage.svg)](https://github.com/KiaroSama/Revayat-Comic-Skill/actions/workflows/ci.yml)
 [![Gitleaks push scan](https://img.shields.io/github/actions/workflow/status/KiaroSama/Revayat-Comic-Skill/gitleaks.yml?branch=main&event=push&label=Gitleaks&style=flat-square&color=be123c)](https://github.com/KiaroSama/Revayat-Comic-Skill/actions/workflows/gitleaks.yml)
 [![GNU General Public License v3.0 or later](https://img.shields.io/badge/license-GPL--3.0-2563eb?style=flat-square)](LICENSE)
 [![Latest GitHub version tag](https://img.shields.io/github/v/tag/KiaroSama/Revayat-Comic-Skill?style=flat-square&color=ea580c)](#releases-and-tags)
@@ -60,6 +60,8 @@ Prebuilt release binaries and CI cover four 64-bit targets:
 
 ## Releases and Tags
 
+Version `2.5.1` measures external lettering separately from its repair margin. The [lettering guide](skills/revayat-comic/references/lettering-workflow.md) explains how to review overlapping patches and preserve the strokes of a Japanese effect next to a translated gloss. Automatic balloon cleanup reuses the same source search window as masking. The three plugin commands now follow the Rust CLI, and the coverage badge reads the latest function coverage status from CI.
+
 Version `2.5.0` embeds the [official logo](docs/brand/Logo.svg) in each Linux and Windows CLI. Windows also displays the icon in Explorer. Run `revayat-comic doctor --json` and compare `logo_sha256` with the SHA-256 of `docs/brand/Logo.png` in the CLI archive. Verify the archive signature before running it.
 
 Version `2.1.11` puts approved aliases and Persian variants on the [worksheet](skills/revayat-comic/references/worksheet-translation.md). A character can say “Hello” without naming herself. If the line mentions her by name, strict QA checks the translation against the glossary.
@@ -99,12 +101,12 @@ openssl dgst -sha256 publisher-key.der
 
 The public key fingerprint must be `bf9c3a3c5117f4bf82749dd587657b51acb22534c2b61d11c774ba3a5a0d4415`. Compare it with `public_key_sha256` in the publisher record from a trusted repository checkout. [Publisher record](docs/signing/publisher.json)
 
-The example uses the `v2.5.0` Linux x64 filenames. Substitute the ZIP and signature names from the release you downloaded.
+The example uses the `v2.5.1` Linux x64 filenames. Substitute the ZIP and signature names from the release you downloaded.
 
 ```sh
 openssl dgst -sha256 -verify publisher-key.pem -signature SHA256SUMS.sig SHA256SUMS
-openssl dgst -sha256 -verify publisher-key.pem -signature revayat-comic-v2.5.0-linux-x64.zip.sig revayat-comic-v2.5.0-linux-x64.zip
-openssl dgst -sha256 revayat-comic-v2.5.0-linux-x64.zip
+openssl dgst -sha256 -verify publisher-key.pem -signature revayat-comic-v2.5.1-linux-x64.zip.sig revayat-comic-v2.5.1-linux-x64.zip
+openssl dgst -sha256 revayat-comic-v2.5.1-linux-x64.zip
 ```
 
 Extract the archive after both signatures verify and the ZIP's SHA-256 digest matches its entry in `SHA256SUMS`. Windows Authenticode uses the same self-signed publisher certificate and requires explicit trust in that certificate.
@@ -258,7 +260,7 @@ Run `cargo fmt --all --check` and `git diff --check` for local checks. Dispatch 
 gh workflow run ci.yml --ref main -f compare_release=true
 ```
 
-The Linux x64 suite must exercise more than 85% of workspace functions. The CI log reports both line and function coverage. Packaging checks also exercise OpenHands installation and removal at both user and project scope.
+The Linux x64 suite must exercise more than 85% of workspace functions. The CI log reports both line and function coverage. Each run on `main` publishes just [the coverage badge](https://kiarosama.github.io/Revayat-Comic-Skill/coverage.svg) to GitHub Pages. The SVG description identifies the commit that CI measured. Packaging checks also exercise OpenHands installation and removal at both user and project scope.
 
 Tests generate synthetic fixtures. CI verifies all four 64-bit Linux and Windows targets and checks plugin manifest versions. Separate workflows run CodeQL, Gitleaks, Semgrep and dependency review.
 

@@ -46,6 +46,7 @@ impl Balloon {
             text_bounds,
             dark,
             reviewed_points: Some(points),
+            sampling: None,
         })
     }
 }

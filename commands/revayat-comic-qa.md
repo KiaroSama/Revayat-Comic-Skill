@@ -4,33 +4,26 @@ argument-hint: [path to comic.json, default work/comic.json]
 allowed-tools: Read, Bash, Glob, Grep
 ---
 
-Run the `revayat-comic` quality gate over **$ARGUMENTS** (default
-`work/comic.json`) and tell me what it found.
+Set `DOC` to **$ARGUMENTS** (default `work/comic.json`) and run strict QA.
 
 ```bash
-revayat-comic qa check --doc <document>
+revayat-comic qa check --doc "$DOC" --strict
 ```
 
 Report, in this order:
 
-1. **`artwork-modified`, if present.** This is the one that matters: pixels
-   outside the authorised mask differ from the original page. Name the pages and
-   say plainly that they must not ship.
-2. Every other error, grouped by code, with the page or region it belongs to and
-   the action from `SKILL.md`'s table.
-3. Warnings, briefly. Say which ones you would act on and which are expected —
-   `sfx-untranslated` under the `keep` policy is expected.
-4. The stats line: pages, regions, translated, typeset, and
-   `artwork_pixels_changed`.
-5. **`stats.states`** — what happened to every detected region, as counts across
-   `translated`, `kept_by_policy`, `dropped_false_detection`, `needs_review` and
-   `unresolved`. Report all five. Four of them are decisions; `unresolved` means
-   a region was detected and then forgotten, and it should be zero.
+1. `artwork-changed` and `artwork_pixels_changed`. Identify pages whose pixels
+   changed outside authorized masks and block their delivery.
+2. The top-level `ok`, `errors` and `warnings`. Strict QA fails when either
+   count is nonzero.
+3. Each entry in `findings`, grouped by its `code` or `finding.code`. Include
+   the page, region when present, and the repair from `SKILL.md`.
 
-If a package has already been exported, verify it too:
+If a package has already been exported, set `PACKAGE` to its path and verify it.
 
 ```bash
-revayat-comic qa package --doc <document> --file <package>
+revayat-comic qa package --doc "$DOC" --package "$PACKAGE"
 ```
 
-Do not fix anything unless I ask. This is a report.
+Report `ok`, `pages_expected`, `pages_found` and any package `findings`. Keep
+the chapter and outputs intact.

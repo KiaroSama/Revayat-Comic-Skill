@@ -116,23 +116,22 @@ Escalate; do not reach for the expensive tool first.
 | `flat` | the background inside the balloon is uniform | reads the balloon's own colour and paints it back — exact, no model |
 | `inpaint` | the unmasked background is not uniform | the pure-Rust cleaner diffuses neighboring RGB values into the masked area |
 | `external` | you supply an approved reconstruction | your image, composited through the mask |
-| `keep` | a sound effect under the `keep` or `annotate` policy | nothing; the artwork is the sound effect |
+| `keep` | a sound effect under the `keep`, `bilingual`, or `annotate` policy | preserves the source sound effect |
 
 "Uniform" is measured on the pixels *inside the balloon* that are not being
 repainted. Sampling the whole crop picks up the outline and the artwork behind
 the balloon, and a plain white balloon on screentone then measures as textured —
 nine balloons out of nine went to the inpainter before that was fixed.
 
-Diffusion is not a generative model. It will not redraw a face or reconstruct
-detailed screentone. Inspect the cleaned image and the `fill` strategy recorded
-on free-lettering regions; the current CLI does not emit an
-`inpaint_heavy_pages` summary.
+Diffusion carries neighboring color into the mask. Inspect the cleaned image
+and the `fill` strategy recorded on each free-lettering region to catch lost
+details such as faces or screentone. The `clean` report gives the page count
+under `cleaned`.
 
 ## Plugging in a better cleaner
 
-The CLI accepts page images made with an external editing tool. It does not
-invoke an image model from `clean`; selecting an editor and submitting artwork
-remain separate, explicit actions. Set `CLEAN_REPAIRS` to the directory of
+The CLI accepts page images made with an external editing tool. The command
+below uses local approved repairs. Set `CLEAN_REPAIRS` to the directory of
 approved clean-only pages for this chapter. Name each file `<page_id>.png`.
 
 ```bash

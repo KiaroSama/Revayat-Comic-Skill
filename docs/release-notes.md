@@ -1,8 +1,8 @@
-Revayat Comic 2.5.0 includes the official logo in each Windows and Linux executable. Windows Explorer shows the icon at seven sizes. After verifying the archive signature, run `revayat-comic doctor --json` to compare `logo_sha256` with the SHA-256 of `docs/brand/Logo.png` in the same archive. The CLI, skill and plugin manifests share version 2.5.0.
+Revayat Comic 2.5.1 fixes the live coverage badge and updates the QA, resume and translation commands to match the Rust CLI. Verify a finished package with `revayat-comic qa package --doc work/comic.json --package chapter.pdf`.
 
-Large image operations can now use Vulkan automatically. Check `compute` in the doctor report, or start any command with `revayat-comic --cpu-only` to bypass the GPU.
+Repeated balloon cleanup now uses the original sampling window and panel clip. External lettering uses the measured ink area when it can be identified. Ambiguous layers can carry source-bound [review evidence](https://github.com/KiaroSama/Revayat-Comic-Skill/blob/v2.5.1/skills/revayat-comic/references/lettering-workflow.md). A reviewer can also protect the actual strokes and halo of a Japanese effect while clearing an adjacent translated gloss. Without a review, the entire kept region remains protected.
 
-Shared English nicknames now accept one approved Persian form even when two glossary entries use different spacing. Hosted translation checks the current scene, speaker, model and endpoint before reusing drafts. The new `ocr --verify` reports disagreements without changing the chapter. Optional `clean --provider openai` sends the entire page for solid-mask repairs, so use it only with permission.
+After updating the plugin and binary, start a new session. Use `revayat-comic doctor --json` to verify the version, embedded logo and selected device. Use `revayat-comic --cpu-only` before the command to disable Vulkan.
 
 - For the command line, choose the ZIP for Linux or Windows and your processor.
 - For the translation skill, extract the portable ZIP or the dedicated Antigravity ZIP. Keep the matching CLI on your path.

@@ -23,6 +23,7 @@ fn saved_balloon_uses_the_current_text_anchor() -> Result<()> {
     let original = paired_balloons();
     let saved = Balloon {
         reviewed_points: None,
+        sampling: None,
         bounds: Rect([5, 5, 170, 90]),
         text_bounds: Rect([35, 40, 20, 20]),
         dark: false,
@@ -56,6 +57,7 @@ fn saved_balloon_cannot_bypass_the_current_panel() -> Result<()> {
     let text = Rect([35, 40, 20, 20]);
     let saved = Balloon {
         reviewed_points: None,
+        sampling: None,
         bounds: Rect([5, 5, 80, 90]),
         text_bounds: text,
         dark: false,
@@ -126,6 +128,7 @@ fn closed_balloon_clean_authorizes_the_whole_safe_interior() -> Result<()> {
     });
     let balloon = Balloon {
         reviewed_points: None,
+        sampling: None,
         bounds: Rect([10, 10, 100, 80]),
         text_bounds: Rect([44, 37, 25, 18]),
         dark: false,

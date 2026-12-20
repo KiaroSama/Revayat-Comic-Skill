@@ -4,6 +4,7 @@ use revayat_vision::{VisionError, clean, fullpage_edit, qa, typeset, typestyle};
 use std::collections::BTreeSet;
 
 mod ink;
+mod ink_bounds;
 use ink::{EraseArea, cleared_ink};
 
 fn local_mask(root: &Path, region: &RegionRecord) -> Result<Option<masks::RegionMask>> {
@@ -64,31 +65,6 @@ pub(super) fn read_mask(root: &Path, page: &PageRecord, field: &str) -> Result<G
 pub(super) fn protected_japanese(source_language: Option<&str>, region: &RegionRecord) -> bool {
     ir::foreign_script_guard(source_language, &region.source_text)
         == ir::ForeignScriptGuard::ProtectedJapanese
-}
-
-pub(super) fn preserved_region_bounds(
-    page: &PageRecord,
-    policy: &str,
-    source_language: Option<&str>,
-) -> Result<Vec<Rect>> {
-    page.regions
-        .iter()
-        .filter(|region| {
-            !region.dropped
-                && region.state != Some(regions::RegionState::Dropped)
-                && (!editable(region, policy) || protected_japanese(source_language, region))
-        })
-        .map(bounds)
-        .collect()
-}
-
-pub(super) fn exclude_page_regions(mask: GrayImage, regions: &[Rect]) -> GrayImage {
-    let mut local = masks::RegionMask {
-        bounds: Rect([0, 0, mask.width(), mask.height()]),
-        pixels: mask,
-    };
-    local.exclude(regions);
-    local.pixels
 }
 
 fn clears_balloon(region: &RegionRecord, policy: &str, source_language: Option<&str>) -> bool {
@@ -172,7 +148,8 @@ pub fn clean(
             if capture_editions {
                 excluded.extend(neighbors.iter().copied());
             }
-            let preserved = preserved_region_bounds(page, &policy, source_lang.as_deref())?;
+            let preserved =
+                protection::Preserved::read(&root, page, &policy, source_lang.as_deref())?;
             for (index, region) in page.regions.iter_mut().enumerate() {
                 if capture_editions
                     && (!bubbles_only || bubble_kind(region))
@@ -263,7 +240,7 @@ pub fn clean(
                     let mut mask = local_mask(&root, region)?
                         .ok_or_else(|| failed("missing region mask; run mask first"))?;
                     // Saved masks must never override a current keep decision.
-                    mask.exclude(&preserved);
+                    preserved.exclude(&mut mask, Some(&region.id));
                     if let Some(combined) = &mut all_lettering_mask {
                         mask.exclude_page_mask(&cleaned.mask).map_err(failed)?;
                         mask.apply_to(combined).map_err(failed)?;
@@ -495,10 +472,11 @@ pub fn typeset(path: &Path, external: Option<&Path>, fonts: &[String]) -> Result
             let mut medium_ids = BTreeSet::new();
             let mut auto_tilt_ids = BTreeSet::new();
             let mut glosses = Vec::new();
-            let preserved = preserved_region_bounds(page, &policy, source_lang.as_deref())?;
-            let mut allowed =
-                exclude_page_regions(read_mask(&root, page, "clean_mask")?, &preserved);
+            let preserved =
+                protection::Preserved::read(&root, page, &policy, source_lang.as_deref())?;
+            let mut allowed = preserved.clip(read_mask(&root, page, "clean_mask")?);
             let mut external_mask = GrayImage::new(page.width, page.height);
+            let mut external_placements = Vec::new();
             let edited = external
                 .map(|dir| external_page(dir, page))
                 .transpose()?
@@ -577,12 +555,18 @@ pub fn typeset(path: &Path, external: Option<&Path>, fonts: &[String]) -> Result
                             tight.width(),
                             tight.height(),
                         ]);
+                        external_placements.push(ink_bounds::Placement::measure(
+                            &root,
+                            region,
+                            &page.sha256,
+                            &patch,
+                            effective_box,
+                            &cleaned,
+                            ext_img,
+                        )?);
                         patch.apply_to(&mut external_mask).map_err(failed)?;
                         patch.apply_to(&mut allowed).map_err(failed)?;
                         region.typeset.insert("status".into(), json!("external"));
-                        region
-                            .typeset
-                            .insert("ink_box".into(), json!(effective_box));
                         region.typeset.insert(
                             "mask_sha256".into(),
                             json!(ir::sha256_bytes(patch.pixels.as_raw())),
@@ -706,6 +690,7 @@ pub fn typeset(path: &Path, external: Option<&Path>, fonts: &[String]) -> Result
                 }
                 text.push(entry);
             }
+            ink_bounds::record_bounds(&mut page.regions, &external_placements)?;
             if glosses.is_empty() {
                 page.extra.remove("sfx_notes");
             } else {

@@ -1,7 +1,4 @@
-use super::lettering::{
-    exclude_page_regions, excluded_balloon_regions, preserved_region_bounds, protected_japanese,
-    read_mask,
-};
+use super::lettering::{excluded_balloon_regions, protected_japanese, read_mask};
 use super::*;
 use revayat_vision::qa;
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
@@ -95,19 +92,16 @@ pub fn qa(path: &Path, strict: bool) -> Result<Value> {
             .transpose()?;
         let rendered = native_rendered.as_ref().map(DynamicImage::to_rgb8);
         let source_lang = document.meta.get("source_language").and_then(Value::as_str);
-        let preserved = preserved_region_bounds(page, document.policy(), source_lang)?;
-        let mask = exclude_page_regions(
-            read_mask(
-                &root,
-                page,
-                if rendered.is_some() {
-                    "authorized_mask"
-                } else {
-                    "clean_mask"
-                },
-            )?,
-            &preserved,
-        );
+        let preserved = protection::Preserved::read(&root, page, document.policy(), source_lang)?;
+        let mask = preserved.clip(read_mask(
+            &root,
+            page,
+            if rendered.is_some() {
+                "authorized_mask"
+            } else {
+                "clean_mask"
+            },
+        )?);
         let native_changed = images::count_changed_outside_mask(
             &native,
             native_rendered
@@ -194,10 +188,11 @@ pub fn qa(path: &Path, strict: bool) -> Result<Value> {
                         bounds(region).ok().is_some_and(|b| {
                             (b.y()..b.bottom().min(image.height())).any(|y| {
                                 (b.x()..b.right().min(image.width())).any(|x| {
-                                    revayat_vision::qachecks::pixel_changed(
-                                        image.get_pixel(x, y),
-                                        final_page.get_pixel(x, y),
-                                    )
+                                    preserved.protects(&region.id, x, y)
+                                        && revayat_vision::qachecks::pixel_changed(
+                                            image.get_pixel(x, y),
+                                            final_page.get_pixel(x, y),
+                                        )
                                 })
                             })
                         })

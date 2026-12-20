@@ -251,3 +251,57 @@ pick up the rotation sampler before refreshing their review pack. Older
 workspaces may need a one-time rebuild from the first stale stage; detection
 does not need to run again.
 An export's own old stamp does not prevent producing a new edition.
+
+## Keep a Japanese effect beside a translated gloss
+
+Leave the whole kept box protected by default. If a Latin gloss overlaps a gap
+between Japanese strokes, inspect the original at native size. Have an independent
+reviewer mark the complete Japanese ink, punctuation and white halo. Stop if
+the letters share ink that cannot be separated.
+
+The kept region must be locked, marked `keep`, and recognized by the Japanese
+script guard. The neighboring editable gloss needs its own locked `reviewed_ink`
+mask. Add `reviewed_keep` on the kept region only after the review.
+
+| Field | Value |
+| --- | --- |
+| `text_bounds` | Current kept `bbox` in native coordinates |
+| `source_sha256` | SHA-256 of the immutable source page |
+| `path` | `reviewed-keeps/<kept_id>.png` inside the document folder |
+| `sha256` | SHA-256 of that PNG |
+| `gloss_id` | ID of the single adjacent translated gloss |
+| `ink_sha256` | Current SHA-256 of that gloss's reviewed ink mask |
+| `reviewer` | Independent reviewer who checked the two outlines |
+
+Use an 8-bit grayscale PNG the size of the kept box. Paint 255 over protected
+pixels. Use 0 only in verified gaps. Cleanup can reach only those zeros that
+also fall inside the named gloss's reviewed ink. Other regions still see a
+fully protected box. The mask does not authorize drawing new lettering over
+the Japanese effect. Refresh masks after changes. Check both clean editions
+and the lettered page against the source, including every protected outline.
+
+## Reviewed external lettering evidence
+
+`typeset --external-dir` measures changed pixels against the native clean page. When the changed pixels of a placement are unambiguous, the measured area becomes its QA ink box. An empty delta or changed pixels shared with another external placement retain the conservative clipped patch box without review evidence. The paint permission and occupied area remain the full existing clipped patch.
+
+For an ambiguous external placement, a reviewer can attest to its authored pixels in `region.reviewed_external_ink`. Supply evidence for the original locked region, its current target text, the current clean page and the exact external input.
+
+| Field | Required value |
+| --- | --- |
+| `region_id` | Current locked region ID |
+| `text_bounds` | Current region bounding rectangle `[x,y,width,height]` |
+| `target_text_sha256` | SHA-256 of the exact UTF-8 target text |
+| `source_sha256` | Current immutable source-page file SHA-256 |
+| `bounds` | Native half-open rectangle enclosing the reviewed masks within the clipped patch |
+| `path` | Document-relative `reviewed-external-ink/<region_id>.png` |
+| `sha256` | Exact SHA-256 of that mask file |
+| `clean_rgb_sha256` | SHA-256 of the clean-page crop at `bounds` |
+| `external_rgb_sha256` | SHA-256 of the external-page crop at `bounds` |
+| `reviewer` | Nonempty independent reviewer identity |
+| `background` | Optional object containing `path` and `sha256` for `reviewed-external-ink/<region_id>-background.png` on the same grid |
+
+Hash crop samples as raw row-major RGB8 bytes with no padding or file headers. The PNG masks must be 8-bit grayscale, nonempty, the exact size of `bounds`, and use only 0 and 255. A value of 255 in the primary mask marks a changed native pixel that carries this region’s authored lettering. The optional second mask marks changed art-only pixels that were reviewed separately. It grants no new authorization or cleanup approval.
+
+Build the masks from the actual native lettering layers whenever available. Compare the edited image with the native clean page and with any reviewed pre-lettering artwork. Review all changes within each participating clipped patch. A change can be claimed by one or more reviewed ink layers, or by a reviewed background mask. A change left unclassified in an explicitly reviewed patch, claimed as both ink and background, unchanged, or outside the permitted patch causes the typeset stage to refuse it. Shared authored pixels remain present in both QA ink bounds.
+
+Keep the underlying source and clean work intact and rerun `typeset` with the same external input after attaching the reviewed evidence. If any bound input changes, regenerate the evidence and obtain current review. The resulting `typeset.ink_box_basis` records `reviewed-mask`, `pixel-delta` or `legacy-patch`. Run the normal strict QA and final preservation checks.

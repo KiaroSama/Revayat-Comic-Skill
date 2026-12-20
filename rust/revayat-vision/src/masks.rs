@@ -3,8 +3,10 @@ use image::{GrayImage, Luma, RgbImage, imageops};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 
+mod balloon;
 mod ink;
 mod reviewed;
+pub use balloon::{BalloonSampling, resolve_balloon, resolve_balloon_with_interior};
 pub(crate) use ink::free_lettering_cleared;
 use ink::{free_ink, free_ink_guard};
 
@@ -20,6 +22,8 @@ pub struct Balloon {
     // Cached detection geometry is never an editor approval.
     #[serde(skip)]
     pub reviewed_points: Option<[[u32; 2]; 8]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sampling: Option<BalloonSampling>,
 }
 
 pub(crate) fn open_balloon_cleanup_window(balloon: Balloon, size: (u32, u32)) -> Rect {
@@ -144,9 +148,16 @@ pub fn balloon_interior(page: &RgbImage, balloon: Balloon, inset: u32) -> Result
 }
 
 pub fn balloon_paper(page: &RgbImage, balloon: Balloon) -> Result<(RegionMask, bool)> {
-    balloon.bounds.checked(page.dimensions())?;
-    balloon.text_bounds.checked(page.dimensions())?;
-    seeded_interior(balloon, None, |x, y| luminance(page.get_pixel(x, y)))
+    let size = page.dimensions();
+    balloon.bounds.checked(size)?;
+    balloon.text_bounds.checked(size)?;
+    let luma = |x, y| luminance(page.get_pixel(x, y));
+    if balloon.reviewed_points.is_none() && balloon.sampling.is_some() {
+        return balloon::replay(balloon, size, luma)?.ok_or_else(|| {
+            VisionError::invalid("resolved balloon sampling no longer matches source geometry")
+        });
+    }
+    seeded_interior(balloon, None, luma)
 }
 
 fn seeded_interior(
@@ -320,152 +331,6 @@ pub fn solid_region_patch(page_dims: (u32, u32), bounds: Rect, pad: u32) -> Resu
         bounds: padded,
         pixels: GrayImage::from_pixel(padded.width(), padded.height(), Luma([255])),
     })
-}
-
-/// Resolve a saved contour seed or find an enclosure near the worksheet box.
-pub fn resolve_balloon(
-    page: &RgbImage,
-    text: Rect,
-    saved: Option<Balloon>,
-    panel: Option<Rect>,
-    dark: bool,
-) -> Result<Option<Balloon>> {
-    Ok(
-        resolve_balloon_paper(page.dimensions(), text, saved, panel, dark, |x, y| {
-            luminance(page.get_pixel(x, y))
-        })?
-        .map(|(balloon, _)| balloon),
-    )
-}
-
-/// Resolve and retain the paper component so geometry and erase masks can reuse it.
-pub fn resolve_balloon_with_interior(
-    luma: &GrayImage,
-    text: Rect,
-    saved: Option<Balloon>,
-    panel: Option<Rect>,
-    dark: bool,
-) -> Result<Option<(Balloon, RegionMask)>> {
-    resolve_balloon_paper(luma.dimensions(), text, saved, panel, dark, |x, y| {
-        luma.get_pixel(x, y)[0]
-    })
-}
-
-fn resolve_balloon_paper(
-    size: (u32, u32),
-    text: Rect,
-    saved: Option<Balloon>,
-    panel: Option<Rect>,
-    dark: bool,
-    luma: impl Fn(u32, u32) -> u8,
-) -> Result<Option<(Balloon, RegionMask)>> {
-    text.checked(size)?;
-    let clip = panel.unwrap_or(Rect([0, 0, size.0, size.1]));
-    clip.checked(size)?;
-    if let Some(b) = saved
-        && b.reviewed_points.is_some()
-    {
-        if b.text_bounds != text || b.dark != dark || b.bounds.intersection(clip) != Some(b.bounds)
-        {
-            return Err(VisionError::invalid(
-                "reviewed paper no longer matches the region or panel",
-            ));
-        }
-        let (paper, _) = seeded_interior(b, Some(clip), luma)?;
-        return Ok(Some((b, paper)));
-    }
-    let Some(seed) = clip.intersection(text) else {
-        return Ok(None);
-    };
-    let mut used = None;
-    if let Some(saved) = saved
-        && let Some(bounds) = saved.bounds.checked(size)?.intersection(clip)
-        && bounds
-            .intersection(seed)
-            .is_some_and(|overlap| overlap.area() * 3 >= seed.area())
-    {
-        // Saved geometry is only a search window; current placement determines authorization.
-        let candidate = Balloon {
-            reviewed_points: None,
-            bounds,
-            text_bounds: seed,
-            dark,
-        };
-        let (paper, open) = seeded_interior(candidate, Some(clip), &luma)?;
-        if (!open || panel.is_some())
-            && resolved_paper_bounds(&paper, seed, clip).is_some()
-            && inset_balloon(&paper, 1)?.pixels.iter().any(|&p| p != 0)
-        {
-            return Ok(Some((candidate, paper)));
-        }
-        used = Some(bounds);
-    }
-    let pad = seed.width().max(seed.height()).max(32);
-    let window = |pad| {
-        seed.expand(pad, size.0, size.1)
-            .intersection(clip)
-            .unwrap_or(clip)
-    };
-    let nearby = window(pad);
-    for bounds in [nearby, window(pad.saturating_mul(2)), clip] {
-        if used.replace(bounds) == Some(bounds) {
-            continue;
-        }
-        let probe = Balloon {
-            reviewed_points: None,
-            bounds,
-            text_bounds: seed,
-            dark,
-        };
-        let (inside, open) = seeded_interior(probe, Some(clip), &luma)?;
-        if open && panel.is_none() {
-            continue;
-        }
-        let Some(tight) = resolved_paper_bounds(&inside, seed, clip) else {
-            continue;
-        };
-        let bounds = tight
-            .expand(2, size.0, size.1)
-            .intersection(clip)
-            .unwrap_or(tight);
-        let mut pixels = GrayImage::new(bounds.width(), bounds.height());
-        let common = inside.bounds.intersection(bounds).unwrap_or(tight);
-        let crop = imageops::crop_imm(
-            &inside.pixels,
-            common.x() - inside.bounds.x(),
-            common.y() - inside.bounds.y(),
-            common.width(),
-            common.height(),
-        );
-        imageops::replace(
-            &mut pixels,
-            &*crop,
-            i64::from(common.x() - bounds.x()),
-            i64::from(common.y() - bounds.y()),
-        );
-        return Ok(Some((
-            Balloon { bounds, ..probe },
-            RegionMask { bounds, pixels },
-        )));
-    }
-    Ok(None)
-}
-
-fn resolved_paper_bounds(paper: &RegionMask, seed: Rect, clip: Rect) -> Option<Rect> {
-    let tight = mask_bounds(&paper.pixels)?;
-    let tight = Rect([
-        tight.x() + paper.bounds.x(),
-        tight.y() + paper.bounds.y(),
-        tight.width(),
-        tight.height(),
-    ]);
-    let area = paper.pixels.iter().filter(|&&p| p != 0).count() as u64;
-    (tight.width().min(tight.height()) >= 8
-        && area * 10 <= clip.area() * 8
-        && tight
-            .intersection(seed)
-            .is_some_and(|overlap| overlap.area() * 3 >= seed.area()))
-    .then_some(tight)
 }
 
 pub fn balloon_geometry(page: &RgbImage, balloon: Balloon) -> Result<serde_json::Value> {

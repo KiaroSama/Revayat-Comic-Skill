@@ -121,7 +121,7 @@ widen the gate.
 
 ## Worksheets
 
-| Field in the merge report | What happened | Fix |
+| Refusal or symptom | What happened | Fix |
 | --- | --- | --- |
 | `missing_outputs` | a page was never translated | translate it |
 | `missing_regions` | an id was deleted from a worksheet | re-do that page |
@@ -130,7 +130,7 @@ widen the gate.
 | `empty_translation` | `src:` filled, `fa:` empty | fill it, or `drop: yes` |
 | `bad_kind` | `kind:` is not an accepted region kind | fix the value |
 | `bad_added_regions` | an `@@ +<name>` block has no usable `box: x y w h` | add one; there is no default for *where* |
-| `stale-worksheets` | the reply cannot prove the current region mapping | preserve its Persian and review/reconcile only the affected pages; see `recovery.md` |
+| `stale-worksheets` | the reply cannot prove the current region mapping | preserve the reply, build a fresh worksheet and match the accepted Persian to verified regions; see `recovery.md` |
 | `invalid_fields` | a `keep`, `drop`, `erase` or `polarity` value is not understood | correct the exact field spelling before merge; do not guess a decision |
 | worksheet status finds no external replies after changing working directory | an old recorded relative folder may have meant a different invocation directory | inspect with `status --worksheets` and use `merge --worksheets` on a verified page to remember the location. See `recovery.md` |
 
@@ -138,9 +138,10 @@ The `merged` list contains changed page IDs. Look for `added_as` in each
 page's regions to find additions from `@@ +<name>`. Run `mask` again before
 `clean`. Reusing a name updates its existing region. Changing `box:` moves it.
 
-`refused: stale-worksheets` from `worksheet build` means the same thing earlier:
-finished worksheets no longer prove the current mapping. Use the explicit
-page reconciliation described in `recovery.md` after reviewing the current crops.
+If a merge was interrupted, retry with the exact reply at its original path.
+If a stale `.done.txt` blocks `worksheet build`, back up the chapter and move
+the reply out of the worksheet folder. Build and merge only the affected pages
+using current crops and fresh worksheet headers as described in `recovery.md`.
 
 Use `note:` for a reviewer comment. A line beginning with `notes:` can become
 part of the preceding field. If that happened in an older reply, compare it

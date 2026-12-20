@@ -1,4 +1,4 @@
-# Revayat Comic CLI 2.5.0
+# Revayat Comic CLI 2.5.1
 
 ## Compute device
 

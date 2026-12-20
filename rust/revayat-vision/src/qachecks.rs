@@ -244,6 +244,7 @@ mod tests {
         });
         let balloon = Balloon {
             reviewed_points: None,
+            sampling: None,
             bounds: Rect([0, 0, 32, 32]),
             text_bounds: Rect([4, 11, 1, 6]),
             dark: false,

@@ -113,6 +113,7 @@ fn saved_search_window_cannot_promote_the_whole_panel_to_a_balloon() -> Result<(
     assert!(masks::resolve_balloon_with_interior(&luma, text, None, Some(panel), false)?.is_none());
     let saved = Balloon {
         reviewed_points: None,
+        sampling: None,
         bounds: panel,
         text_bounds: text,
         dark: false,

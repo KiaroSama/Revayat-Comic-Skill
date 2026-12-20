@@ -159,7 +159,7 @@ pub fn facet_revision(page: &PageRecord, facet: &str) -> Result<String, IrError>
             }
             for region in &page.regions {
                 if facet == "render" {
-                    for key in ["reviewed_paper", "reviewed_ink"] {
+                    for key in ["reviewed_paper", "reviewed_ink", "reviewed_keep"] {
                         if let Some(review) = region.extra.get(key) {
                             let _ = write!(data, "{key}:{}|", sorted_json(review)?);
                         }
@@ -172,6 +172,15 @@ pub fn facet_revision(page: &PageRecord, facet: &str) -> Result<String, IrError>
             }
         }
         "lettering" => {
+            for region in &page.regions {
+                if let Some(ink) = region.extra.get("reviewed_external_ink") {
+                    let _ = write!(
+                        data,
+                        "|external:{}|",
+                        sorted_json(&json!([region.id, ink]))?
+                    );
+                }
+            }
             let overrides: Vec<_> = page
                 .regions
                 .iter()

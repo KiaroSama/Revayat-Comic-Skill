@@ -9,7 +9,7 @@
 **ترجمهٔ مانگا، مانهوا، مانهوای چینی و کمیک به فارسی، و تحویل CBZ یا PDF بی‌افت با اثبات دست‌نخوردگی نقاشی صفحه.**
 
 [![وضعیت آزمون‌ها](https://img.shields.io/github/actions/workflow/status/KiaroSama/Revayat-Comic-Skill/ci.yml?branch=main&label=CI&style=flat-square&color=0369a1)](https://github.com/KiaroSama/Revayat-Comic-Skill/actions/workflows/ci.yml)
-[![پوشش تابع‌ها](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.github.com%2Frepos%2FKiaroSama%2FRevayat-Comic-Skill%2Fcommits%2Fmain%2Fstatus&query=%24.statuses%5B0%5D.description&label=coverage&style=flat-square&color=047857)](https://github.com/KiaroSama/Revayat-Comic-Skill/actions/workflows/ci.yml)
+[![پوشش تابع‌ها](https://kiarosama.github.io/Revayat-Comic-Skill/coverage.svg)](https://github.com/KiaroSama/Revayat-Comic-Skill/actions/workflows/ci.yml)
 [![بررسی اطلاعات محرمانه](https://img.shields.io/github/actions/workflow/status/KiaroSama/Revayat-Comic-Skill/gitleaks.yml?branch=main&event=push&label=Gitleaks&style=flat-square&color=be123c)](https://github.com/KiaroSama/Revayat-Comic-Skill/actions/workflows/gitleaks.yml)
 [![مجوز GPL نسخهٔ ۳ یا بالاتر](https://img.shields.io/badge/license-GPL--3.0-2563eb?style=flat-square)](LICENSE)
 [![آخرین برچسب نسخه در گیت‌هاب](https://img.shields.io/github/v/tag/KiaroSama/Revayat-Comic-Skill?style=flat-square&color=ea580c)](#releases-and-tags)
@@ -68,6 +68,8 @@
 
 ## انتشارها و برچسب‌ها
 
+در نسخهٔ `2.5.1` برنامه برای بررسی هم‌پوشانی، محدودهٔ حروف را از حاشیهٔ ترمیم جدا می‌کند. [راهنمای حروف‌چینی](skills/revayat-comic/references/lettering-workflow.md) توضیح می‌دهد چطور نوشتهٔ کنار یک جلوهٔ ژاپنی را بدون آسیب به خطوط اصلی پاک کنید. ساخت ماسک و پاک‌سازی هم مرز حباب را در محدودهٔ یکسانی می‌سنجند. سه فرمان افزونه با ابزار خط فرمان هماهنگ شدند و نشان پوشش آزمون‌ها آخرین درصد ثبت‌شده در گیت‌هاب را می‌خواند.
+
 نسخهٔ `2.5.0` [نشان رسمی روایت کمیک](docs/brand/Logo.svg) را در فایل اجرایی لینوکس و ویندوز دارد. در ویندوز این نشان در فایل اکسپلورر هم دیده می‌شود. بعد از بررسی امضای بسته، دستور `revayat-comic doctor --json` را اجرا کنید. مقدار `logo_sha256` باید با هش SHA-256 فایل `docs/brand/Logo.png` در همان بسته یکی باشد.
 
 ‏⁧در نسخهٔ `2.1.11`، [برگهٔ ترجمه](skills/revayat-comic/references/worksheet-translation.md) نام‌های جایگزین و شکل‌های تأییدشدهٔ فارسی را هم نشان می‌دهد. اگر آلیس بگوید «سلام»، لازم نیست نامش را در ترجمه بیاورید. اگر نامش در دیالوگ آمده باشد، برنامه ترجمه را با واژه‌نامه می‌سنجد.⁩
@@ -107,14 +109,14 @@ openssl dgst -sha256 publisher-key.der
 
 ‏⁧اثر انگشت کلید عمومی باید `bf9c3a3c5117f4bf82749dd587657b51acb22534c2b61d11c774ba3a5a0d4415` باشد. آن را با مقدار `public_key_sha256` در پروندهٔ ناشر از نسخه‌ای مطمئن از مخزن مقایسه کنید. [پروندهٔ ناشر](docs/signing/publisher.json)⁩
 
-‏⁧در این مثال نام فایل‌های نسخهٔ `2.5.0` برای لینوکس x64 آمده است. نام فایل ZIP و امضای آن را مطابق نسخه‌ای که دانلود کرده‌اید جایگزین کنید.⁩
+‏⁧در این مثال نام فایل‌های نسخهٔ `2.5.1` برای لینوکس x64 آمده است. نام فایل ZIP و امضای آن را مطابق نسخه‌ای که دانلود کرده‌اید جایگزین کنید.⁩
 
 </div>
 
 ```sh
 openssl dgst -sha256 -verify publisher-key.pem -signature SHA256SUMS.sig SHA256SUMS
-openssl dgst -sha256 -verify publisher-key.pem -signature revayat-comic-v2.5.0-linux-x64.zip.sig revayat-comic-v2.5.0-linux-x64.zip
-openssl dgst -sha256 revayat-comic-v2.5.0-linux-x64.zip
+openssl dgst -sha256 -verify publisher-key.pem -signature revayat-comic-v2.5.1-linux-x64.zip.sig revayat-comic-v2.5.1-linux-x64.zip
+openssl dgst -sha256 revayat-comic-v2.5.1-linux-x64.zip
 ```
 
 <div dir="rtl">
@@ -279,7 +281,7 @@ revayat-comic --cpu-only detect --doc work/comic.json
 gh workflow run ci.yml --ref main -f compare_release=true
 ```
 
-‏⁧در لینوکس x64، آزمون‌ها باید بیش از ۸۵ درصد تابع‌های کل پروژه را اجرا کنند. گزارش CI پوشش خط‌ها و تابع‌ها را جداگانه نشان می‌دهد. نصب و حذف افزونهٔ OpenHands هم در هر دو سطح کاربر و پروژه بررسی می‌شود.⁩
+‏⁧در لینوکس x64، آزمون‌ها باید بیش از ۸۵ درصد تابع‌های کل پروژه را اجرا کنند. گزارش CI پوشش خط‌ها و تابع‌ها را جداگانه نشان می‌دهد. با هر بار اجرای آزمون‌ها روی شاخهٔ `main`، فقط [نشان پوشش](https://kiarosama.github.io/Revayat-Comic-Skill/coverage.svg) روی GitHub Pages منتشر می‌شود. شناسهٔ کامیت آزمایش‌شده در توضیحات فایل SVG آمده است. نصب و حذف افزونهٔ OpenHands هم در هر دو سطح کاربر و پروژه بررسی می‌شود.⁩
 
 <div dir="rtl">
 

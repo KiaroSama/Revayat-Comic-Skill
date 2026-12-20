@@ -11,13 +11,12 @@ one is a lettering job, not a translation job, and doing it badly is worse than
 not doing it: you erase artwork and put a rectangle of Persian where a drawing
 was.
 
-So `sfx` is its own region kind, the default policy leaves them alone, and what
-`revayat-comic` will match is the slant and nothing more — see the last section
-for exactly where that line is drawn.
+Mark effects as `sfx` regions. The default policy preserves them. For effects
+you translate, check the source slant, outline and artwork after lettering.
 
 ## The four policies
 
-Set it in `comic.json` under `meta.sfx_policy`, before `clean`.
+Set it in `comic.json` under `meta.sfx_policy` before building edit masks.
 
 ### `keep` — the default
 
@@ -39,36 +38,28 @@ Right for: clean, simple, upright lettering on a plain background — a `ドン`
 its own white gutter. Wrong for: anything stretched, rotated, outlined, or
 overlapping a face.
 
-Note what this costs: the artwork under the lettering has to be reconstructed by
-the inpainter, and the result is only as good as that reconstruction. Check
-`inpaint_heavy_pages` after cleaning.
+Inspect the cleaned image and the region's `fill` strategy to check how the
+source lettering was removed. The `clean` report gives a page count under
+`cleaned`.
 
 ### `bilingual`
 
-The original stays and the Persian is produced — but **nothing reserves a place
-to draw it**, so it is recorded against the page under `annotations` and `qa`
-raises `annotation-unplaced` naming the region. It is not printed over the
-effect it was supposed to sit beside: that is neither of the two things this
-policy promises, and it was what happened.
-
-Right for: study and reference editions where you place the gloss yourself, or
-ship it as a note track. Wrong for: expecting a finished bilingual page out of
-the box — use `translate` if you want the effect replaced.
+The original stays. `typeset` records the supplied Persian gloss in the page's
+`sfx_notes` for use in a reference or study edition. Plan any printed gloss
+placement separately.
 
 ### `annotate`
 
-The artwork is untouched and the meaning is recorded in the document rather than
-drawn on the page.
-
-Right for: pages where you want the information available without touching a
-pixel — and for producing a translator's note track separately.
+The original stays. `typeset` records the supplied meaning in `sfx_notes`,
+the same output used by `bilingual`. Use it to prepare a separate translator's
+note track.
 
 ## Choosing
 
 | The lettering is | Use |
 | --- | --- |
 | stretched or perspective-warped | `keep` |
-| rotated, on a readable background | `translate` sets it on the same slant |
+| rotated, on a readable background | `translate` with a verified slant |
 | overlapping a face or detailed artwork | `keep` |
 | part of the composition rather than a label | `keep` |
 | upright, on flat background, in its own space | `translate` if you want |
@@ -100,19 +91,20 @@ Some usable equivalents (see `references/sfx-glossary.md` for the full manga SFX
 a literal reading of it makes no sense at all.
 
 If you cannot read a sound effect from the crop, write what you can see in
-`note:` and leave `fa:` empty. QA will report it as `sfx-untranslated`, which
-under `keep` is expected and harmless.
+`note:` and use `keep: yes`. On English-source editions, Japanese kana or
+kanji-only lettering stays as artwork.
 
 ## What QA says
 
 | Code | When |
 | --- | --- |
-| `sfx-untranslated` (warning) | an SFX has no Persian and the policy does not require one |
-| `untranslated-region` (error) | the policy *is* `translate` and one was left empty |
-| `low-confidence-region` (warning) | the detector guessed this was lettering and nobody checked |
+| `pending-region` | an editable effect still needs an accepted outcome, including when type fitting failed |
+| `protected-japanese-modified` | protected Japanese lettering on an English-source page was treated as editable or its pixels changed |
+| `artwork-changed` | pixels changed outside authorized masks |
+| `dropped-source-text` | a dropped region contains source lettering without a valid exclusion or a proven duplicate |
 
-The last one is common on textured pages. Look at the crop; `drop: yes` if the
-detector found screentone rather than a sound effect.
+Use `drop: yes` when the crop confirms a false detection. For each finding,
+follow the recovery action in `SKILL.md` and rerun strict QA.
 
 ## The one it did not find at all
 
@@ -128,10 +120,9 @@ src: BUMP
 fa: تلپ
 ```
 
-`box:` is `x y w h` in the page's own pixels. The overview is downscaled on a
-page longer than 1600 pixels, and the worksheet header prints the factor to
-divide by when it is. Add `polarity: dark` for white lettering on black, and
-re-run `mask` afterwards.
+`box:` is `x y w h` in the page's own pixels. Divide coordinates taken from
+a scaled overview by the factor in the worksheet header. Add `polarity: dark`
+for white lettering on black and rerun `mask` after merging.
 See `detection.md` for the same mechanism used to split a merged pair.
 
 ## Reconstructing what was under it
@@ -164,22 +155,17 @@ keep: yes
 note: a background shop sign — artwork, not dialogue
 ```
 
-The region ends as `kept_by_policy`, `clean` and `typeset` leave it alone, and
-QA does not report it as untranslated.
-
-**Do not use `drop: yes` for this.** `drop` means *there is no text here*, and
-using it for real lettering makes `stats.states` count that lettering as
-`dropped_false_detection` — which is the exact thing the census exists to rule
-out. This project made that mistake on its first real chapter, on a Japanese
-billboard, because `keep` did not exist yet.
+The region ends as `kept` and retains its original pixels. Use `drop: yes`
+for false detections or a verified duplicate, and document the reason for
+dropping any region that contains real source lettering.
 
 ## Matching lettering that was drawn
 
-The current CLI sets local text with the shared Persian fitter and explicit
-worksheet styles such as `bold`, `outline`, and `shadow`. It does not
-automatically measure an effect's brush weight or reproduce its rotation,
-curvature, perspective, or per-stroke pressure. It has no `--flat-sfx` flag or
-automatic `typeset.contrast`, `stroke`, or `modulation` records.
+The local Persian fitter uses worksheet styles such as `bold`, `outline`,
+and `shadow`. It can detect the slant of some effects and accepts an explicit
+`extra.angle` in degrees. Use `extra.outline_px` and `extra.outline_alpha`
+when the source outline calls for an exact radius and opacity. Inspect the
+result against the source.
 
 For an effect whose drawn form matters, use `fullpage-prompt` and a reviewed
 external page, then `typeset --external-dir`. The full-page request carries the
@@ -187,12 +173,6 @@ source, Persian, and geometry; the compositor limits the accepted edit to the
 approved area. Inspect joins, line direction, stroke quality, and the repaired
 artwork after composition. This workflow is described in
 `artwork-preservation.md`.
-
-The Rust library has separate measurement and transformed-lettering helpers in
-`rust/revayat-vision/src/lettering.rs`, with synthetic tests for rotated and
-curved output. Those helpers are not called by the current CLI typesetting
-stage. Their presence is not evidence that a delivered page matched the source
-lettering automatically.
 
 ## A placement under review stays unresolved
 
