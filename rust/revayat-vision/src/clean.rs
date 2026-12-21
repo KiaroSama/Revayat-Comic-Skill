@@ -249,8 +249,14 @@ pub fn clean_region_in_place(
     let crop = imageops::crop_imm(page, b.x(), b.y(), b.width(), b.height()).to_image();
     let (paint, strategy) = if let Some(external) = external {
         let value = imageops::crop_imm(external, b.x(), b.y(), b.width(), b.height()).to_image();
+        // Feathering at the clipped paper boundary would bring back source ink.
+        let feather = if allowed == Some(&mask.pixels) && mask.pixels.as_raw().contains(&0) {
+            0
+        } else {
+            2
+        };
         (
-            composite_external(&crop, &value, &mask.pixels, 2)?,
+            composite_external(&crop, &value, &mask.pixels, feather)?,
             CleanStrategy::External,
         )
     } else if let Some(color) = choose_strategy(&crop, &mask.pixels, allowed)? {
@@ -481,7 +487,7 @@ pub fn clean_page_bubbles_with_external(
         for (p, a) in local.pixels.pixels_mut().zip(allowed.pixels()) {
             p[0] = p[0].min(a[0]);
         }
-        let repair = external.filter(|_| local.pixels.iter().all(|&p| p != 0));
+        let repair = external.filter(|_| local.pixels == allowed);
         let strategy = clean_region_in_place(&mut image, &local, Some(&allowed), repair, false)?;
         strategies.push(strategy);
         local.apply_to(&mut mask)?;

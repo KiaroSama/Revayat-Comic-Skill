@@ -1,6 +1,10 @@
-Revayat Comic 2.5.2 improves cleanup where free lettering overlaps speech. Restricted repairs use verified paper samples and preserve retained artwork. Review detailed textures at native size before publishing.
+Revayat Comic 2.5.3 stops a shard merge before publishing if a shard changes or drops the original PDF paper dimensions.
 
-Import now requires a fresh workspace. Export checks the original page count and preserves recoverable delivery state. Editing a worksheet reopens superseded approvals. The voice linter protects against intervening file changes and reports file input errors directly.
+When a clipped balloon has no permitted paper sample, cleanup can use an approved repair if the cleaning mask matches the permitted interior. The repair preserves excluded pixels.
+
+Small pages get extra padding in the crop overview when a short region ID needs more room.
+
+The POSIX installer resolves a bare `REVAYAT_BIN` filename in the current directory, including names with spaces. The Rust lockfile includes compatible updates to `fearless_simd`, `libc`, `rars` and `tokio`.
 
 After updating the plugin and binary, start a new session. Use `revayat-comic doctor --json` to verify the version, embedded logo and selected device. Use `revayat-comic --cpu-only` before the command to disable Vulkan.
 

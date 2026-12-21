@@ -325,6 +325,18 @@ fn edge_labels_contract() -> Result<()> {
     assert_ne!(crops::render_overview(&page, &narrow)?.image, page);
     let tiny = RgbImage::from_pixel(30, 24, Rgb([240; 3]));
     assert!(crops::render_overview(&tiny, &regions[..1]).is_err());
+    narrow[0].id = "p0001-r001".into();
+    let preview = crops::render_overview(&tiny, &narrow[..1])?;
+    assert_eq!(preview.scale, 1.0);
+    assert_eq!(preview.image.get_pixel(29, 23), tiny.get_pixel(29, 23));
+    assert!(preview.image.width() <= crops::OVERVIEW_MAX_SIDE);
+    assert!(preview.image.height() <= crops::OVERVIEW_MAX_SIDE);
+    assert!(
+        preview
+            .image
+            .enumerate_pixels()
+            .any(|(x, _, p)| x >= tiny.width() && p.0 != [250, 250, 248])
+    );
     let sheets = crops::render_sheets(&page, &regions)?;
     assert_eq!(sheets.len(), 1);
     let sheet = &sheets[0];

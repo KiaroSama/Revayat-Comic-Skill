@@ -90,7 +90,7 @@ cline_listing() {
 }
 mkdir -p "$(dirname "$active")"
 cp -R "$portable" "$active"
-sed -i '$aLocal customization.' "$active/$entry"
+sed -i '$ a Local customization.' "$active/$entry"
 cline_listing custom
 mv "$active" "$scratch/backup"
 cp -R "$portable" "$active"
@@ -104,11 +104,11 @@ mv "$active" "$scratch/removed"
 cline_listing removed
 ;;
 vtcode)
-echo "VT Code 0.192.3 / portable plugin"
+echo "VT Code 0.192.4 / portable plugin"
 curl --fail --silent --show-error --location --retry 2 --max-time 120 --proto '=https' \
-    'https://github.com/vinhnx/VTCode/releases/download/0.192.3/vtcode-0.192.3-x86_64-unknown-linux-gnu.tar.gz' \
+    'https://github.com/vinhnx/VTCode/releases/download/0.192.4/vtcode-0.192.4-x86_64-unknown-linux-gnu.tar.gz' \
     --output "$scratch/vtcode.tar.gz"
-printf '%s  %s\n' a3753739df8de9ef5c0edaab9d8e633e054748976eed917aa18b23c6e66ef9db \
+printf '%s  %s\n' 39b8b53a451c742a0c052e2b601e74bd809a47fc503c3034eb66cadb72441e6a \
     "$scratch/vtcode.tar.gz" | sha256sum -c -
 mkdir "$scratch/vt"
 tar -xzf "$scratch/vtcode.tar.gz" -C "$scratch/vt"
@@ -148,9 +148,9 @@ remaining=$(vt_plugins list)
 ;;
 hermes)
 # Load the official Hermes compatibility module without starting a model session.
-echo "Hermes Agent 1.0.7 / Agent Plugins loader"
-git clone --quiet --depth=1 --branch v1.0.7 https://github.com/NousResearch/hermes-agent.git "$scratch/hermes"
-[[ $(git -C "$scratch/hermes" rev-parse HEAD) == 364f6582025d4c9c85690e1030924699f175b02d ]]
+echo "Hermes Agent 1.0.8 / Agent Plugins loader"
+git clone --quiet --depth=1 --branch v1.0.8 https://github.com/NousResearch/hermes-agent.git "$scratch/hermes"
+[[ $(git -C "$scratch/hermes" rev-parse HEAD) == a6a705983d77be85fa50121eb5f7768f4f6c321d ]]
 # Only the YAML reader is needed for portable skills. Use its pure Python wheel.
 python3 -m pip install --disable-pip-version-check --no-deps --only-binary=:all: \
     --target "$scratch/yaml" --require-hashes -r /dev/stdin <<'REQUIREMENTS'
@@ -204,11 +204,11 @@ check_resources "$portable/skills/revayat-comic"
 ;;
 muse)
 # The catalog is a sibling of the payload. Verify the digest again in a fresh profile.
-echo "Muse Code 1.4.28-R10562.1 / local marketplace"
+echo "Muse Code 1.5.1-R11278.1 / local marketplace"
 curl --fail --silent --show-error --location --retry 2 --max-time 120 --proto '=https' \
-    'https://lookaside.facebook.com/lookaside/muse/download/?channel=muse&version=1.4.28-R10562.1&file=muse-x86-linux' \
+    'https://lookaside.facebook.com/lookaside/muse/download/?channel=muse&version=1.5.1-R11278.1&file=muse-x86-linux' \
     --output "$scratch/muse"
-printf '%s  %s\n' 987080744b3928c3dd9b6ad1165632991b089c044609af7daec1efcd303d4202 "$scratch/muse" | sha256sum -c -
+printf '%s  %s\n' 2b1058e2aff3ed9e5d80c07a9e293ba90f27409efae0b1d9dff728c32197fbec "$scratch/muse" | sha256sum -c -
 chmod 700 "$scratch/muse"
 export PATH="$scratch:$PATH"
 catalog=$(bash "$repo/install/muse-marketplace.sh" "$PWD")

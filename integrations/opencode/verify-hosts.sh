@@ -66,11 +66,11 @@ check_skill() {
 
 case "${2:?Select one host}" in
 current)
-echo "OpenCode 2.6.5 on Linux x64, project plugin"
+echo "OpenCode 2.6.6 on Linux x64, project plugin"
 profile="$scratch/home/current"
 mkdir "$profile"
-opencode 'https://registry.npmjs.org/@opencode/cli-linux-x64/-/cli-linux-x64-2.6.5.tgz' v2 \
-  '5BsJkHsxKG8kNRvc6vtNLAb1q5EYtJQbRKC7XaSTpuVmmKg8+8xTyBk/kDXnOoFEd1ihyn34S02mRgWzmgn9xg=='
+opencode 'https://registry.npmjs.org/@opencode/cli-linux-x64/-/cli-linux-x64-2.6.6.tgz' v2 \
+  'Hf7kfkEGVWB4DVRNYoVuGv6kGZXOeRmyeQQEoRJC1Y8ucGrxjlrdIg5TH8ovSnjq1v/y3PBG3lQolvMNbyVjwA=='
 # A new standalone server can answer before the first plugin generation is
 # active. Keep a single authenticated loopback connection target per profile.
 timeout -k 5s 120s python -I -X utf8 - "$scratch/v2/package/bin/opencode" "$root" "$profile" <<'PY'
@@ -115,7 +115,7 @@ def session(installed):
         while True:
             plugins = fetch("plugin")
             local = [p for p in plugins if p["source"]["type"] == "local"]
-            # In 2.6.5 the only visible states are active and failed. A pending
+            # In 2.6.6 the only visible states are active and failed. A pending
             # registration is absent from the list, so never retry a visible failure.
             assert all(p["state"]["status"] == "active" for p in local), local
             active = {p.get("id") for p in plugins if p["state"]["status"] == "active"}

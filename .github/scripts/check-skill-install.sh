@@ -9,9 +9,10 @@ cd "$project"
 unzip -q "$checkout"/dist/*-portable.zip
 printf 'original chapter\n' > chapter.txt
 target="$project/.kiro/skills/revayat-comic"
-cli="$checkout/bin/revayat-comic"
+ln -s "$checkout/bin/revayat-comic" 'pinned installer'
 copy_skill() {
-    "$cli" install --repo "$project/revayat-comic" --agent kiro --scope project --path "$project" "$@"
+    REVAYAT_BIN='pinned installer' bash "$project/revayat-comic/install/install.sh" \
+        --agent kiro --scope project --path "$project" "$@"
 }
 copy_skill
 diff -qr "$target" "$checkout/skills/revayat-comic"

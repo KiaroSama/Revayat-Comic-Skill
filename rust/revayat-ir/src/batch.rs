@@ -542,6 +542,7 @@ pub fn merge_shards(batch: &Path, root: &Path) -> Result<MergeReport, IrError> {
             let size = dimensions(&original_path, Some(original))?;
             let (width, height) = size;
             if dimensions(&revised_path, Some(&revised))? != size
+                || original.extra.get("pdf_points") != revised.extra.get("pdf_points")
                 || (original.width != 0 && original.width != width)
                 || (original.height != 0 && original.height != height)
                 || (revised.width != 0 && revised.width != width)

@@ -15,4 +15,7 @@ if [ ! -f "$binary" ] || [ ! -x "$binary" ]; then
     printf '%s [ERROR] [installer] revayat-comic binary not found; place the signed release in bin/, add it to PATH, or set REVAYAT_BIN.\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" >&2
     exit 1
 fi
+if [[ $binary != */* ]]; then
+    binary="./$binary"
+fi
 exec "$binary" install --repo "$root" "$@"

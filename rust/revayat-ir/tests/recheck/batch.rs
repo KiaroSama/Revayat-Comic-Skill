@@ -134,6 +134,45 @@ fn shards_preserve_current_rust_content_addressed_artifacts_and_replay() -> Resu
 }
 
 #[test]
+fn shard_merge_preserves_imported_paper_dimensions() -> Result<(), IrError> {
+    let tmp = tempfile::tempdir()?;
+    let chapter = tmp.path().join("comic.json");
+    let mut doc = batch_chapter(tmp.path(), false)?;
+    let paper = json!([48.0, 60.0]);
+    doc.pages[0]
+        .extra
+        .insert("pdf_points".into(), paper.clone());
+    ir::save_doc(&doc, &chapter)?;
+    let before = fs::read(&chapter)?;
+
+    batch::plan_shards(tmp.path(), 2, None)?;
+    let batch = tmp.path().join("batch");
+    let worker = batch.join("shard-001/comic.json");
+    let mut local = ir::load_doc(&worker)?;
+    for changed in [None, Some(json!([60.0, 48.0]))] {
+        local.pages[0].extra.remove("pdf_points");
+        if let Some(changed) = changed {
+            local.pages[0].extra.insert("pdf_points".into(), changed);
+        }
+        ir::save_doc(&local, &worker)?;
+        assert_eq!(
+            batch::merge_shards(&batch, tmp.path())
+                .err()
+                .map(|error| error.code()),
+            Some("page_identity")
+        );
+        assert_eq!(fs::read(&chapter)?, before);
+    }
+
+    local.pages[0].extra.insert("pdf_points".into(), paper);
+    local.pages[0].notes.push(json!("Reviewed lettering"));
+    ir::save_doc(&local, &worker)?;
+    batch::merge_shards(&batch, tmp.path())?;
+    assert_eq!(ir::load_doc(&chapter)?.pages[0], local.pages[0]);
+    Ok(())
+}
+
+#[test]
 fn shards_refuse_cross_page_authorized_mask_before_publication() -> Result<(), IrError> {
     let tmp = tempfile::tempdir()?;
     batch_chapter(tmp.path(), false)?;

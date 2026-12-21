@@ -1,4 +1,4 @@
-# Revayat Comic CLI 2.5.2
+# Revayat Comic CLI 2.5.3
 
 ## Before import
 
@@ -18,7 +18,7 @@ Use these commands only when the owner approves sending the relevant material to
 
 - `ocr --doc work/comic.json --verify --model MODEL` compares existing readings, including locked text, without writing the document.
 - `translate --doc work/comic.json --page p0001 --model MODEL` reuses a hosted draft while its request and answer match. A changed model, endpoint, scene, speaker, visual revision or supplied context prompts a fresh request. Manual changes and locked lines stay intact. Review `declined` before continuing.
-- `clean --doc work/comic.json --provider openai` uses `REVAYAT_IMAGE_MODEL` for solid on-art masks. It sends the entire page and combined repair mask at most once per affected page. Other pages need no network request. Run `mask` first. Use `--external-dir` separately for approved local repairs.
+- `clean --doc work/comic.json --provider openai` uses `REVAYAT_IMAGE_MODEL` for solid on-art masks. It sends the entire page and combined repair mask at most once per affected page. Other pages need no network request. Run `mask` first. Use `--external-dir` separately for approved local repairs. It can also supply a repair for a clipped balloon when the cleaning mask matches the permitted interior and no permitted paper sample is available.
 
 `revayat-comic` imports comic pages, prepares translation worksheets, sets Persian lettering in the cleaned artwork, and exports CBZ, PDF, or page images. The executable uses Rust for the local pipeline and includes the Vazir fonts and Persian terminology data. Hosted OCR and translation are optional.
 
@@ -60,6 +60,8 @@ revayat-comic worksheet build --doc work/comic.json
 
 Keep each worksheet's fingerprint and region IDs. Fill in the source text and the Persian `fa:` fields, then save a sibling `<page>.done.txt` for each page. Use `worksheet status` to inspect the handoff before merging.
 
+If a short region ID needs more space on a small page, `crops` adds padding to the overview image only.
+
 ```sh
 revayat-comic worksheet merge --doc work/comic.json
 revayat-comic falint fix --doc work/comic.json
@@ -89,7 +91,7 @@ strict QA and ordinary export.
 - `watermark --doc work/comic.json --box x,y,w,h` marks a fixed erase rectangle. Run `mask` again before `clean`; omit `--bubbles-only` to process the watermark.
 - `fullpage-prompt --doc work/comic.json --page p0001` emits the full-page edit manifest after cleaning. It does not contact an image service. Use `<page>.png` filenames for `typeset --external-dir`; imported edits are confined to the lettering mask and remain unverified until the lettering is reviewed. The CLI will not certify them as locally fitted text.
 - `context --doc work/comic.json --page p0001` prints page context. `ocr` and `translate` use an OpenAI-compatible endpoint configured through `REVAYAT_API_BASE`, `REVAYAT_API_KEY`, and the relevant `REVAYAT_OCR_MODEL` or `REVAYAT_TRANSLATION_MODEL` variable. Set `--model` to override the model. Hosted transcription and translation send source material to that endpoint. Local manga-OCR is not included.
-- `batch plan --doc work/comic.json --shards 2`, `batch status --batch <dir>`, and `batch merge --doc work/comic.json --batch <dir>` manage local translation shards.
+- `batch plan --doc work/comic.json --shards 2`, `batch status --batch <dir>`, and `batch merge --doc work/comic.json --batch <dir>` manage local translation shards. Merge stops before publishing if a shard changes or removes the original PDF paper dimensions.
 - `voice lint --check --style lines.txt`, `voice lookup <text>`, `install --repo <checkout> --base <target> --agent <name>`, and `eval build --out <dir>` / `eval score <answers.json>` run the corresponding support tools.
 
 ## Clients

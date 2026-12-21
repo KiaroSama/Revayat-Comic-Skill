@@ -5,11 +5,12 @@ fn oriented(value: u8, dark: bool) -> Rgb<u8> {
     Rgb([if dark { 255 - value } else { value }; 3])
 }
 
-fn tiny_source(dark: bool) -> (RgbImage, masks::Balloon) {
-    let panel = Rect([20, 20, 120, 100]);
+const OPEN_PANEL: Rect = Rect([20, 20, 120, 100]);
+
+fn tiny_source(dark: bool, panel: Rect) -> (RgbImage, masks::Balloon) {
     let text = Rect([40, 50, 2, 2]);
     let page = RgbImage::from_fn(160, 140, |x, y| {
-        let paper = (20..100).contains(&x) && (20..120).contains(&y);
+        let paper = panel.contains(x, y) && x < 100;
         let ink = [(40, 50), (40, 51), (41, 51)].contains(&(x, y));
         oriented(if paper && !ink { 245 } else { 20 }, dark)
     });
@@ -49,7 +50,7 @@ fn dense_ink_in_an_open_balloon_cannot_be_reported_as_no_ink() {
 #[test]
 fn a_fully_bounded_tiny_source_glyph_is_not_no_ink_after_mask_growth() {
     for dark in [false, true] {
-        let (page, balloon) = tiny_source(dark);
+        let (page, balloon) = tiny_source(dark, OPEN_PANEL);
         assert!(
             clean::clean_page_bubbles(&page, &[balloon]).is_err(),
             "mask dilation can fill a small valid crop; the nonempty result must not be skipped"
@@ -97,7 +98,7 @@ fn open_balloon_dot_sweep_preserves_art_outside_the_text_window() {
 #[test]
 fn solid_balloon_masks_accept_confined_external_recovery() {
     for dark in [false, true] {
-        let (page, balloon) = tiny_source(dark);
+        let (page, balloon) = tiny_source(dark, OPEN_PANEL);
         let repair = RgbImage::from_pixel(160, 140, oriented(245, dark));
         let result =
             clean::clean_page_bubbles_with_external(&page, &[balloon], &[], Some(&repair)).unwrap();
@@ -108,6 +109,32 @@ fn solid_balloon_masks_accept_confined_external_recovery() {
         }
         assert_only_authorized_pixels_changed(&page, &result);
         assert_eq!(result.image.get_pixel(120, 80), page.get_pixel(120, 80));
+        let excluded = [Rect([39, 49, 4, 4])];
+        let result =
+            clean::clean_page_bubbles_with_external(&page, &[balloon], &excluded, Some(&repair))
+                .unwrap();
+        assert_eq!(result.strategies, [clean::CleanStrategy::NoInk]);
+        assert_eq!(result.image, page);
+        assert!(result.mask.iter().all(|&pixel| pixel == 0));
+    }
+}
+
+#[test]
+fn clipped_balloon_without_eligible_donors_uses_approved_repair() {
+    for dark in [false, true] {
+        let (page, balloon) = tiny_source(dark, Rect([37, 20, 103, 60]));
+        assert!(clean::clean_page_bubbles(&page, &[balloon]).is_err());
+        let repair = RgbImage::from_pixel(160, 140, oriented(245, dark));
+        let result =
+            clean::clean_page_bubbles_with_external(&page, &[balloon], &[], Some(&repair)).unwrap();
+        assert_eq!(result.strategies, [clean::CleanStrategy::External]);
+        for (x, y) in [(40, 50), (40, 51), (41, 51)] {
+            assert_eq!(result.mask.get_pixel(x, y)[0], 255, "ink at ({x}, {y})");
+            assert_eq!(result.image.get_pixel(x, y), &oriented(245, dark));
+        }
+        assert_eq!(result.mask.get_pixel(39, 50)[0], 0);
+        assert_only_authorized_pixels_changed(&page, &result);
+
         let excluded = [Rect([39, 49, 4, 4])];
         let result =
             clean::clean_page_bubbles_with_external(&page, &[balloon], &excluded, Some(&repair))
@@ -154,7 +181,7 @@ fn closed_full_interior_cleaning_keeps_exclusions_and_contours() {
 
 #[test]
 fn external_balloon_recovery_rejects_wrong_geometry() {
-    let (page, balloon) = tiny_source(false);
+    let (page, balloon) = tiny_source(false, OPEN_PANEL);
     let repair = RgbImage::from_pixel(80, 70, Rgb([245; 3]));
     assert!(
         clean::clean_page_bubbles_with_external(&page, &[balloon], &[], Some(&repair)).is_err()

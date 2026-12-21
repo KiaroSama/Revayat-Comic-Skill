@@ -60,7 +60,7 @@ Prebuilt release binaries and CI cover four 64-bit targets:
 
 ## Releases and Tags
 
-Version `2.5.2` protects completed work on import, preserves cleared speech when on-art repairs overlap a balloon and checks whether new lettering is visible through the original alpha channel. See the [release notes](docs/release-notes.md).
+Version `2.5.3` rejects shard merges that change or remove PDF paper dimensions. Approved repairs can clean clipped balloons when no permitted paper sample is available. Crop overviews can add room for short region IDs on small pages. [Release notes](docs/release-notes.md)
 
 Version `2.5.1` measures external lettering separately from its repair margin. The [lettering guide](skills/revayat-comic/references/lettering-workflow.md) explains how to review overlapping patches and preserve the strokes of a Japanese effect next to a translated gloss. Automatic balloon cleanup reuses the same source search window as masking. The three plugin commands now follow the Rust CLI, and the coverage badge reads the latest function coverage status from CI.
 
@@ -103,12 +103,12 @@ openssl dgst -sha256 publisher-key.der
 
 The public key fingerprint must be `bf9c3a3c5117f4bf82749dd587657b51acb22534c2b61d11c774ba3a5a0d4415`. Compare it with `public_key_sha256` in the publisher record from a trusted repository checkout. [Publisher record](docs/signing/publisher.json)
 
-The example uses the `v2.5.2` Linux x64 filenames. Substitute the ZIP and signature names from the release you downloaded.
+The example uses the `v2.5.3` Linux x64 filenames. Substitute the ZIP and signature names from the release you downloaded.
 
 ```sh
 openssl dgst -sha256 -verify publisher-key.pem -signature SHA256SUMS.sig SHA256SUMS
-openssl dgst -sha256 -verify publisher-key.pem -signature revayat-comic-v2.5.2-linux-x64.zip.sig revayat-comic-v2.5.2-linux-x64.zip
-openssl dgst -sha256 revayat-comic-v2.5.2-linux-x64.zip
+openssl dgst -sha256 -verify publisher-key.pem -signature revayat-comic-v2.5.3-linux-x64.zip.sig revayat-comic-v2.5.3-linux-x64.zip
+openssl dgst -sha256 revayat-comic-v2.5.3-linux-x64.zip
 ```
 
 Extract the archive after both signatures verify and the ZIP's SHA-256 digest matches its entry in `SHA256SUMS`. Windows Authenticode uses the same self-signed publisher certificate and requires explicit trust in that certificate.
@@ -268,7 +268,7 @@ Tests generate synthetic fixtures. CI verifies all four 64-bit Linux and Windows
 
 The [dependency audit](.github/workflows/dependency-audit.yml) runs `cargo audit --deny yanked` against `Cargo.lock`. Two unmaintained dependencies remain. Neither advisory lists a patched version.
 
-- On Windows, `rars 0.13.4` needs `chrono ^0.4.45` even with default features off. The lockfile resolves [`chrono 0.4.46`](https://rustsec.org/advisories/RUSTSEC-2026-0543.html). Check RAR import before replacing the reader.
+- On Windows, `rars 0.13.5` brings in [`chrono 0.4.46`](https://rustsec.org/advisories/RUSTSEC-2026-0543.html) even with default features off. Check RAR import before replacing the reader.
 - Persian text layout still brings in `ttf-parser 0.25.1`. The locked `cosmic-text 0.19.0` requires `fontdb 0.23`, which still uses it. `fontdb 0.24.0` removed that dependency. [RustSec advisory RUSTSEC-2026-0192](https://rustsec.org/advisories/RUSTSEC-2026-0192.html)
 
 ## Author

@@ -13,6 +13,7 @@ const MAX_SHEET_HEIGHT: u32 = 4200;
 const GUTTER: u32 = 14;
 const LABEL_WIDTH: u32 = 190;
 const MAX_LABEL_GUTTER: u32 = 560;
+const MIN_SHEET_ROW: u32 = 64;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CropRegion {
@@ -78,6 +79,7 @@ pub fn render_overview(page: &RgbImage, regions: &[CropRegion]) -> Result<Overvi
             FilterType::Lanczos3,
         )
     };
+    let preview_size = image.dimensions();
     let mut shaper = Shaper::new()?;
     for r in regions {
         let b = r.balloon.unwrap_or(r.bounds).checked(page.dimensions())?;
@@ -87,14 +89,21 @@ pub fn render_overview(page: &RgbImage, regions: &[CropRegion]) -> Result<Overvi
             project(b.width()).max(1),
             project(b.height()).max(1),
         ])
-        .clip(image.width(), image.height());
+        .clip(preview_size.0, preview_size.1);
         frame(&mut image, projected, color(&r.kind));
         let label = label(&mut shaper, &r.id, 12.0)?;
-        let max_x = image.width().checked_sub(label.width());
-        let max_y = image.height().checked_sub(label.height());
-        let (Some(max_x), Some(max_y)) = (max_x, max_y) else {
-            return Err(VisionError::invalid("crop ID cannot fit on the overview"));
-        };
+        if label.width() > image.width() || label.height() > image.height() {
+            let width = image.width().max(LABEL_WIDTH);
+            let height = image.height().max(MIN_SHEET_ROW);
+            if label.width() > width || label.height() > height {
+                return Err(VisionError::invalid("crop ID cannot fit on the overview"));
+            }
+            let mut padded = RgbImage::from_pixel(width, height, Rgb([250, 250, 248]));
+            imageops::replace(&mut padded, &image, 0, 0);
+            image = padded;
+        }
+        let max_x = image.width() - label.width();
+        let max_y = image.height() - label.height();
         typestyle::paint(
             &mut image,
             &label,
@@ -155,7 +164,7 @@ pub fn render_sheets_with_crops<E>(
     for (index, region) in regions.iter().enumerate() {
         let crop = crop_for(page, region).map_err(&map_error)?;
         prepared(index, &crop)?;
-        let row = crop.height().max(64) + GUTTER;
+        let row = crop.height().max(MIN_SHEET_ROW) + GUTTER;
         if used + row > MAX_SHEET_HEIGHT && !rows.is_empty() {
             sheets.push(compose(std::mem::take(&mut rows), used, &mut shaper).map_err(&map_error)?);
             used = GUTTER;
@@ -216,12 +225,12 @@ fn compose(
                 .zip([4, 21, 38])
                 .zip([[20; 3], color(&region.kind).0, [90; 3]])
         {
-            if offset + label.height() > crop.height().max(64) {
+            if offset + label.height() > crop.height().max(MIN_SHEET_ROW) {
                 return Err(VisionError::invalid("crop label exceeds its sheet row"));
             }
             typestyle::paint(&mut out, label, 22, y + offset, color, 255);
         }
-        y += crop.height().max(64) + GUTTER;
+        y += crop.height().max(MIN_SHEET_ROW) + GUTTER;
     }
     Ok(out)
 }
