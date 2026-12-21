@@ -541,6 +541,8 @@ jobs:
 
   coverage-badge:
     name: Publish coverage badge
+    env:
+      BADGE_ARTIFACT: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
     needs: workspace
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
@@ -593,6 +595,30 @@ jobs:
           SVG
           test "$(ls -A badge)" = coverage.svg
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        id: badge
         with:
+          name: ${{ env.BADGE_ARTIFACT }}
           path: badge
+      - name: Wait for the uploaded badge to appear in this run
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ steps.badge.outputs.artifact_id }}
+        run: |
+          set -euo pipefail
+          # Pages can see a stale artifact list immediately after upload (actions/deploy-pages#451).
+          for delay in 15 30 60; do
+            sleep "$delay"
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=$BADGE_ARTIFACT" |
+              jq -e --arg id "$ARTIFACT_ID" --arg name "$BADGE_ARTIFACT" --arg sha "$GITHUB_SHA" '
+                .total_count == 1 and (.artifacts | length) == 1 and
+                (.artifacts[0] | (.id | tostring) == $id and .name == $name and
+                  .expired == false and .workflow_run.head_sha == $sha)' >/dev/null; then
+              exit 0
+            fi
+          done
+          echo "::error::Could not verify the coverage artifact for this commit."
+          exit 1
       - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        with:
+          artifact_name: ${{ env.BADGE_ARTIFACT }}
