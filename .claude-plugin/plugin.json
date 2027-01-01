@@ -27,9 +27,13 @@
     "rust"
   ],
   "skills": [
+    "./skills/revayat-comic/",
+    "./skills/persian/",
+    "./skills/persian-writing/",
+    "./skills/avoid-ai-writing/",
+    "./skills/ux-writing/",
     "./skills/revayat-comic/references/voice/humanizer/",
-    "./skills/revayat-comic/references/voice/great-russian/",
-    "./skills/revayat-comic/references/voice/persian/"
+    "./skills/revayat-comic/references/voice/great-russian/"
   ],
   "commands": "./commands/"
 }

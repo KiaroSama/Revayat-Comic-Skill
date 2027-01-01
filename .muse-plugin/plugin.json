@@ -13,6 +13,22 @@
       {
         "id": "revayat-comic",
         "path": "skills/revayat-comic/SKILL.md"
+      },
+      {
+        "id": "persian",
+        "path": "skills/persian/SKILL.md"
+      },
+      {
+        "id": "persian-writing",
+        "path": "skills/persian-writing/SKILL.md"
+      },
+      {
+        "id": "avoid-ai-writing",
+        "path": "skills/avoid-ai-writing/SKILL.md"
+      },
+      {
+        "id": "ux-writing",
+        "path": "skills/ux-writing/SKILL.md"
       }
     ],
     "commands": [],

@@ -19,7 +19,7 @@ different project's files.
 After the project opens, wait for the plugin to become active in
 `opencode api GET /api/plugin`. Run `opencode api GET /api/skill` against the
 same running server. A one-shot server can return an empty list during startup.
-Look for one `revayat-comic` entry whose `path` ends in
+Look for five entries (revayat-comic, persian, persian-writing, avoid-ai-writing, ux-writing). The `revayat-comic` entry’s `path` ends in
 `skills/revayat-comic/SKILL.md`. Read `references/voice/index.md` and
 `assets/fonts/Vazir-Regular.ttf` beside that file.
 

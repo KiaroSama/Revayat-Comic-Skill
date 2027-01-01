@@ -109,8 +109,7 @@ depends on the panel.
 
 ## Register is most of the job
 
-Use the bundled `voice/persian/SKILL.md` and its `register-guide.md`,
-`pitfalls.md`, and `ai-tells.md` before drafting. Every speech balloon must sound
+Load and apply all four bundled writing skills listed in `voice/index.md` before drafting or review; use Persian register, pitfalls, and AI-tell references for dialogue. Every speech balloon must sound
 like natural spoken Persian. Match the character, their listener, and the
 scene's tension. Read the line aloud. Keep ordinary dialogue free of bookish
 phrases like `همان‌طور که پیش‌تر گفتم`, `می‌تواند`, `نشان می‌دهند`, `بنگرید`,

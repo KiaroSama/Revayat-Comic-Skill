@@ -8,6 +8,8 @@ Use the `revayat-comic` skill to translate this chapter into Persian: **$ARGUMEN
 
 Follow `SKILL.md`, the 6-stage multi-agent workflow (`references/multi-agent-workflow.md`), and the full-page image-edit workflow (`references/fullpage-image-edit.md`) in order.
 
+Load and apply all four bundled native skills (`persian`, `persian-writing`, `avoid-ai-writing`, `ux-writing`) on every translation and review pass, using the local fallback in `references/voice/index.md` if necessary.
+
 Before filling in a worksheet, open the page's `overview` and every path in
 `sheets` from `comic.json`. Confirm the source language from the pages when the
 user leaves it unspecified. Pass it to `import --source-language` and set

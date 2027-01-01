@@ -43,3 +43,5 @@ command in place of `--plugin-dir`. Keep only one installation active.
 ```text
 /plugin install revayat-comic --marketplace KiaroSama/Revayat-Comic-Skill
 ```
+
+The plugin exposes five native skills: revayat-comic plus persian, persian-writing, avoid-ai-writing and ux-writing. Every draft and review uses all four. The standalone CLI installer copies the main skill and full local instruction/data fallbacks; it does not register four separate native skills. Use the plugin or project skills directory for native discovery.

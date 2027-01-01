@@ -10,7 +10,7 @@ script's.** For each `$WORK/worksheets/pNNNN.txt`, write
 
 **One page at a time, merged before the next one starts.** This is the default
 and it is the only order that keeps the guarantee below true.
-Read `references/voice/index.md` and both Persian guides before drafting or
+Read `references/voice/index.md` and all four required writing guides before drafting or
 reviewing prose. Use their references on register, idioms and orthography.
 Write every speech balloon in natural spoken Persian. Match the character's
 voice, their listener, and the scene's tension. Use contractions and colloquial

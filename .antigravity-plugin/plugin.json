@@ -31,5 +31,12 @@
     "typesetting",
     "scanlation",
     "rust"
+  ],
+  "skills": [
+    "./skills/revayat-comic",
+    "./skills/persian",
+    "./skills/persian-writing",
+    "./skills/avoid-ai-writing",
+    "./skills/ux-writing"
   ]
 }

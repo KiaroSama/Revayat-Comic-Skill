@@ -295,6 +295,10 @@ fn packaged_examples_keep_the_selected_chapter() -> std::io::Result<()> {
     let files = fs::read_to_string(repo.join("install/skill-files.txt"))?;
     for path in files.lines().filter(|path| path.ends_with(".md")) {
         let text = fs::read_to_string(skill.join(path))?;
+        // Unmodified upstream prose is reference material, not a Comic command example.
+        if path.starts_with("references/voice/writing-skills/") {
+            continue;
+        }
         for line in text.lines() {
             for argument in line.split("--doc ").skip(1) {
                 assert!(
@@ -465,7 +469,11 @@ fn loaders_share_the_portable_skill_without_extra_permissions() {
     assert_eq!(
         muse["capabilities"]["skills"],
         serde_json::json!([
-            {"id":"revayat-comic", "path":"skills/revayat-comic/SKILL.md"}
+            {"id":"revayat-comic", "path":"skills/revayat-comic/SKILL.md"},
+            {"id":"persian", "path":"skills/persian/SKILL.md"},
+            {"id":"persian-writing", "path":"skills/persian-writing/SKILL.md"},
+            {"id":"avoid-ai-writing", "path":"skills/avoid-ai-writing/SKILL.md"},
+            {"id":"ux-writing", "path":"skills/ux-writing/SKILL.md"}
         ])
     );
     assert_eq!(muse["capabilities"]["hooks"], serde_json::json!([]));

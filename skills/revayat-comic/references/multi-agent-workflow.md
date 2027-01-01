@@ -46,7 +46,7 @@ Input files:
 - Pending worksheets: $WORK/worksheets/pNNNN.txt
 - Story Continuity Memory: $WORK/story.md (read before drafting)
 - Locked terms: `constraints.glossary` from the current page's `context` output
-- Persian voice rules: $SKILL_DIR/references/voice/index.md and both linked Persian guides
+- Persian voice rules: $SKILL_DIR/references/voice/index.md and all four required writing guides
 
 Instructions:
 1. Inspect EVERY full page image and crop sheet visually before translating a single line. Never guess dialogue from OCR alone.
@@ -95,7 +95,7 @@ Output: Layout-planned worksheets and per-page `fullpage_edit` region manifests.
 
 ## Stage 3 — Bilingual & Tone Review (`بازبینی`)
 
-**Objective:** Independently audit meaning fidelity, natural Persian comic tone, terminology consistency, and mechanics before a single pixel is rendered.
+**Objective:** Independently audit meaning fidelity, natural Persian comic tone, terminology consistency, and mechanics before a single pixel is rendered. Load and apply all four writing skills in `references/voice/index.md` again, including in every review shard.
 
 ### Prompt Template (Stage 3)
 

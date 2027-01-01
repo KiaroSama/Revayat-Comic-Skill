@@ -1,5 +1,7 @@
 # Source-aware Persian dialogue review
 
+Every translation worker and independent reviewer loads and applies all four required writing skills in [voice/index.md](voice/index.md) before drafting or reviewing.
+
 Read this when a draft sounds translated, a speaker's register drifts, a short
 reply is ambiguous, or a fitted line risks losing meaning. Work on the current
 region with its overview, crop and freshly built adjacent context. Existing

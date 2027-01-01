@@ -40,7 +40,7 @@ test("v1 respects actual directory identity on case-sensitive and insensitive vo
   assert.deepEqual(config.skills.paths.slice(3), same ? [] : [original]);
 });
 
-test("repeated v2 discovery keeps one main skill with its resource directory", async () => {
+test("repeated v2 discovery registers all five native skills once", async () => {
   const result: Skill[] = [];
   for (let round = 0; round < 2; round++) {
     await plugin.setup({ skill: { transform(apply) {
@@ -50,7 +50,13 @@ test("repeated v2 discovery keeps one main skill with its resource directory", a
       });
     } } });
   }
-  assert.equal(result.length, 1);
+  const names = ["revayat-comic", "persian", "persian-writing", "avoid-ai-writing", "ux-writing"];
+  assert.deepEqual(result.map(skill => skill.id), names);
+  for (const entry of result) {
+    assert.equal(entry.name, entry.id);
+    assert.ok(entry.description.length > 0);
+    assert.ok(existsSync(entry.path));
+  }
   const [skill] = result;
   assert.equal(skill.id, "revayat-comic");
   assert.equal(skill.name, skill.id);
@@ -59,4 +65,17 @@ test("repeated v2 discovery keeps one main skill with its resource directory", a
   assert.ok(existsSync(skill.path));
   assert.ok(existsSync(join(skill.path, "..", "references", "voice", "index.md")));
   assert.ok(existsSync(join(skill.path, "..", "assets", "fonts", "Vazir-Regular.ttf")));
+});
+
+test("v2 preserves an existing native skill and registers the others", async () => {
+  const existing: Skill = { id: "persian", name: "persian", description: "Existing", path: "/existing", content: "Existing" };
+  const result = [existing];
+  await plugin.setup({ skill: { transform(apply) {
+    apply({
+      get(id) { return result.find(skill => skill.id === id); },
+      add(skill) { result.push(skill); },
+    });
+  } } });
+  assert.equal(result[0], existing);
+  assert.deepEqual(result.map(skill => skill.id).sort(), ["avoid-ai-writing", "persian", "persian-writing", "revayat-comic", "ux-writing"]);
 });

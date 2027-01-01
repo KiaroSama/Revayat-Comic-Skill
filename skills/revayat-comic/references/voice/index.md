@@ -5,16 +5,22 @@ for each passage in mixed-language prose, without changing its quoted text.
 
 | Output language | Local skill | Claude Code plugin key |
 | --- | --- | --- |
-| `fa` | [persian](persian/SKILL.md) and [persian-writing](persian-writing/SKILL.md) | `revayat-comic:persian` plus the linked guide |
+| `fa` | [persian](writing-skills/persian/GUIDE.md), [persian-writing](writing-skills/persian-writing/GUIDE.md), [avoid-ai-writing](writing-skills/avoid-ai-writing/GUIDE.md), and [ux-writing](writing-skills/ux-writing/GUIDE.md) | all four native writing skills |
 | `en` | [humanizer](humanizer/SKILL.md) | `revayat-comic:humanizer` |
 | `ru` | [great-russian](great-russian/SKILL.md) | `revayat-comic:great-russian` |
 
-Load only the matching guide. If the host does not expose its plugin key, read
-the linked `SKILL.md` and its relevant local references. If there is no matching guide,
+For every translation and independent review pass, load and apply all four
+native skills, `persian`, `persian-writing`, `avoid-ai-writing`, and `ux-writing`;
+read their complete pinned guides and relevant references. Use the linked
+`GUIDE.md` copies when native sibling skills are not exposed by the host.
+They carry byte-identical source text and data. Apply Persian-specific conventions only to Persian passages, and English-calibrated Avoid AI Writing findings only where appropriate; also load the matching language guide below. If there is no matching guide,
 review in the language requested using the ordinary workflow.
 No download or system installation is needed.
 
-Use `persian` for source fidelity, dialogue and review. Use `persian-writing`
+Use `persian` for source fidelity, dialogue and review.
+Apply `avoid-ai-writing` as a language-aware editorial lens, never an authorship
+detector or English word blacklist; apply `ux-writing` to readable labels, signs,
+and compact on-art copy, never at the expense of dialogue meaning or register. Use `persian-writing`
 with its writing-style and orthography references to choose the register for
 dialogue, thought, narration, captions and effects. Follow the locked glossary
 and the [title’s numeral policy](../translation-policy.md#persian-specifics).
@@ -37,10 +43,18 @@ review.
 
 - [Humanizer v4.0.0](https://github.com/blader/humanizer/tree/b48c832f0f809c1b5658edbb838c2521b72f2413), [MIT license](humanizer/LICENSE).
 - [Great Russian](https://github.com/frolin/great-russian-skill/tree/c9ba8661768927c21b7ba5608e63dce832c568b5), [MIT license](great-russian/LICENSE).
-- [Persian](https://github.com/Mojtaba-Alehosseini/persian-skill/tree/4264f6ef03f7568bc15b14287a3db09bc815fc31), [MIT license](persian/LICENSE) and [notice](persian/NOTICE).
-- [Persian Writing](https://github.com/ali2000hos/persian-writing/tree/75fcdf313fab65d6d205500ca50f9cb52db25783), [license](persian-writing/LICENSE). The bundle carries its skill and written references. Use the comic's native linter, bundled fonts and PDF workflow for executable steps described in this general-purpose guide.
 
 These are pinned local copies. Humanizer's front matter uses single-line fields
 for this project's loader checks; its instructions are unchanged. The Persian
 guide omits the command for an upstream-only test. Its local examples document the Rust CLI’s literal lookup and in-place lint behavior. Upstream installers,
 workflows and release tooling are not part of this package.
+
+- [persian](https://github.com/Mojtaba-Alehosseini/persian-skill/tree/d7bab9cb741baa74e50c1aaba66d25b5c4280f79), [MIT license](writing-skills/persian/LICENSE); local instruction adapter and original source text.
+
+- [persian-writing](https://github.com/ali2000hos/persian-writing/tree/960d70a3cb3eff2a16f26bcdcc835bdcd2ea3c9f), [MIT license](writing-skills/persian-writing/LICENSE); local instruction adapter and original source text.
+
+- [avoid-ai-writing](https://github.com/conorbronsdon/avoid-ai-writing/tree/48cd2aa4a556f3d28b497bc25f3b7a5579e7abe4), [MIT license](writing-skills/avoid-ai-writing/LICENSE); local instruction adapter and original source text.
+
+- [ux-writing](https://github.com/batuhankarasakal/Skills/tree/36b162c1db8272ccd529eab8fb6636c07c2740ba), [MIT license](writing-skills/ux-writing/LICENSE); local instruction adapter and original source text.
+
+The only upstream reference formatting adaptation is removal of trailing horizontal whitespace from Persian Writing’s translation reference. The older Persian guides are retained as non-active legacy references. Their original Rust-embedded term banks remain unchanged; the current native/fallback guides include the new data for manual reference.

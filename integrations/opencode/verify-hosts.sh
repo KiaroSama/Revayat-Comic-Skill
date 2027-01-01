@@ -27,7 +27,11 @@ jq -e '.["$schema"] == "https://agent-plugins.org/schemas/1.0.0/plugin.schema.js
   and (.description | length > 0) and (.keywords | index("comics") != null)
   and (.version | test("^[0-9]+[.][0-9]+[.][0-9]+$"))' "$root/plugin.json" >/dev/null
 [[ -s "$root/dev.kiro/INSTRUCTIONS.md" && -s "$root/$main/$reference" && -s "$root/$main/$font" ]]
-[[ $(find "$root/skills" -mindepth 2 -maxdepth 2 -name SKILL.md -type f) == "$root/$main/SKILL.md" ]]
+native_skills=(revayat-comic persian persian-writing avoid-ai-writing ux-writing)
+[[ $(find "$root/skills" -mindepth 2 -maxdepth 2 -name SKILL.md -type f | wc -l) == 5 ]]
+for name in "${native_skills[@]}"; do
+    [[ -s "$root/skills/$name/SKILL.md" ]]
+done
 jq -e '.plugins == ["../"] and (has("skills") | not)' "$root/.opencode/opencode.json" >/dev/null
 
 # Each loader gets a throwaway profile with no model credentials.
@@ -62,6 +66,13 @@ check_skill() {
   cmp "$(dirname "$path")/$reference" "$source_root/$main/$reference"
   cmp "$(dirname "$path")/references/delivery.md" "$source_root/$main/references/delivery.md"
   cmp "$(dirname "$path")/$font" "$source_root/$main/$font"
+  for name in "${native_skills[@]:1}"; do
+    path=$(jq -er --arg name "$name" '(if type == "array" then . else .data end)
+      | map(select(.name == $name)) | select(length == 1) | .[0] | .path // .location' "$1")
+    [[ $(realpath -e -- "$path") == "$root/skills/$name/SKILL.md" ]]
+    cmp "$path" "$source_root/skills/$name/SKILL.md"
+    cmp "$(dirname "$path")/UPSTREAM.md" "$source_root/skills/$name/UPSTREAM.md"
+  done
 }
 
 case "${2:?Select one host}" in
@@ -126,7 +137,7 @@ def session(installed):
                 if not installed:
                     assert not matches and not local
                     return
-                if matches:
+                if matches and all(sum(s["name"] == name for s in rows) == 1 for name in ("persian", "persian-writing", "avoid-ai-writing", "ux-writing")):
                     assert [p.get("id") for p in local] == ["revayat-comic"], local
                     Path("v2.json").write_text(json.dumps(rows), encoding="utf-8")
                     return

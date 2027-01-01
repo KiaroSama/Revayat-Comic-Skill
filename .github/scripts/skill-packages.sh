@@ -19,12 +19,32 @@ skill = ["skills/revayat-comic/" + name for name in inventory]
 assert sorted(skill) == sorted(p for p in tracked if p.startswith("skills/revayat-comic/"))
 assert not any(p.startswith(".muse-plugin/marketplace") for p in tracked)
 skill_path = "skills/revayat-comic/SKILL.md"
-assert [p for p in skill if p.count("/") == 2 and p.endswith("/SKILL.md")] == [skill_path]
+skill_ids = ("revayat-comic", "persian", "persian-writing", "avoid-ai-writing", "ux-writing")
+entrypoints = [f"skills/{name}/SKILL.md" for name in skill_ids]
+assert sorted(p for p in tracked if p.startswith("skills/") and p.count("/") == 2 and p.endswith("/SKILL.md")) == sorted(entrypoints)
+for name in skill_ids[1:]:
+    prefix = f"skills/{name}/"
+    files = sorted(p for p in tracked if p.startswith(prefix))
+    assert prefix + "SKILL.md" in files and prefix + "LICENSE" in files and prefix + "UPSTREAM.md" in files
+    fallback = f"skills/revayat-comic/references/voice/writing-skills/{name}/"
+    expected_fallback = set()
+    for path in files:
+        rel = path.removeprefix(prefix)
+        local = fallback + ("GUIDE.md" if rel == "SKILL.md" else rel)
+        expected_fallback.add(local)
+        assert local in tracked and Path(path).read_bytes() == Path(local).read_bytes(), path
+    assert expected_fallback == {p for p in tracked if p.startswith(fallback)}
+    skill.extend(files)
 
 # Check the actual UTF-8 payload. A host may accept a package and silently drop later steps.
+for entrypoint in entrypoints:
+    raw = Path(entrypoint).read_bytes().replace(b"\r\n", b"\n")
+    header, body = raw.split(b"\n---\n", 1)
+    assert ("name: " + PurePosixPath(entrypoint).parent.name).encode() in header.splitlines()
+    assert any(line.startswith(b"description: ") for line in header.splitlines())
+    if len(body) > 24_000:
+        raise SystemExit(f"Antigravity loads 24000 bytes, but {entrypoint} contains {len(body)}")
 body = Path(skill_path).read_bytes().replace(b"\r\n", b"\n").split(b"\n---\n", 1)[1]
-if len(body) > 24_000:
-    raise SystemExit(f"Antigravity loads 24000 bytes, but the skill body contains {len(body)}")
 budget = f"Complete skill body: {len(body)} of 24000 bytes ({24_000 - len(body)} bytes left)"
 print(budget)
 if summary := os.getenv("GITHUB_STEP_SUMMARY"):

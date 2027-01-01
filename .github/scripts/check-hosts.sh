@@ -69,8 +69,13 @@ if (state === "removed" || state === "disabled") {
 } else {
     assert.deepEqual(plugins.map(p => p.manifest.name), [name]);
     assert.equal(plugins[0].manifest.version, version);
-    assert.deepEqual(skills.map(s => s.metadata.name), [name]);
-    const [skill] = skills;
+    const names = ["avoid-ai-writing", "persian", "persian-writing", name, "ux-writing"];
+    assert.deepEqual(skills.map(s => s.metadata.name).sort(), names);
+    for (const entry of skills) {
+        assert.equal(entry.filePath, join(root, "skills", entry.metadata.name, "SKILL.md"));
+    }
+    const skill = skills.find(s => s.metadata.name === name);
+    assert(skill);
     assert.equal(skill.filePath, join(root, "skills", name, "SKILL.md"));
     assert.equal(skill.metadata.metadata?.version, version);
     const parsed = parseAgentSkillMarkdown(readFileSync(skill.filePath, "utf8"), name);
@@ -121,16 +126,20 @@ skill="$active/skills/revayat-comic"
 vt_discovery() {
     vt_plugins list | tee "$scratch/list"
     [[ $(grep -Fc 'revayat-comic (v' "$scratch/list") == 1 ]]
-    grep -F "revayat-comic (v$version)" "$scratch/list" | grep -F ' 1 skill(s), 0 MCP server(s)'
+    grep -F "revayat-comic (v$version)" "$scratch/list" | grep -F ' 5 skill(s), 0 MCP server(s)'
     vt_plugins info revayat-comic | tee "$scratch/info"
     grep -Fx "Root: $active" "$scratch/info"
     grep -Fx "  - revayat-comic ($skill/SKILL.md)" "$scratch/info"
+    for name in persian persian-writing avoid-ai-writing ux-writing; do
+        grep -Fx "  - $name ($active/skills/$name/SKILL.md)" "$scratch/info"
+        diff -qr --no-dereference "$repo/skills/$name" "$active/skills/$name"
+    done
     diff -qr --no-dereference "$1" "$skill"
 }
 # The validator skips invalid skills, so require an explicit discovery count.
 vt_plugins validate "$portable" | tee "$scratch/validation"
 grep -Fx 'Valid plugin: revayat-comic' "$scratch/validation"
-grep -Fx 'Skills: 1' "$scratch/validation"
+grep -Fx 'Skills: 5' "$scratch/validation"
 vt_plugins add "$portable" --name revayat-comic
 vt_discovery "$repo/skills/revayat-comic"
 cp -R "$repo/skills/revayat-comic" "$scratch/custom"
@@ -166,8 +175,10 @@ plugin = load_agent_plugin(root, Path.cwd() / "hermes-data")
 assert plugin.name == "revayat-comic" and plugin.version == sys.argv[2]
 assert not plugin.diagnostics, plugin.diagnostics
 assert not plugin.mcp_servers
-assert [s.name for s in plugin.skills] == ["revayat-comic"]
-skill, = plugin.skills
+assert sorted(s.name for s in plugin.skills) == ["avoid-ai-writing", "persian", "persian-writing", "revayat-comic", "ux-writing"]
+for entry in plugin.skills:
+    assert entry.skill_md == root / "skills" / entry.name / "SKILL.md"
+skill = next(s for s in plugin.skills if s.name == "revayat-comic")
 assert skill.skill_md == root / "skills/revayat-comic/SKILL.md"
 assert skill.frontmatter["metadata"]["version"] == plugin.version
 print("Hermes discovered", skill.skill_md)
@@ -192,8 +203,10 @@ await loader.reload();
 const { skills, diagnostics } = loader.getSkills();
 const root = process.argv[2];
 assert.deepEqual(diagnostics, []);
-assert.deepEqual(skills.map(skill => skill.name), root ? ["revayat-comic"] : []);
-if (root) assert.equal(skills[0].filePath, join(root, "skills/revayat-comic/SKILL.md"));
+assert.deepEqual(skills.map(skill => skill.name).sort(), root ? ["avoid-ai-writing", "persian", "persian-writing", "revayat-comic", "ux-writing"] : []);
+if (root) for (const skill of skills) {
+    assert.equal(skill.filePath, join(root, "skills", skill.name, "SKILL.md"));
+}
 console.log("Pi discovered", skills.map(skill => skill.filePath));
 PI
 "$pi" install "$portable"
@@ -223,7 +236,7 @@ muse plugins install revayat-comic@revayat --json |
 muse plugins inspect revayat-comic --json > inspected.json
 jq -e --arg version "$version" '
     .active and .valid and .plugin.version == $version and .plugin.manifest_family == "native"
-    and [.effective_capabilities[].stable_id] == ["plugin:revayat-comic:revayat-comic"]
+    and ([.effective_capabilities[].stable_id] | sort) == ["plugin:revayat-comic:avoid-ai-writing","plugin:revayat-comic:persian","plugin:revayat-comic:persian-writing","plugin:revayat-comic:revayat-comic","plugin:revayat-comic:ux-writing"]
 ' inspected.json
 check_resources "$(jq -er .record.cache_path inspected.json)/skills/revayat-comic"
 ;;
