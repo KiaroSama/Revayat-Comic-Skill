@@ -314,6 +314,38 @@ fn hybrid_edits_replace_only_on_art_ink_and_keep_gloss_policies_nondestructive()
         format!("Region {id}r002, reading position 2")
     );
     let mut work = read_doc();
+    for (width, height, commit_digest, expected) in [
+        (260, 140, false, "clean is not the file clean committed"),
+        (130, 70, true, "cleaned page dimensions do not match expected 260x140"),
+    ] {
+        // A different asset may have a valid SHA-256 filename but not belong to this receipt.
+        let forged_path = fixture.cwd.join("forged-clean.png");
+        RgbImage::from_pixel(width, height, Rgb([82; 3]))
+            .save(&forged_path)
+            .unwrap();
+        let digest = revayat_ir::ir::sha256_file(&forged_path).unwrap();
+        let relative = format!("clean/forged-{digest}.png");
+        fs::rename(&forged_path, fixture.cwd.join("work").join(&relative)).unwrap();
+        let mut forged = work.clone();
+        forged["pages"][0]["clean"] = json!(relative);
+        if commit_digest {
+            forged["pages"][0]["cleaning"]["clean"] = json!(digest);
+        }
+        fs::write(&path, serde_json::to_vec(&forged).unwrap()).unwrap();
+        let rejected = fixture.run(&["fullpage-prompt", "--doc", DOC, "--page", id], b"");
+        assert!(!rejected.status.success());
+        assert!(rejected.stdout.is_empty());
+        assert!(
+            String::from_utf8_lossy(&rejected.stderr).contains(expected),
+            "{}",
+            String::from_utf8_lossy(&rejected.stderr)
+        );
+    }
+    fs::write(&path, serde_json::to_vec(&work).unwrap()).unwrap();
+    assert_eq!(
+        run(&["fullpage-prompt", "--doc", DOC, "--page", id]),
+        manifest
+    );
     work["pages"][0]["regions"][0]["reading_order"] = json!(0);
     work["pages"][0]["regions"][1]["reading_order"] = json!(i64::MAX);
     fs::write(&path, serde_json::to_vec(&work).unwrap()).unwrap();

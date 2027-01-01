@@ -12,6 +12,21 @@ pub fn fullpage(path: &Path, id: &str, model: String, all_regions: bool) -> Resu
         .as_deref()
         .ok_or_else(|| failed("run clean --bubbles-only first"))?;
     let source = original(&root, page)?;
+    if let Some(finding) = revayat_ir::certify::certify_cleaning(&root, page)
+        .map_err(failed)?
+        .first()
+    {
+        return Err(failed(format!("{}: {}", finding.code, finding.detail)));
+    }
+    let cleaned_page_path = asset(&root, clean_path)?;
+    let cleaned = images::load_image(&cleaned_page_path, MAX_PAGE_PIXELS).map_err(failed)?;
+    if (cleaned.width(), cleaned.height()) != (page.width, page.height) {
+        return Err(failed(format!(
+            "cleaned page dimensions do not match expected {}x{}; re-run clean",
+            page.width, page.height
+        )));
+    }
+    drop(cleaned);
     let panels = page_panels(page)?;
     let neighbors = on_art_bounds(page)?;
     let source_lang = document.meta.get("source_language").and_then(Value::as_str);
@@ -63,7 +78,7 @@ pub fn fullpage(path: &Path, id: &str, model: String, all_regions: bool) -> Resu
         .collect();
     let request = FullPageEditRequest {
         page_id: id.into(),
-        cleaned_page_path: asset(&root, clean_path)?,
+        cleaned_page_path,
         original_page_path: asset(&root, &page.image)?,
         page_size: [page.width, page.height],
         model_id: model,
