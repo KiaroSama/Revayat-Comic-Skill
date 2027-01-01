@@ -178,6 +178,17 @@ pub fn free_lettering_cleared(
     crate::masks::free_lettering_cleared(original, cleaned, text, dark)
 }
 
+/// Measure all classified source ink except explicitly protected coordinates.
+pub fn free_lettering_cleared_where(
+    original: &RgbImage,
+    cleaned: &RgbImage,
+    text: Rect,
+    dark: bool,
+    include: impl Fn(u32, u32) -> bool,
+) -> Result<bool> {
+    crate::masks::free_lettering_cleared_where(original, cleaned, text, dark, include)
+}
+
 pub fn text_crosses_outline(
     original: &RgbImage,
     cleaned: &RgbImage,

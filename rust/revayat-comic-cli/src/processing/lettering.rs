@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 mod ink;
 mod ink_bounds;
-use ink::{EraseArea, cleared_ink};
+use ink::{EraseArea, cleared_ink, model_ink_cleared};
 
 fn local_mask(root: &Path, region: &RegionRecord) -> Result<Option<masks::RegionMask>> {
     let Some(path) = &region.mask else {
@@ -94,6 +94,113 @@ fn expects_ink_removal(region: &RegionRecord, strategy: clean::CleanStrategy) ->
         || strategy == clean::CleanStrategy::External
 }
 
+/// Explicit provider mode: plan from immutable source pixels, then make exactly
+/// one masked edit per affected page. Local paint is never an implicit fallback.
+fn model_cleanup(
+    root: &Path,
+    page: &mut PageRecord,
+    original: &RgbImage,
+    policy: &str,
+    source_language: Option<&str>,
+    bubbles_only: bool,
+) -> Result<clean::CleanedPage> {
+    let panels = page_panels(page)?;
+    let neighbors = on_art_bounds(page)?;
+    let preserved = protection::Preserved::read(root, page, policy, source_language)?;
+    let mut excluded = excluded_balloon_regions(page, policy, source_language)?;
+    excluded.extend(neighbors.iter().copied());
+    let luma = masks::page_luminance(original);
+    let mut union = GrayImage::new(original.width(), original.height());
+    let mut measured = Vec::new();
+    for (index, region) in page.regions.iter_mut().enumerate() {
+        if !editable(region, policy)
+            || protected_japanese(source_language, region)
+            || (bubbles_only && !bubble_kind(region))
+            || (bubble_kind(region) && !clears_balloon(region, policy, source_language))
+        {
+            continue;
+        }
+        if region.extra.get("reviewed_ink").is_some_and(|value| {
+            value
+                .get("restoration")
+                .is_some_and(|receipt| !receipt.is_null())
+        }) {
+            return Err(failed(
+                "reviewed restoration requires a local approved repair",
+            ));
+        }
+        let saved = local_mask(root, region)?
+            .ok_or_else(|| failed("missing region mask; run mask first"))?;
+        saved.bounds.checked(original.dimensions()).map_err(failed)?;
+        let (mut mask, area) = if bubble_kind(region) {
+            let balloon = resolve_balloon(original, region, &panels, &neighbors, None)?
+                .ok_or_else(|| failed(format!("{} has no verified balloon interior", region.id)))?;
+            record_balloon(original, region, balloon)?;
+            let (mut paper, _) = masks::balloon_paper(original, balloon).map_err(failed)?;
+            paper.exclude(&excluded);
+            let mut local = masks::region_mask_with_interior(
+                &luma,
+                balloon.text_bounds,
+                Some(&paper),
+                balloon.dark,
+                masks::MaskOptions {
+                    full_balloon: false,
+                    ..Default::default()
+                },
+            )
+            .map_err(failed)?;
+            // Never extend the model's authority beyond the current saved mask.
+            for (x, y, pixel) in local.pixels.enumerate_pixels_mut() {
+                let (x, y) = (local.bounds.x() + x, local.bounds.y() + y);
+                if !saved.bounds.contains(x, y)
+                    || saved.pixels.get_pixel(x - saved.bounds.x(), y - saved.bounds.y())[0] == 0
+                {
+                    pixel[0] = 0;
+                }
+            }
+            (local, EraseArea::Balloon(balloon))
+        } else {
+            let area = EraseArea::Art {
+                text: bounds(region)?,
+                dark: dark(region),
+            };
+            (saved, area)
+        };
+        preserved.exclude(&mut mask, Some(&region.id));
+        if !mask.pixels.iter().any(|&pixel| pixel != 0) {
+            return Err(failed(format!(
+                "{} has no safe model repair mask", region.id
+            )));
+        }
+        mask.apply_to(&mut union).map_err(failed)?;
+        measured.push((index, area));
+    }
+    if measured.is_empty() {
+        return Ok(clean::CleanedPage {
+            image: original.clone(),
+            mask: union,
+            strategies: Vec::new(),
+        });
+    }
+    let (image, receipt) = crate::providers::repair(original.clone(), union.clone())?;
+    for (index, area) in measured {
+        let region = &mut page.regions[index];
+        if !model_ink_cleared(original, &image, area, &preserved, &region.id)? {
+            return Err(failed(format!(
+                "model repair did not clear source ink for {} on {}",
+                region.id, page.id
+            )));
+        }
+        region.fill = "external".into();
+    }
+    page.extra.insert("hosted_repair".into(), receipt);
+    Ok(clean::CleanedPage {
+        image,
+        mask: union,
+        strategies: Vec::new(),
+    })
+}
+
 pub fn clean(
     path: &Path,
     bubbles_only: bool,
@@ -101,6 +208,11 @@ pub fn clean(
     capture_editions: bool,
     hosted: bool,
 ) -> Result<Value> {
+    if hosted && capture_editions {
+        return Err(failed(
+            "hosted cleanup does not capture cleanup editions; use reviewed local repairs for edition capture",
+        ));
+    }
     write_doc(path, "clean", |loaded| {
         let root = ir::doc_dir(loaded.path()).to_owned();
         if capture_editions || hosted {
@@ -132,6 +244,18 @@ pub fn clean(
             let native = original_native(&root, page)?;
             images::validate_preservation_image(&native).map_err(failed)?;
             let image = native.to_rgb8();
+            if hosted {
+                let cleaned = model_cleanup(
+                    &root,
+                    page,
+                    &image,
+                    &policy,
+                    source_lang.as_deref(),
+                    bubbles_only,
+                )?;
+                finish_clean_page(&root, page, &native, cleaned, bubbles_only, capture_editions)?;
+                continue;
+            }
             let external = external
                 .map(|directory| external_page(directory, page))
                 .transpose()?
@@ -222,7 +346,6 @@ pub fn clean(
             }
             if !bubbles_only {
                 let mut measured_regions = Vec::new();
-                let mut repair_mask = None;
                 let balloon_mask = cleaned.mask.clone();
                 for (index, region) in page.regions.iter_mut().enumerate() {
                     if !editable(region, &policy)
@@ -264,16 +387,6 @@ pub fn clean(
                         return Err(failed(format!("No removable on-art ink for {}", region.id)));
                     }
                     mask.apply_to(&mut cleaned.mask).map_err(failed)?;
-                    if hosted && (require_external || mask.pixels.iter().all(|&p| p != 0)) {
-                        let union = repair_mask
-                            .get_or_insert_with(|| GrayImage::new(page.width, page.height));
-                        mask.apply_to(union).map_err(failed)?;
-                        region.fill = "external".into();
-                        if expects_ink_removal(region, clean::CleanStrategy::External) {
-                            measured_regions.push(index);
-                        }
-                        continue;
-                    }
                     let strategy = clean::clean_region_in_place(
                         &mut cleaned.image,
                         &mask,
@@ -292,11 +405,6 @@ pub fn clean(
                         .as_str()
                         .unwrap_or("cleaned")
                         .to_owned();
-                }
-                if let Some(mask) = repair_mask.filter(|m| m.iter().any(|&p| p != 0)) {
-                    let (image, receipt) = crate::providers::repair(cleaned.image, mask)?;
-                    cleaned.image = image;
-                    page.extra.insert("hosted_repair".into(), receipt);
                 }
                 // Every region must pass against the same original and completed page.
                 for index in measured_regions {
@@ -335,40 +443,7 @@ pub fn clean(
                     }
                 }
             }
-            let native_clean =
-                images::compose_original(&native, &cleaned.image, &cleaned.mask).map_err(failed)?;
-            let mask = save_image(
-                &root,
-                "clean",
-                &format!("{}-mask", page.id),
-                DynamicImage::ImageLuma8(cleaned.mask),
-            )?;
-            let image = save_image(&root, "clean", &page.id, native_clean)?;
-            if capture_editions {
-                let edition = if bubbles_only {
-                    CleanupEdition::Balloons
-                } else {
-                    CleanupEdition::AllLettering
-                };
-                cleanup_editions::capture(&root, page, edition, image.clone(), mask.clone())
-                    .map_err(failed)?;
-            }
-            page.extra.insert("clean_mask".into(), json!(mask));
-            page.cleaned = Some(image);
-            page.extra.insert(
-                "cleaning".into(),
-                json!({
-                    "size": [page.width, page.height], "source": page.sha256,
-                    "mask": digest(&root, page.extra.get("mask").and_then(Value::as_str))?,
-                    "clean": digest(&root, page.cleaned.as_deref())?,
-                    "clean_mask": digest(&root, page.extra.get("clean_mask").and_then(Value::as_str))?,
-                }),
-            );
-            page.rendered = None;
-            page.extra.remove("delivery");
-            for region in &mut page.regions {
-                region.typeset.clear();
-            }
+            finish_clean_page(&root, page, &native, cleaned, bubbles_only, capture_editions)?;
         }
         stamp(loaded, "clean")?;
         if capture_editions {
@@ -376,6 +451,51 @@ pub fn clean(
         }
         Ok(json!({"cleaned":loaded.document.pages.len()}))
     })
+}
+
+fn finish_clean_page(
+    root: &Path,
+    page: &mut PageRecord,
+    native: &DynamicImage,
+    cleaned: clean::CleanedPage,
+    bubbles_only: bool,
+    capture_editions: bool,
+) -> Result<()> {
+    let native_clean =
+        images::compose_original(native, &cleaned.image, &cleaned.mask).map_err(failed)?;
+    let mask = save_image(
+        root,
+        "clean",
+        &format!("{}-mask", page.id),
+        DynamicImage::ImageLuma8(cleaned.mask),
+    )?;
+    let image = save_image(root, "clean", &page.id, native_clean)?;
+    if capture_editions {
+        let edition = if bubbles_only {
+            CleanupEdition::Balloons
+        } else {
+            CleanupEdition::AllLettering
+        };
+        cleanup_editions::capture(root, page, edition, image.clone(), mask.clone())
+            .map_err(failed)?;
+    }
+    page.extra.insert("clean_mask".into(), json!(mask));
+    page.cleaned = Some(image);
+    page.extra.insert(
+        "cleaning".into(),
+        json!({
+            "size": [page.width, page.height], "source": page.sha256,
+            "mask": digest(root, page.extra.get("mask").and_then(Value::as_str))?,
+            "clean": digest(root, page.cleaned.as_deref())?,
+            "clean_mask": digest(root, page.extra.get("clean_mask").and_then(Value::as_str))?,
+        }),
+    );
+    page.rendered = None;
+    page.extra.remove("delivery");
+    for region in &mut page.regions {
+        region.typeset.clear();
+    }
+    Ok(())
 }
 
 pub(super) fn reading_clean(root: &Path, page: &PageRecord) -> Result<RgbImage> {

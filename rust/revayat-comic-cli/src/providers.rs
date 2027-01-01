@@ -31,8 +31,10 @@ pub fn repair(image: image::RgbImage, mask: image::GrayImage) -> Result<(image::
     let candidate = revayat_io::images::decode_image(&bytes, revayat_io::inputs::MAX_PAGE_PIXELS)
         .map_err(failed)?
         .into_rgb8();
+    // A feathered blend can bring back source glyphs at mask edges. This
+    // authorization is already clipped; keep model pixels only inside it.
     let result =
-        revayat_vision::clean::composite_external(&image, &candidate, &mask, 2).map_err(failed)?;
+        revayat_vision::clean::composite_external(&image, &candidate, &mask, 0).map_err(failed)?;
     let receipt = json!({"model":model,"endpoint_sha256":ir::sha256_bytes(client.endpoint_identity().as_bytes()),
         "input_sha256":ir::sha256_bytes(&source),"mask_sha256":ir::sha256_bytes(&authorization),
         "response_sha256":ir::sha256_bytes(&bytes)});

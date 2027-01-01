@@ -1,4 +1,4 @@
-use super::{Rect, Result, RgbImage, failed, masks};
+use super::{GrayImage, Luma, Rect, Result, RgbImage, failed, masks, protection};
 use revayat_vision::qachecks;
 
 pub(super) enum EraseArea {
@@ -18,6 +18,33 @@ pub(super) fn cleared_ink(
         }
     }
     .map_err(failed)
+}
+
+/// Hosted on-art residual QA must use the very same retained-pixel protection
+/// as the edit, but must not narrow measurement to the actual repair mask.
+pub(super) fn model_ink_cleared(
+    original: &RgbImage,
+    cleaned: &RgbImage,
+    area: EraseArea,
+    preserved: &protection::Preserved,
+    editor: &str,
+) -> Result<bool> {
+    match area {
+        EraseArea::Balloon(balloon) => cleared_ink(original, cleaned, EraseArea::Balloon(balloon)),
+        EraseArea::Art { text, dark } => {
+            let text = text.checked(original.dimensions()).map_err(failed)?;
+            let mut measured = masks::RegionMask {
+                bounds: text,
+                pixels: GrayImage::from_pixel(text.width(), text.height(), Luma([255])),
+            };
+            preserved.exclude(&mut measured, Some(editor));
+            qachecks::free_lettering_cleared_where(original, cleaned, text, dark, |x, y| {
+                text.contains(x, y)
+                    && measured.pixels.get_pixel(x - text.x(), y - text.y())[0] != 0
+            })
+            .map_err(failed)
+        }
+    }
 }
 
 /// A screen tone or contour can be as dark as the source lettering. In that

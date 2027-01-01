@@ -161,8 +161,8 @@ enum Stage {
         /// Approved page repairs for solid balloon masks and editable on-art regions.
         #[arg(long, alias = "external")]
         external_dir: Option<PathBuf>,
-        /// Send a page for masked on-art repair only if a solid mask requires it.
-        #[arg(long, value_parser = ["openai"], conflicts_with_all = ["external_dir", "bubbles_only"])]
+        /// Send all selected lettering masks to an edit model, without local fill fallback.
+        #[arg(long, value_parser = ["openai"], conflicts_with = "external_dir")]
         provider: Option<String>,
     },
     /// Place Persian lettering in the cleaned page.

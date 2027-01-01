@@ -12,6 +12,7 @@ use std::{
 };
 
 const WAIT: Duration = Duration::from_secs(10);
+const BLANK_REPAIR: &str = "iVBORw0KGgoAAAANSUhEUgAAAKAAAACMCAIAAAB0wzU3AAABWElEQVR4nO3RQQkAMAzAwPr3239VjEG4UxDILGnzO4C3DI4zOM7gOIPjDI4zOM7gOIPjDI4zOM7gOIPjDI4zOM7gOIPjDI4zOM7gOIPjDI4zOM7gOIPjDI4zOM7gOIPjDI4zOM7gOIPjDI4zOM7gOIPjDI4zOM7gOIPjDI4zOM7gOIPjDI4zOM7gOIPjDI4zOM7gOIPjDI4zOM7gOIPjDI4zOM7gOIPjDI4zOM7gOIPjDI4zOM7gOIPjDI4zOM7gOIPjDI4zOM7gOIPjDI4zOM7gOIPjDI4zOM7gOIPjDI4zOM7gOIPjDI4zOM7gOIPjDI4zOM7gOIPjDI4zOM7gOIPjDI4zOM7gOIPjDI4zOM7gOIPjDI4zOM7gOIPjDI4zOM7gOIPjDI4zOM7gOIPjDI4zOM7gOIPjDI4zOM7gOIPjDI4zOM7gOIPjDI4zOM7gOIPjDI4zOO4AkLJHNku5kAgAAAAASUVORK5CYII=";
 
 struct Running(Option<Child>);
 
@@ -81,6 +82,15 @@ fn synthetic_provider() -> TcpListener {
 }
 
 fn await_request(listener: &TcpListener, timeout: Duration) -> std::io::Result<TcpStream> {
+    await_request_at(listener, timeout, "POST /v1/chat/completions HTTP/1.1")
+        .map(|(stream, _)| stream)
+}
+
+fn await_request_at(
+    listener: &TcpListener,
+    timeout: Duration,
+    expected: &str,
+) -> std::io::Result<(TcpStream, Vec<u8>)> {
     let deadline = Instant::now() + timeout;
     let (stream, _) = loop {
         match listener.accept() {
@@ -104,7 +114,7 @@ fn await_request(listener: &TcpListener, timeout: Duration) -> std::io::Result<T
     let mut lines = reader.by_ref().lines().take(32);
     assert_eq!(
         lines.next().transpose()?.as_deref(),
-        Some("POST /v1/chat/completions HTTP/1.1")
+        Some(expected)
     );
     let mut size = 0;
     for line in lines {
@@ -117,8 +127,9 @@ fn await_request(listener: &TcpListener, timeout: Duration) -> std::io::Result<T
         }
     }
     assert!(size > 0 && size < 256 * 1024);
-    reader.read_exact(&mut vec![0; size])?;
-    Ok(stream)
+    let mut body = vec![0; size];
+    reader.read_exact(&mut body)?;
+    Ok((stream, body))
 }
 
 fn reply(mut stream: TcpStream, body: &str) {
@@ -136,6 +147,173 @@ fn provider_command(fixture: &Fixture, address: SocketAddr) -> Command {
         .env_remove("REVAYAT_API_KEY")
         .env("REVAYAT_API_BASE", format!("http://{address}/v1"));
     command
+}
+
+#[test]
+fn selected_model_receives_ordinary_balloon_and_decline_never_falls_back() {
+    let fixture = Fixture::staged();
+    let source = image::RgbImage::from_fn(160, 140, |x, y| {
+        let paper = (20..100).contains(&x) && (20..120).contains(&y);
+        let ink = (42..48).contains(&x) && (52..58).contains(&y);
+        image::Rgb([if paper && !ink { 245 } else { 20 }; 3])
+    });
+    source.save(fixture.cwd.join("page.png")).unwrap();
+    super::success(&fixture.run(&["import", "page.png", "--out", "work"], b""));
+    let path = fixture.cwd.join("work/comic.json");
+    let mut doc: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    doc["pages"][0]["regions"] = json!([
+        {"id":"r1","kind":"speech","bbox":[36,46,20,20],"source_text":"A",
+            "target_text":"آ","locked":true,"polarity":"light"}
+    ]);
+    fs::write(&path, doc.to_string()).unwrap();
+    super::success(&fixture.run(&["mask", "--doc", "work/comic.json"], b""));
+    let before = fs::read(&path).unwrap();
+    let listener = synthetic_provider();
+    let address = listener.local_addr().unwrap();
+    let start = || {
+        Running::spawn(
+            provider_command(&fixture, address)
+                .env("REVAYAT_IMAGE_MODEL", "gpt-image-synthetic")
+                .args(["clean", "--doc", "work/comic.json", "--provider", "openai"]),
+        )
+    };
+    let run = start();
+    let (stream, bytes) = await_request_at(&listener, WAIT, "POST /v1/images/edits HTTP/1.1")
+        .expect("ordinary balloon must reach the explicitly selected edit model");
+    for marker in [
+        b"name=\"image\"".as_slice(),
+        b"name=\"mask\"",
+        b"gpt-image-synthetic",
+    ] {
+        assert!(bytes.windows(marker.len()).any(|window| window == marker));
+    }
+    reply(stream, r#"{"data":[]}"#);
+    let output = run.finish();
+    assert!(!output.status.success());
+    assert_eq!(fs::read(&path).unwrap(), before);
+    assert!(await_request_at(&listener, Duration::ZERO, "POST /v1/images/edits HTTP/1.1").is_err());
+
+    // A synthetic clean-only candidate deliberately changes the entire page;
+    // only pixels under the authorized glyph mask may enter the actual output.
+    let run = start();
+    let (stream, _) = await_request_at(&listener, WAIT, "POST /v1/images/edits HTTP/1.1").unwrap();
+    reply(stream, &json!({"data":[{"b64_json":BLANK_REPAIR}]}).to_string());
+    super::success(&run.finish());
+    let updated: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    let page = &updated["pages"][0];
+    assert_eq!(page["hosted_repair"]["model"], "gpt-image-synthetic");
+    assert_eq!(page["regions"][0]["fill"], "external");
+    let cleaned = image::open(
+        fixture.cwd.join("work").join(page["clean"].as_str().unwrap()),
+    )
+    .unwrap()
+    .into_rgb8();
+    assert_eq!(cleaned.get_pixel(44, 54), &image::Rgb([245; 3]));
+    assert_eq!(cleaned.get_pixel(0, 0), source.get_pixel(0, 0));
+    let mask = image::open(
+        fixture.cwd.join("work").join(page["clean_mask"].as_str().unwrap()),
+    )
+    .unwrap()
+    .into_luma8();
+    for (x, y, pixel) in source.enumerate_pixels() {
+        if mask.get_pixel(x, y)[0] == 0 {
+            assert_eq!(cleaned.get_pixel(x, y), pixel);
+        }
+    }
+    assert!(await_request_at(&listener, Duration::ZERO, "POST /v1/images/edits HTTP/1.1").is_err());
+}
+
+#[test]
+fn hosted_on_art_cleanup_preserves_badge_and_rejects_incomplete_mask() {
+    let fixture = Fixture::staged();
+    let source = image::RgbImage::from_fn(160, 140, |x, y| {
+        let glyph = ((40..50).contains(&x) || (110..120).contains(&x))
+            && (50..65).contains(&y);
+        let badge = (75..85).contains(&x) && (55..65).contains(&y);
+        image::Rgb([if glyph || badge { 20 } else { 245 }; 3])
+    });
+    source.save(fixture.cwd.join("page.png")).unwrap();
+    super::success(&fixture.run(&["import", "page.png", "--out", "work"], b""));
+    let root = fixture.cwd.join("work");
+    let path = root.join("comic.json");
+    let mut doc: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    doc["meta"]["sfx_policy"] = json!("translate");
+    doc["pages"][0]["regions"] = json!([
+        {"id":"erase","kind":"sfx","bbox":[25,25,110,80],"source_text":"ERASE",
+            "erase":true,"locked":true,"polarity":"light"},
+        {"id":"badge","kind":"title","bbox":[70,50,20,25],"source_text":"15","keep":true}
+    ]);
+    fs::write(&path, doc.to_string()).unwrap();
+    super::success(&fixture.run(&["mask", "--doc", "work/comic.json"], b""));
+    let complete = fs::read(&path).unwrap();
+    let mut partial: Value = serde_json::from_slice(&complete).unwrap();
+    let region = &mut partial["pages"][0]["regions"][0];
+    let bounds: [u32; 4] = serde_json::from_value(region["mask_bounds"].clone()).unwrap();
+    let mut mask = image::open(root.join(region["mask"].as_str().unwrap()))
+        .unwrap()
+        .into_luma8();
+    assert_ne!(mask.get_pixel(45 - bounds[0], 58 - bounds[1])[0], 0);
+    assert_ne!(mask.get_pixel(115 - bounds[0], 58 - bounds[1])[0], 0);
+    assert_eq!(mask.get_pixel(80 - bounds[0], 60 - bounds[1])[0], 0);
+    for (x, _, pixel) in mask.enumerate_pixels_mut() {
+        if bounds[0] + x >= 100 {
+            pixel[0] = 0;
+        }
+    }
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageLuma8(mask)
+        .write_to(&mut bytes, image::ImageFormat::Png)
+        .unwrap();
+    let bytes = bytes.into_inner();
+    let relative = format!("masks/partial-{}.png", revayat_ir::ir::sha256_bytes(&bytes));
+    fs::write(root.join(&relative), bytes).unwrap();
+    region["mask"] = json!(relative);
+    fs::write(&path, partial.to_string()).unwrap();
+    let before = fs::read(&path).unwrap();
+
+    let listener = synthetic_provider();
+    let start = || {
+        Running::spawn(
+            provider_command(&fixture, listener.local_addr().unwrap())
+                .env("REVAYAT_IMAGE_MODEL", "gpt-image-synthetic")
+                .args(["clean", "--doc", "work/comic.json", "--provider", "openai"]),
+        )
+    };
+    let run = start();
+    let (stream, _) = await_request_at(&listener, WAIT, "POST /v1/images/edits HTTP/1.1").unwrap();
+    reply(stream, &json!({"data":[{"b64_json":BLANK_REPAIR}]}).to_string());
+    let failed = run.finish();
+    assert!(!failed.status.success());
+    assert!(String::from_utf8_lossy(&failed.stderr).contains("model repair did not clear source ink"));
+    assert_eq!(fs::read(&path).unwrap(), before);
+
+    fs::write(&path, complete).unwrap();
+    let run = start();
+    let (stream, _) = await_request_at(&listener, WAIT, "POST /v1/images/edits HTTP/1.1").unwrap();
+    reply(stream, &json!({"data":[{"b64_json":BLANK_REPAIR}]}).to_string());
+    super::success(&run.finish());
+    let updated: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let page = &updated["pages"][0];
+    let cleaned = image::open(root.join(page["clean"].as_str().unwrap()))
+        .unwrap()
+        .into_rgb8();
+    let mask = image::open(root.join(page["clean_mask"].as_str().unwrap()))
+        .unwrap()
+        .into_luma8();
+    assert_eq!(cleaned.get_pixel(45, 58), &image::Rgb([245; 3]));
+    assert_eq!(cleaned.get_pixel(115, 58), &image::Rgb([245; 3]));
+    for y in 50..75 {
+        for x in 70..90 {
+            assert_eq!(mask.get_pixel(x, y)[0], 0);
+            assert_eq!(cleaned.get_pixel(x, y), source.get_pixel(x, y));
+        }
+    }
+    for (x, y, pixel) in source.enumerate_pixels() {
+        if mask.get_pixel(x, y)[0] == 0 {
+            assert_eq!(cleaned.get_pixel(x, y), pixel);
+        }
+    }
+    assert!(await_request_at(&listener, Duration::ZERO, "POST /v1/images/edits HTTP/1.1").is_err());
 }
 
 #[test]
