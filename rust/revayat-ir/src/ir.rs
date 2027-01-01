@@ -710,7 +710,10 @@ pub fn assign_reading_order(
             .map(|(id, _)| id.clone());
     }
     let panel_boxes: Vec<_> = panels.iter().map(|(_, bbox)| *bbox).collect();
-    let ordered = order_boxes(&panel_boxes, rtl, tolerance);
+    let ordered = panel_order::respect_vertical_stacks(
+        &panel_boxes,
+        order_boxes(&panel_boxes, rtl, tolerance),
+    );
     let mut groups = vec![Vec::new(); panels.len() + 1];
     for (i, r) in page.regions.iter().enumerate() {
         let group = r
@@ -778,3 +781,5 @@ pub fn expand_bbox([x, y, w, h]: BBox, amount: i64, width: u32, height: u32) -> 
 pub fn bbox_center([x, y, w, h]: BBox) -> [f64; 2] {
     [x as f64 + w as f64 / 2.0, y as f64 + h as f64 / 2.0]
 }
+
+mod panel_order;

@@ -133,3 +133,82 @@ fn reading_order_contract_contract() -> Result<(), revayat_ir::IrError> {
     }
     Ok(())
 }
+
+#[test]
+fn tall_neighbor_cannot_reverse_stacked_panels() -> Result<(), revayat_ir::IrError> {
+    for direction in ["rtl", "ltr"] {
+        let mut page = PageRecord {
+            id: "p0001".into(),
+            width: 100,
+            height: 100,
+            ..Default::default()
+        };
+        let mirror = |[x, y, w, h]: [i64; 4]| {
+            if direction == "rtl" {
+                [x, y, w, h]
+            } else {
+                [100 - x - w, y, w, h]
+            }
+        };
+        page.panels = vec![
+            json!({"id":"bottom","bbox":mirror([10,50,45,50])}),
+            json!({"id":"tall","bbox":mirror([60,0,40,100])}),
+            json!({"id":"top","bbox":mirror([0,0,45,40])}),
+        ];
+        for (id, bbox) in [
+            ("bottom_text", [20, 60, 10, 10]),
+            ("top_text", [10, 10, 10, 10]),
+            ("tall_text", [70, 20, 10, 10]),
+        ] {
+            let b = mirror(bbox).map(|n| n as f64);
+            page.regions.push(ir::new_region(
+                id,
+                b,
+                "speech",
+                "horizontal",
+                "manual",
+                1.,
+            )?);
+        }
+        let panels = page.panels.clone();
+        let expected = ["tall_text", "top_text", "bottom_text"];
+        ir::assign_reading_order(&mut page, direction, 0.35)?;
+        assert_eq!(
+            page.regions
+                .iter()
+                .map(|r| r.id.as_str())
+                .collect::<Vec<_>>(),
+            expected
+        );
+        assert_eq!(
+            page.regions
+                .iter()
+                .map(|r| r.panel.clone())
+                .collect::<Vec<_>>(),
+            [
+                Some(json!("tall")),
+                Some(json!("top")),
+                Some(json!("bottom"))
+            ]
+        );
+        assert_eq!(page.panels, panels);
+        assert_eq!((page.width, page.height), (100, 100));
+        let doc = revayat_ir::ComicDocument {
+            pages: vec![page.clone()],
+            ..Default::default()
+        };
+        let worksheet = revayat_ir::worksheet::page_worksheet(&doc, &page)?;
+        assert_eq!(
+            revayat_ir::worksheet::parse(&worksheet)?
+                .blocks
+                .iter()
+                .map(|block| block.id.as_str())
+                .collect::<Vec<_>>(),
+            expected
+        );
+        let ordered = page.regions.clone();
+        ir::assign_reading_order(&mut page, direction, 0.35)?;
+        assert_eq!(page.regions, ordered);
+    }
+    Ok(())
+}

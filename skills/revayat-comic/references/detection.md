@@ -75,7 +75,9 @@ the artwork, and this finds the obvious ones and is wrong about the rest.
 
 ## Reading order
 
-Panels are ordered by source reading direction. A region belongs to the first
+Panels are ordered by source reading direction, keeping vertically separated
+panels with overlapping horizontal spans in top-to-bottom order even beside a
+tall neighboring panel. A region belongs to the first
 panel containing at least 60% of its area. The detector finishes each panel's
 regions before crossing to the next panel, and places unassigned regions last.
 
