@@ -100,7 +100,19 @@ pub fn full_balloon_surviving_ink(
     let safe = balloon_cleanup_interior(original, b)?;
     let cleaned = balloon_gray(cleaned, safe.bounds, b.dark);
     let paper = balloon_paper_luma(&cleaned, &safe.pixels)?;
-    balloon_surviving_ink(&cleaned, &safe.pixels, paper)
+    let candidate_count = balloon_surviving_ink(&cleaned, &safe.pixels, paper)?;
+    // Faded source ink can bias the candidate's own paper estimate downward.
+    // Keep that check, and also measure against the original safe paper when available.
+    let source = balloon_gray(original, safe.bounds, b.dark);
+    let Some(source_paper) = balloon_paper_sample(&source, &safe.pixels) else {
+        // A legacy dark-paper fallback may have no samples strictly above 185.
+        return Ok(candidate_count);
+    };
+    Ok(candidate_count.max(balloon_surviving_ink(
+        &cleaned,
+        &safe.pixels,
+        source_paper,
+    )?))
 }
 
 /// Verify that the reviewed balloon text had ink and that none remains.
@@ -139,17 +151,18 @@ fn balloon_gray(page: &RgbImage, bounds: Rect, dark: bool) -> GrayImage {
 }
 
 fn balloon_paper_luma(gray: &GrayImage, safe: &GrayImage) -> Result<u64> {
+    balloon_paper_sample(gray, safe).ok_or_else(|| {
+        VisionError::invalid("no safe balloon paper available for residual ink QA")
+    })
+}
+
+fn balloon_paper_sample(gray: &GrayImage, safe: &GrayImage) -> Option<u64> {
     let paper = gray
         .pixels()
         .zip(safe.pixels())
         .filter_map(|(p, m)| (m[0] != 0 && p[0] > 185).then_some(u64::from(p[0])));
     let (sum, count) = paper.fold((0, 0), |(s, n), v| (s + v, n + 1));
-    if count == 0 {
-        return Err(VisionError::invalid(
-            "no safe balloon paper available for residual ink QA",
-        ));
-    }
-    Ok(sum / count)
+    sum.checked_div(count)
 }
 
 pub(crate) const RESIDUAL_INK_DELTA: u64 = 38;
@@ -259,6 +272,90 @@ mod tests {
             ..balloon
         };
         assert!(!balloon_text_cleared(&paper, &paper, measurable)?);
+        Ok(())
+    }
+
+    #[test]
+    fn faded_balloon_text_cannot_bias_full_cleanup_qa() -> Result<()> {
+        use crate::qa::{QaPage, QaRegion, run_strict_qa};
+
+        for dark in [false, true] {
+            let glyph = Rect([24, 24, 16, 16]);
+            let paper = Rect([10, 10, 44, 44]);
+            let balloon = Balloon {
+                reviewed_points: None,
+                sampling: None,
+                bounds: Rect([4, 4, 56, 56]),
+                text_bounds: Rect([20, 20, 24, 24]),
+                dark,
+            };
+            let fixture = |paper_luma, ink_luma| {
+                RgbImage::from_fn(64, 64, |x, y| {
+                    let value = if glyph.contains(x, y) {
+                        ink_luma
+                    } else if paper.contains(x, y) {
+                        paper_luma
+                    } else {
+                        20
+                    };
+                    Rgb([if dark { 255 - value } else { value }; 3])
+                })
+            };
+            let source = fixture(245, 20);
+            let faded = fixture(245, 205);
+            let complete = fixture(245, 245);
+            let safe = balloon_cleanup_interior(&source, balloon)?;
+            assert_eq!(safe.pixels.pixels().filter(|p| p[0] != 0).count(), 1600);
+            assert_eq!(full_balloon_surviving_ink(&source, &source, balloon)?, 256);
+            assert_eq!(full_balloon_surviving_ink(&source, &faded, balloon)?, 256);
+            assert_eq!(full_balloon_surviving_ink(&source, &complete, balloon)?, 0);
+            assert!(matches!(
+                full_balloon_surviving_ink(&source, &fixture(170, 170), balloon),
+                Err(VisionError::Invalid(detail)) if detail.contains("no safe balloon paper")
+            ));
+
+            // Preserve the candidate-based guard for valid threshold-185 source geometry
+            // where there is no source paper sample strictly above 185.
+            let threshold_source = fixture(185, 20);
+            assert_eq!(
+                full_balloon_surviving_ink(&threshold_source, &fixture(200, 200), balloon)?,
+                0,
+            );
+            assert_eq!(
+                full_balloon_surviving_ink(&threshold_source, &fixture(200, 20), balloon)?,
+                256,
+            );
+
+            let authorized = GrayImage::from_fn(64, 64, |x, y| {
+                image::Luma([if glyph.contains(x, y) { 255 } else { 0 }])
+            });
+            let regions = [QaRegion {
+                id: "balloon",
+                target: "",
+                ink_box: None,
+                balloon: Some(balloon),
+                font_size: None,
+                line_height: None,
+            }];
+            for (candidate, expected) in [(&faded, true), (&complete, false)] {
+                let report = run_strict_qa(QaPage {
+                    original: &source,
+                    cleaned: candidate,
+                    final_image: candidate,
+                    authorized: &authorized,
+                    regions: &regions,
+                })?;
+                assert_eq!(
+                    report
+                        .findings
+                        .iter()
+                        .any(|f| f.code == "balloon-ink-survives"),
+                    expected,
+                );
+                assert_eq!(report.artwork_pixels_changed, 0);
+                assert_eq!(report.ok, !expected, "{:?}", report.findings);
+            }
+        }
         Ok(())
     }
 }
