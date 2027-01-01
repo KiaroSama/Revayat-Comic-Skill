@@ -189,7 +189,27 @@ pub fn compact_lettering_area(page: &RgbImage, b: crate::Rect) -> Result<RegionM
         imageproc::region_labelling::Connectivity::Four,
         Luma([0]),
     );
-    let label = labels.get_pixel(cx - b.x(), cy - b.y())[0];
+    let (x, y) = (cx - b.x(), cy - b.y());
+    let mut label = labels.get_pixel(x, y)[0];
+    // The robust backing median can outvote a contrasting center speck.
+    // Recover only a single component with a strict majority of distinct
+    // center samples; do not count clipped/duplicated samples on tiny crops.
+    if label == 0 && x > 0 && y > 0 && x + 1 < b.width() && y + 1 < b.height() {
+        let mut local = [0; 9];
+        for (i, (xx, yy)) in (y - 1..=y + 1)
+            .flat_map(|yy| (x - 1..=x + 1).map(move |xx| (xx, yy)))
+            .enumerate()
+        {
+            local[i] = labels.get_pixel(xx, yy)[0];
+        }
+        label = local
+            .iter()
+            .copied()
+            .find(|&candidate| {
+                candidate != 0 && local.iter().filter(|&&vote| vote == candidate).count() >= 5
+            })
+            .unwrap_or(0);
+    }
     let pixels = GrayImage::from_fn(b.width(), b.height(), |x, y| {
         Luma([if label != 0 && labels.get_pixel(x, y)[0] == label {
             255
@@ -553,6 +573,94 @@ mod tests {
             assert_eq!(*image.get_pixel(14, 14), ink(217));
             assert_eq!(mask.iter().filter(|&&x| x != 0).count(), 1);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn compact_title_backing_selects_only_the_majority_component() -> Result<()> {
+        let backing = Rgb([208, 184, 112]);
+        let border = Rgb([30, 55, 80]);
+        let highlight = Rgb([255; 3]);
+        for (w, h) in [(40, 30), (41, 31)] {
+            let b = Rect([3, 4, w, h]);
+            let [cx, cy] = b.center();
+            let uniform = RgbImage::from_fn(w + 7, h + 8, |x, y| {
+                if (b.x() + 2..b.right() - 2).contains(&x)
+                    && (b.y() + 2..b.bottom() - 2).contains(&y)
+                {
+                    backing
+                } else {
+                    border
+                }
+            });
+            let baseline = compact_lettering_area(&uniform, b)?;
+            assert_eq!(baseline.bounds, b);
+            // The explicit border and its one-pixel safety inset stay excluded.
+            for (x, y, p) in baseline.pixels.enumerate_pixels() {
+                let safe = (3..w - 3).contains(&x) && (3..h - 3).contains(&y);
+                assert_eq!(p[0], if safe { 255 } else { 0 });
+            }
+            for speck in [highlight, border] {
+                let mut page = uniform.clone();
+                page.put_pixel(cx, cy, speck);
+                let mask = compact_lettering_area(&page, b)?;
+                assert_eq!(mask.bounds, b);
+                for (x, y, p) in mask.pixels.enumerate_pixels() {
+                    let near_speck =
+                        (b.x() + x).abs_diff(cx) <= 1 && (b.y() + y).abs_diff(cy) <= 1;
+                    assert_eq!(
+                        p[0],
+                        if near_speck {
+                            0
+                        } else {
+                            baseline.pixels.get_pixel(x, y)[0]
+                        }
+                    );
+                }
+            }
+
+            // A central contrasting stripe divides the matching backing into
+            // disconnected components. Neither owns five center samples.
+            let mut divided = uniform.clone();
+            for y in b.y()..b.bottom() {
+                divided.put_pixel(cx, y, border);
+            }
+            assert!(
+                compact_lettering_area(&divided, b)?
+                    .pixels
+                    .iter()
+                    .all(|&p| p == 0)
+            );
+            // An alternating field of isolated pixels is not paper.
+            let checker = RgbImage::from_fn(w + 7, h + 8, |x, y| {
+                if (x + y) % 2 == 0 { backing } else { border }
+            });
+            assert!(
+                compact_lettering_area(&checker, b)?
+                    .pixels
+                    .iter()
+                    .all(|&p| p == 0)
+            );
+        }
+
+        // Width two cannot supply a distinct 3x3 vote, even when duplicated
+        // boundary samples would otherwise suggest a majority.
+        let b = Rect([1, 1, 2, 5]);
+        let mut tiny = RgbImage::from_pixel(4, 7, backing);
+        assert!(
+            compact_lettering_area(&tiny, b)?
+                .pixels
+                .iter()
+                .all(|&p| p != 0)
+        );
+        let [cx, cy] = b.center();
+        tiny.put_pixel(cx, cy, highlight);
+        assert!(
+            compact_lettering_area(&tiny, b)?
+                .pixels
+                .iter()
+                .all(|&p| p == 0)
+        );
         Ok(())
     }
 
