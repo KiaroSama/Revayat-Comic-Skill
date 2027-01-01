@@ -96,6 +96,27 @@ fn page_alpha(image: &DynamicImage) -> Option<GrayImage> {
     }
 }
 
+// Cleanup and final lettering have independent authorization boundaries. A
+// future lettering area cannot legitimize an earlier alteration of artwork.
+fn native_artwork_changes(
+    original: &DynamicImage,
+    cleaned: Option<&DynamicImage>,
+    rendered: Option<&DynamicImage>,
+    clean_mask: &GrayImage,
+    final_mask: &GrayImage,
+) -> Result<u64> {
+    let clean_changed =
+        images::count_changed_outside_mask(original, cleaned.unwrap_or(original), clean_mask)
+            .map_err(failed)?;
+    let final_changed = images::count_changed_outside_mask(
+        original,
+        rendered.or(cleaned).unwrap_or(original),
+        final_mask,
+    )
+    .map_err(failed)?;
+    Ok(clean_changed.max(final_changed))
+}
+
 pub fn qa(path: &Path, strict: bool) -> Result<Value> {
     let document = ir::load_doc(path).map_err(failed)?;
     let root = ir::doc_dir(path);
@@ -139,32 +160,19 @@ pub fn qa(path: &Path, strict: bool) -> Result<Value> {
             .map(|page| visible_rgb(page, alpha.as_ref()));
         let source_lang = document.meta.get("source_language").and_then(Value::as_str);
         let preserved = protection::Preserved::read(&root, page, document.policy(), source_lang)?;
-        let mask = preserved.clip(read_mask(
-            &root,
-            page,
-            if rendered.is_some() {
-                "authorized_mask"
-            } else {
-                "clean_mask"
-            },
-        )?);
-        let native_changed = images::count_changed_outside_mask(
+        let clean_mask = preserved.clip(read_mask(&root, page, "clean_mask")?);
+        let final_mask = native_rendered
+            .as_ref()
+            .map(|_| read_mask(&root, page, "authorized_mask").map(|mask| preserved.clip(mask)))
+            .transpose()?;
+        let mask = final_mask.as_ref().unwrap_or(&clean_mask);
+        let native_changed = native_artwork_changes(
             &native,
-            native_rendered
-                .as_ref()
-                .or(native_clean.as_ref())
-                .unwrap_or(&native),
-            &mask,
-        )
-        .map_err(failed)?
-        .max(
-            images::count_changed_outside_mask(
-                &native,
-                native_clean.as_ref().unwrap_or(&native),
-                &mask,
-            )
-            .map_err(failed)?,
-        );
+            native_clean.as_ref(),
+            native_rendered.as_ref(),
+            &clean_mask,
+            mask,
+        )?;
         let mut regions = Vec::new();
         let mut native_contrast = Vec::new();
         let panels = page_panels(page)?;
@@ -478,7 +486,7 @@ pub fn qa(path: &Path, strict: bool) -> Result<Value> {
                 original: visible_original.as_ref().unwrap_or(&image),
                 cleaned: &clean,
                 final_image: rendered.as_ref().unwrap_or(&clean),
-                authorized: &mask,
+                authorized: mask,
                 regions: &regions,
             },
             &reviews,
@@ -561,6 +569,55 @@ mod contract_tests {
     #[test]
     fn source_words_keep_marks_that_nfc_does_not_compose() {
         assert_eq!(source_words("A\u{20dd}B"), ["a\u{20dd}b"]);
+    }
+
+    #[test]
+    fn cleanup_cannot_borrow_authorization_from_later_lettering() -> Result<()> {
+        let original = DynamicImage::ImageRgb8(RgbImage::from_pixel(3, 1, image::Rgb([255; 3])));
+        let cleaned = DynamicImage::ImageRgb8(RgbImage::from_fn(3, 1, |x, _| {
+            image::Rgb([if x < 2 { 0 } else { 255 }; 3])
+        }));
+        let mut clean_mask = GrayImage::new(3, 1);
+        clean_mask.put_pixel(0, 0, Luma([255]));
+        let mut final_mask = clean_mask.clone();
+        final_mask.put_pixel(1, 0, Luma([255]));
+
+        // Pixel 1 is allowed only for later lettering, never for cleanup.
+        assert_eq!(
+            native_artwork_changes(
+                &original,
+                Some(&cleaned),
+                Some(&cleaned),
+                &clean_mask,
+                &final_mask,
+            )?,
+            1
+        );
+        let valid_clean = DynamicImage::ImageRgb8(RgbImage::from_fn(3, 1, |x, _| {
+            image::Rgb([if x == 0 { 0 } else { 255 }; 3])
+        }));
+        assert_eq!(
+            native_artwork_changes(
+                &original,
+                Some(&valid_clean),
+                Some(&cleaned),
+                &clean_mask,
+                &final_mask,
+            )?,
+            0
+        );
+        // A clean-only QA run must still detect the unauthorized alteration.
+        assert_eq!(
+            native_artwork_changes(
+                &original,
+                Some(&cleaned),
+                None,
+                &clean_mask,
+                &clean_mask,
+            )?,
+            1
+        );
+        Ok(())
     }
 
     #[test]
