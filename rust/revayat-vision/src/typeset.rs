@@ -80,16 +80,28 @@ pub struct TypesetPage {
     pub mask: GrayImage,
 }
 
-fn color(page: &RgbImage, bounds: Rect) -> [u8; 3] {
+fn color(page: &RgbImage, fit: &Fit) -> [u8; 3] {
     let mut sum = 0u64;
-    let mut count = 0u64;
-    for y in (bounds.y()..bounds.bottom()).step_by(4) {
-        for x in (bounds.x()..bounds.right()).step_by(4) {
-            sum += u64::from(luminance(page.get_pixel(x, y)));
-            count += 1;
+    let mut weight = 0u64;
+    let mut sample = |bounds: Rect, ink: &GrayImage| {
+        for (x, y, pixel) in ink.enumerate_pixels() {
+            let alpha = u64::from(pixel[0]);
+            if alpha != 0 {
+                sum += alpha * u64::from(luminance(page.get_pixel(bounds.x() + x, bounds.y() + y)));
+                weight += alpha;
+            }
+        }
+    };
+    // The enclosing rectangle can contain artwork outside the actual glyphs.
+    // Choose automatic contrast on the pixels that the fitted text will cover.
+    if let Some((bounds, ink)) = &fit.rotated {
+        sample(*bounds, ink);
+    } else {
+        for (line, ink) in &fit.lines {
+            sample(line.bbox, ink);
         }
     }
-    if sum < 125 * count { [255; 3] } else { [0; 3] }
+    if sum < 125 * weight { [255; 3] } else { [0; 3] }
 }
 
 fn render(
@@ -268,7 +280,7 @@ pub fn typeset_page_with_shaper(
                 second: region.id.clone(),
             });
         }
-        let fill = region.style.color.unwrap_or_else(|| color(page, bounds));
+        let fill = region.style.color.unwrap_or_else(|| color(page, &fit));
         let lines = render(&mut image, &mut mask, fit, &region.style, fill);
         for y in ink_box.y()..ink_box.bottom() {
             for x in ink_box.x()..ink_box.right() {
@@ -337,6 +349,40 @@ use interiors::{split_shared_interiors, trim_interior};
 mod tests {
     use super::*;
     use image::Rgb;
+
+    #[test]
+    fn automatic_color_samples_the_glyphs_not_surrounding_artwork() {
+        let mut page = RgbImage::from_pixel(80, 80, Rgb([0; 3]));
+        let bounds = Rect([30, 30, 20, 20]);
+        let ink = GrayImage::from_fn(20, 20, |x, y| {
+            Luma([if x == 10 || y == 10 { 255 } else { 0 }])
+        });
+        for (x, y, _) in ink.enumerate_pixels().filter(|(_, _, p)| p[0] != 0) {
+            page.put_pixel(bounds.x() + x, bounds.y() + y, Rgb([255; 3]));
+        }
+        let mut fit = Fit {
+            lines: vec![(
+                PlacedLine {
+                    text: "A".into(),
+                    bbox: bounds,
+                    rtl: false,
+                    baseline: 40.0,
+                },
+                ink.clone(),
+            )],
+            rotated: None,
+            size: 20.0,
+            line_height: 28.0,
+            bounds,
+        };
+        assert_eq!(color(&page, &fit), [0; 3]);
+        fit.rotated = Some((bounds, ink));
+        assert_eq!(color(&page, &fit), [0; 3]);
+        for p in page.pixels_mut() {
+            p.0 = p.0.map(|v| 255 - v);
+        }
+        assert_eq!(color(&page, &fit), [255; 3]);
+    }
 
     #[test]
     fn a_speech_lobe_stays_above_a_neighbor_with_a_different_interior() -> Result<()> {
