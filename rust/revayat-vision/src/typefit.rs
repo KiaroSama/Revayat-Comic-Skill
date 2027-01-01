@@ -392,7 +392,7 @@ pub(crate) fn fit_region(
                         if right.saturating_sub(left) >= required {
                             [left, right]
                         } else {
-                            mask.and_then(|mask| common_band_span(mask, band, required))
+                            mask.and_then(|mask| common_band_span(mask, band.clone(), required))
                                 .unwrap_or([0, 0])
                         }
                     } else {
@@ -409,17 +409,11 @@ pub(crate) fn fit_region(
                         }
                         _ => left + pad,
                     };
-                    let bbox = Rect([
+                    let mut bbox = Rect([
                         bounds.x() + x,
                         bounds.y() + local_y,
                         ink.width(),
                         ink.height(),
-                    ]);
-                    let footprint = Rect([
-                        bbox.x() - effect,
-                        bbox.y() - effect,
-                        bbox.width() + 2 * effect,
-                        bbox.height() + 2 * effect,
                     ]);
                     if angle == 0.0
                         && brush_blocked(
@@ -430,9 +424,35 @@ pub(crate) fn fit_region(
                             opts,
                         )
                     {
-                        failed = true;
-                        break;
+                        // A protected badge can block the preferred center on a
+                        // one-line rectangular title while a side span still fits.
+                        let alternate = (line_count == 1
+                            && mask.is_none()
+                            && matches!(align, Alignment::Center))
+                        .then(|| clearance::centered_x(opts, band, ink.width(), pad, x, *rtl))
+                        .flatten();
+                        let Some(alternate) = alternate else {
+                            failed = true;
+                            break;
+                        };
+                        bbox.0[0] = bounds.x() + alternate;
+                        if brush_blocked(
+                            brush.as_ref().unwrap_or(ink),
+                            bbox,
+                            border,
+                            style.shadow.then_some([2, 2]),
+                            opts,
+                        ) {
+                            failed = true;
+                            break;
+                        }
                     }
+                    let footprint = Rect([
+                        bbox.x() - effect,
+                        bbox.y() - effect,
+                        bbox.width() + 2 * effect,
+                        bbox.height() + 2 * effect,
+                    ]);
                     if fitted
                         .last()
                         .is_some_and(|(line, _): &(PlacedLine, GrayImage)| {
@@ -746,3 +766,5 @@ fn band_fit_contract() {
     notched.put_pixel(90, 5, Luma([0]));
     assert_eq!(common_band_span(&notched, 2..9, 26), None);
 }
+
+mod clearance;

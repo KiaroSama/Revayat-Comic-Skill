@@ -65,7 +65,11 @@ largest size where every line fits.
 
 The search is bounded: for each decreasing integer font size it tries up to six
 wrap widths and five vertical offsets. It accepts only a placement whose ink
-fits the current region and does not overlap already placed text.
+fits the current region and does not overlap already placed text. For a
+single-line, unrotated centered rectangular title blocked by occupied artwork,
+the fitter can try the nearest fully clear padded side span at the same font
+size. Leading/trailing alignment, multi-line balancing and balloon masks keep
+their existing placement behavior.
 
 The Rust `TextRegion` API exposes these settings. The CLI uses the defaults and
 the page font-size cap; it does not expose font-size or shaping-backend flags.
