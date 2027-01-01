@@ -125,7 +125,9 @@ fn unlinked_base(path: &Path) -> Result<PathBuf> {
 }
 
 fn read_bounded(path: &Path) -> Result<Vec<u8>> {
-    metadata(path)?;
+    if metadata(path)?.is_some_and(|meta| !meta.is_file()) {
+        return Err(InstallError::UnsafePath(path.into()));
+    }
     let mut data = Vec::new();
     File::open(path)?.take(LIMIT + 1).read_to_end(&mut data)?;
     if data.len() > LIMIT as usize {
