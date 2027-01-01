@@ -1,5 +1,7 @@
 # Optional parallel translation and editing
 
+Every translation worker and independent reviewer loads and applies all four required writing skills in [voice/index.md](voice/index.md) before drafting or reviewing.
+
 Use the host's real subagent capability only after the translation user opts in.
 This is an agent workflow carried inside the skill, not a separate model service,
 background script pool or new dependency. Never pretend several role descriptions

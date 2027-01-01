@@ -294,3 +294,5 @@ If this project helps you, donations are appreciated.
 | Litecoin (LTC) | LTC | `ltc1qntqnnrunadurnw4cshv3qgspywrueyyeyngwuy` |
 | Solana (SOL) | Solana | `7B2wkczUjmkDhETwQuknBL8sUsbuV7nErxc317TmQuwR` |
 | Polygon (POL) | Polygon | `0x0Bd0BA443a8B9cf15922bf7f0Bb0a4b495fD06Ef` |
+
+The project and plugin include four native writing skills: persian, persian-writing, avoid-ai-writing and ux-writing. Every translation and independent review uses all four with language-aware scope, while source fidelity, character voice, glossary and worksheet boundaries stay authoritative. The standalone installer includes the full local guides inside the main skill.

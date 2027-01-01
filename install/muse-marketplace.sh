@@ -21,7 +21,7 @@ trap cleanup EXIT
 profile=$(mktemp -d "$stage/.profile.XXXXXXXX")
 package="$stage/revayat-comic"
 mkdir "$package"
-git -C "$root" archive --format=tar HEAD -- .muse-plugin/plugin.json LICENSE skills/revayat-comic |
+git -C "$root" archive --format=tar HEAD -- .muse-plugin/plugin.json LICENSE skills/revayat-comic skills/persian skills/persian-writing skills/avoid-ai-writing skills/ux-writing |
     tar -xf - -C "$package"
 
 # Let Muse compute its own canonical package digest in a disposable profile.

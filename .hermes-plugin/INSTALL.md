@@ -23,7 +23,7 @@ to `~/.hermes/plugins/revayat-comic/` in the default profile. Check that
 outside the plugins directory. List and enable the plugin as above.
 
 In a fresh session, use `skills_list` to find one
-`revayat-comic:revayat-comic` entry. Open it with
+`revayat-comic:revayat-comic` entry and the four separate writing skills (persian, persian-writing, avoid-ai-writing, ux-writing). Open the main skill with
 `skill_view("revayat-comic:revayat-comic")`. From the skill directory,
 check `references/native-documents.md` and `assets/fonts/Vazir-Regular.ttf`.
 

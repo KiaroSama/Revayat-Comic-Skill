@@ -32,10 +32,11 @@ with tempfile.TemporaryDirectory() as temp:
             assert list(found) == [name], list(found)
             plugin = found[name]
             assert plugin.manifest.version == version
-            item, = plugin.skills
-            path = active / skill / "SKILL.md"
-            assert item.name == name and Path(item.source).resolve() == path.resolve()
-            assert item.content.strip() == path.read_text(encoding="utf-8").split("---", 2)[2].strip()
+            assert sorted(item.name for item in plugin.skills) == ["avoid-ai-writing", "persian", "persian-writing", "revayat-comic", "ux-writing"]
+            for item in plugin.skills:
+                path = active / "skills" / item.name / "SKILL.md"
+                assert Path(item.source).resolve() == path.resolve()
+                assert item.content.strip() == path.read_text(encoding="utf-8").split("---", 2)[2].strip()
             for file in inventory:
                 assert (active / skill / file).read_bytes() == (expected / skill / file).read_bytes(), file
 

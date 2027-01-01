@@ -364,3 +364,5 @@ This rolls back a prepared transaction or verifies and records a committed one. 
 ## Verification
 
 Run `revayat-comic doctor --json` and check for `"ok": true`. Confirm the installed `SKILL.md` is present at the reported destination. CLI logs go in `logs/` next to `bin/` or alongside a standalone executable in another directory. Review a log before sharing it.
+
+The project and plugin packages expose revayat-comic and four native writing skills (persian, persian-writing, avoid-ai-writing, ux-writing). The standalone transactional installer continues to install only revayat-comic; its complete local writing-guide fallbacks are included in the main skill so all four editorial guides remain available without separate installs.

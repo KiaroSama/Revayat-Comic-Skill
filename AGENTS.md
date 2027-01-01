@@ -153,3 +153,5 @@ see its [upstream README](https://docs.rs/crate/cosmic-text/0.19.0/source/README
 and [dependency manifest](https://docs.rs/crate/cosmic-text/0.19.0/source/Cargo.toml).
 The runtime is pure Rust on Linux and Windows. Keep U+0654 (ezafe hamza) and
 U+200C (ZWNJ) intact through stored text, shaping, and rendering.
+
+Every translation and independent review uses all four bundled native writing skills through `skills/revayat-comic/references/voice/index.md`. The standalone installer carries byte-identical local fallbacks, not separately registered native skills.
