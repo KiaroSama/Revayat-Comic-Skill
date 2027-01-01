@@ -55,35 +55,52 @@ fn section(page: &RgbImage, point: [f64; 2], normal: [f64; 2], light: bool) -> O
         Some(if light { 255.0 - value } else { value })
     };
 
-    let mut profile = [0.0; (2 * BACKGROUND_SEARCH + 1) as usize];
+    let mut profile = [None; (2 * BACKGROUND_SEARCH + 1) as usize];
     for (index, d) in (-BACKGROUND_SEARCH..=BACKGROUND_SEARCH).enumerate() {
-        profile[index] = tone(d)?;
+        profile[index] = tone(d);
+    }
+    let first = profile.iter().position(Option::is_some)?;
+    let last = profile.iter().rposition(Option::is_some)?;
+    let center = BACKGROUND_SEARCH as usize;
+    let required = SEARCH as usize + 1;
+    // At a page margin, lose only outer background samples, never the two-sided
+    // search window and its neighbors. Do not synthesize missing paper samples.
+    if first > center - required
+        || last < center + required
+        || profile[first..=last].iter().any(Option::is_none)
+    {
+        return None;
     }
 
-    // Sample both sides so a broad stroke still has a measurable paper reference.
-    let center = BACKGROUND_SEARCH as usize;
+    // Sample both available sides so a broad stroke has a measurable paper reference.
     let paper = [
-        profile[..center].iter().copied().fold(0.0, f64::max),
-        profile[center + 1..].iter().copied().fold(0.0, f64::max),
+        profile[first..center]
+            .iter()
+            .copied()
+            .try_fold(0.0_f64, |max, v| Some(max.max(v?)))?,
+        profile[center + 1..=last]
+            .iter()
+            .copied()
+            .try_fold(0.0_f64, |max, v| Some(max.max(v?)))?,
     ]
     .into_iter()
     .sum::<f64>()
         * 0.5;
     let mut nearest = f64::INFINITY;
-    let mut index = 1;
-    while index + 1 < profile.len() {
+    let mut index = first + 1;
+    while index < last {
         let start = index;
-        let ink = profile[index];
-        while index + 1 < profile.len() && (profile[index + 1] - ink).abs() <= 0.5 {
+        let ink = profile[index]?;
+        while index < last && (profile[index + 1]? - ink).abs() <= 0.5 {
             index += 1;
         }
         let end = index;
         index += 1;
-        if end + 1 >= profile.len() || ink > paper - 18.0 {
+        if end >= last || ink > paper - 18.0 {
             continue;
         }
-        let left = profile[start - 1];
-        let right = profile[end + 1];
+        let left = profile[start - 1]?;
+        let right = profile[end + 1]?;
         if left <= ink || right <= ink {
             continue;
         }
@@ -202,6 +219,70 @@ mod tests {
             )?
             .source_anchors
         );
+        Ok(())
+    }
+
+    #[test]
+    fn line_qa_clips_only_outer_background_at_page_margins() -> Result<()> {
+        for vertical in [false, true] {
+            for light in [false, true] {
+                for row in [10, 28, 53, 3, 59] {
+                    let (w, h) = if vertical { (64, 160) } else { (160, 64) };
+                    let (ink, paper) = if light { (205, 39) } else { (50, 216) };
+                    let coords = |x, y| if vertical { (y, x) } else { (x, y) };
+                    let original = RgbImage::from_fn(w, h, |x, y| {
+                        let (along, cross) = coords(x, y);
+                        Rgb([if cross == row && !(45..115).contains(&along) {
+                            ink
+                        } else {
+                            paper
+                        }; 3])
+                    });
+                    let repaired = |middle| {
+                        RgbImage::from_fn(w, h, |x, y| {
+                            let (along, cross) = coords(x, y);
+                            let stroke = if (45..115).contains(&along) {
+                                middle
+                            } else {
+                                row
+                            };
+                            Rgb([if cross == stroke { ink } else { paper }; 3])
+                        })
+                    };
+                    let (sx, sy) = coords(22, row);
+                    let (ex, ey) = coords(137, row);
+                    let line = RestoredLine {
+                        start: [sx, sy],
+                        end: [ex, ey],
+                        light,
+                        tolerance_px: 2.0,
+                    };
+                    let straight = check_restored_line(&original, &repaired(row), line)?;
+                    if matches!(row, 10 | 28 | 53) {
+                        assert!(straight.passes(), "{vertical} {light} {row}: {straight:?}");
+                        assert!(straight.source_anchors);
+                        assert_eq!(straight.samples, 116);
+                        assert_eq!(straight.outside_tolerance, 0);
+                        assert_eq!(straight.longest_gap, 0);
+                        assert_eq!(straight.maximum_offset_px, 0.0);
+                    } else {
+                        // A clipped profile still needs full two-sided search/neighbor support.
+                        assert!(!straight.passes());
+                        assert!(!straight.source_anchors);
+                    }
+                    let bent = check_restored_line(&original, &repaired(row + 4), line)?;
+                    let missing = check_restored_line(&original, &original, line)?;
+                    assert!(!bent.passes());
+                    assert!(!missing.passes());
+                    if matches!(row, 10 | 28 | 53) {
+                        assert_eq!(bent.outside_tolerance, 70);
+                        assert_eq!(bent.longest_gap, 70);
+                        assert_eq!(missing.outside_tolerance, 70);
+                        assert_eq!(missing.longest_gap, 70);
+                    }
+                }
+            }
+        }
         Ok(())
     }
 
