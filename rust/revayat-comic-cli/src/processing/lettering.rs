@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 mod ink;
 mod ink_bounds;
-use ink::{EraseArea, cleared_ink};
+use ink::{EraseArea, cleared_ink, model_ink_cleared};
 
 fn local_mask(root: &Path, region: &RegionRecord) -> Result<Option<masks::RegionMask>> {
     let Some(path) = &region.mask else {
@@ -185,7 +185,7 @@ fn model_cleanup(
     let (image, receipt) = crate::providers::repair(original.clone(), union.clone())?;
     for (index, area) in measured {
         let region = &mut page.regions[index];
-        if !cleared_ink(original, &image, area)? {
+        if !model_ink_cleared(original, &image, area, &preserved, &region.id)? {
             return Err(failed(format!(
                 "model repair did not clear source ink for {} on {}",
                 region.id, page.id

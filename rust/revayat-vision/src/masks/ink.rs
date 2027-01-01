@@ -8,6 +8,16 @@ pub(crate) fn free_lettering_cleared(
     anchor: Rect,
     dark: bool,
 ) -> Result<bool> {
+    free_lettering_cleared_where(original, cleaned, anchor, dark, |_, _| true)
+}
+
+pub(crate) fn free_lettering_cleared_where(
+    original: &RgbImage,
+    cleaned: &RgbImage,
+    anchor: Rect,
+    dark: bool,
+    include: impl Fn(u32, u32) -> bool,
+) -> Result<bool> {
     same_geometry(original.dimensions(), cleaned.dimensions())?;
     let anchor = anchor.checked(original.dimensions())?;
     let side = anchor.width().min(anchor.height());
@@ -19,16 +29,21 @@ pub(crate) fn free_lettering_cleared(
     let threshold = masked_otsu_threshold(&source, |_, _| true).min(210);
     let guard = free_ink_guard(&source, threshold);
     let original_ink = free_ink(&source, window, anchor, threshold, guard);
-    if !original_ink.iter().any(|&value| value != 0) {
-        return Ok(false);
-    }
     // Keep the source's artwork classification. A new dark connection to nearby
     // artwork can otherwise hide surviving ink from the component detector.
+    // The exclusion applies only to measurement, never to component detection.
     let restored = sample(cleaned);
-    Ok(original_ink
-        .iter()
-        .zip(restored.iter())
-        .all(|(&before, &after)| before == 0 || after > guard))
+    let mut measured = false;
+    for (x, y, before) in original_ink.enumerate_pixels() {
+        if before[0] == 0 || !include(window.x() + x, window.y() + y) {
+            continue;
+        }
+        measured = true;
+        if restored.get_pixel(x, y)[0] <= guard {
+            return Ok(false);
+        }
+    }
+    Ok(measured)
 }
 
 pub(super) fn free_ink_guard(oriented: &GrayImage, threshold: u8) -> u8 {
@@ -92,6 +107,45 @@ pub(super) fn free_ink(
 mod tests {
     use super::*;
     use image::Rgb;
+
+    #[test]
+    fn retained_ink_is_excluded_without_ignoring_unprotected_strokes() -> Result<()> {
+        for dark in [false, true] {
+            let text = Rect([20, 15, 100, 50]);
+            let retained = Rect([65, 25, 20, 20]);
+            let (paper, ink) = if dark { (20, 245) } else { (245, 20) };
+            let original = RgbImage::from_fn(140, 80, |x, y| {
+                let glyph = ((35..45).contains(&x) || (100..110).contains(&x))
+                    && (30..40).contains(&y);
+                let badge = (70..80).contains(&x) && (30..40).contains(&y);
+                Rgb([if glyph || badge { ink } else { paper }; 3])
+            });
+            let mut cleaned = original.clone();
+            for (x, y, pixel) in cleaned.enumerate_pixels_mut() {
+                if !retained.contains(x, y) && x < 90 {
+                    *pixel = Rgb([paper; 3]);
+                }
+            }
+            let include = |x, y| !retained.contains(x, y);
+            // A second unprotected glyph remains beyond the incomplete edit.
+            assert!(!free_lettering_cleared_where(
+                &original, &cleaned, text, dark, include
+            )?);
+            for (x, y, pixel) in cleaned.enumerate_pixels_mut() {
+                if !retained.contains(x, y) {
+                    *pixel = Rgb([paper; 3]);
+                }
+            }
+            assert!(!free_lettering_cleared(&original, &cleaned, text, dark)?);
+            assert!(free_lettering_cleared_where(
+                &original, &cleaned, text, dark, include
+            )?);
+            assert!(!free_lettering_cleared_where(
+                &original, &cleaned, text, dark, |_, _| false
+            )?);
+        }
+        Ok(())
+    }
 
     #[test]
     fn a_new_connection_to_art_does_not_hide_source_ink() -> Result<()> {

@@ -7,7 +7,7 @@ mod balloon;
 mod ink;
 mod reviewed;
 pub use balloon::{BalloonSampling, resolve_balloon, resolve_balloon_with_interior};
-pub(crate) use ink::free_lettering_cleared;
+pub(crate) use ink::{free_lettering_cleared, free_lettering_cleared_where};
 use ink::{free_ink, free_ink_guard};
 
 pub const OUTLINE_INSET: f32 = 0.035;
