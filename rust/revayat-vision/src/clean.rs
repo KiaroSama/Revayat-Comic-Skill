@@ -414,7 +414,8 @@ pub fn clean_page_bubbles_except(
     clean_page_bubbles_with_external(original, balloons, excluded, None)
 }
 
-/// Use approved repair pixels when a balloon's local erase mask has no sampling area.
+/// When approved repair pixels are provided, apply them only inside the glyph mask.
+/// Do not substitute a flat fill, local inpaint, or speckle sweep.
 pub fn clean_page_bubbles_with_external(
     original: &RgbImage,
     balloons: &[Balloon],
@@ -447,7 +448,10 @@ pub fn clean_page_bubbles_with_external(
         }
         interior.exclude(excluded);
         let b = interior.bounds;
-        if !open && let Some(color) = flat_balloon_color(original, &interior, balloon.dark) {
+        if external.is_none()
+            && !open
+            && let Some(color) = flat_balloon_color(original, &interior, balloon.dark)
+        {
             for (x, y, _) in interior
                 .pixels
                 .enumerate_pixels()
@@ -467,7 +471,7 @@ pub fn clean_page_bubbles_with_external(
             Some(&permitted_paper),
             balloon.dark,
             MaskOptions {
-                full_balloon: !open,
+                full_balloon: !open && external.is_none(),
                 pad: if open {
                     OPEN_BALLOON_PAD
                 } else {
@@ -487,8 +491,22 @@ pub fn clean_page_bubbles_with_external(
         for (p, a) in local.pixels.pixels_mut().zip(allowed.pixels()) {
             p[0] = p[0].min(a[0]);
         }
-        let repair = external.filter(|_| local.pixels == allowed);
-        let strategy = clean_region_in_place(&mut image, &local, Some(&allowed), repair, false)?;
+        if let Some(repair) = external {
+            // Use only the authorized pixels from the approved model edit. A local
+            // fill or speckle sweep would replace its repair with synthetic paint.
+            let mut authorization = GrayImage::new(original.width(), original.height());
+            local.apply_to(&mut authorization)?;
+            let strategy = if authorization.iter().any(|&p| p != 0) {
+                image = composite_external(&image, repair, &authorization, 0)?;
+                CleanStrategy::External
+            } else {
+                CleanStrategy::NoInk
+            };
+            strategies.push(strategy);
+            local.apply_to(&mut mask)?;
+            continue;
+        }
+        let strategy = clean_region_in_place(&mut image, &local, Some(&allowed), None, false)?;
         strategies.push(strategy);
         local.apply_to(&mut mask)?;
         if open {
