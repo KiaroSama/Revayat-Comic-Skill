@@ -180,6 +180,27 @@ fn closed_full_interior_cleaning_keeps_exclusions_and_contours() {
 }
 
 #[test]
+fn ordinary_balloon_uses_approved_model_repair_without_flat_fallback() {
+    let text = Rect([36, 46, 20, 20]);
+    let page = RgbImage::from_fn(160, 140, |x, y| {
+        let paper = (20..100).contains(&x) && (20..120).contains(&y);
+        let ink = (42..48).contains(&x) && (52..58).contains(&y);
+        Rgb([if paper && !ink { 245 } else { 20 }; 3])
+    });
+    let balloon = masks::resolve_balloon(&page, text, None, None, false)
+        .unwrap()
+        .expect("the paper component is fully enclosed");
+    let repair = RgbImage::from_pixel(160, 140, Rgb([210, 225, 240]));
+    let result =
+        clean::clean_page_bubbles_with_external(&page, &[balloon], &[], Some(&repair)).unwrap();
+    assert_eq!(result.strategies, [clean::CleanStrategy::External]);
+    assert_eq!(result.image.get_pixel(44, 54), repair.get_pixel(44, 54));
+    assert_eq!(result.mask.get_pixel(80, 100)[0], 0);
+    assert_eq!(result.image.get_pixel(80, 100), page.get_pixel(80, 100));
+    assert_only_authorized_pixels_changed(&page, &result);
+}
+
+#[test]
 fn external_balloon_recovery_rejects_wrong_geometry() {
     let (page, balloon) = tiny_source(false, OPEN_PANEL);
     let repair = RgbImage::from_pixel(80, 70, Rgb([245; 3]));

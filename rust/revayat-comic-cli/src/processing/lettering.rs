@@ -189,7 +189,7 @@ pub fn clean(
                 .zip(&cleaned.strategies)
             {
                 let region = &mut page.regions[index];
-                if capture_editions
+                if (capture_editions || *strategy == clean::CleanStrategy::External)
                     && expects_ink_removal(region, *strategy)
                     && !cleared_ink(&image, &cleaned.image, EraseArea::Balloon(balloon))?
                 {
