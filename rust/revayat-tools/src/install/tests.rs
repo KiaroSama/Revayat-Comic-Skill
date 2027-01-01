@@ -38,6 +38,42 @@ fn manifest_entry_contract() -> Result<()> {
 }
 
 #[test]
+fn bounded_installer_read_refuses_nonregular_objects() -> Result<()> {
+    let root = tempfile::tempdir_in(std::env::current_dir()?)?;
+    assert!(matches!(
+        read_bounded(root.path()),
+        Err(InstallError::UnsafePath(path)) if path == root.path()
+    ));
+    let regular = root.path().join("inventory");
+    fs::write(&regular, b"SKILL.md\n")?;
+    assert_eq!(read_bounded(&regular)?, b"SKILL.md\n");
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn bounded_installer_read_refuses_fifo_without_writer() -> Result<()> {
+    let root = tempfile::tempdir_in(std::env::current_dir()?)?;
+    let fifo = root.path().join("inventory");
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()?
+            .success()
+    );
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let probe = fifo.clone();
+    std::thread::spawn(move || {
+        let _ = sender.send(read_bounded(&probe));
+    });
+    assert!(matches!(
+        receiver.recv_timeout(std::time::Duration::from_secs(2)),
+        Ok(Err(InstallError::UnsafePath(path))) if path == fifo
+    ));
+    Ok(())
+}
+
+#[test]
 fn pointer_limit_contract() -> Result<()> {
     let root = tempfile::tempdir_in(std::env::current_dir()?)?;
     let base = unlinked_base(root.path())?;
