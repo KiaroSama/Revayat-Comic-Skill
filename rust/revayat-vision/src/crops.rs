@@ -64,6 +64,16 @@ fn frame(canvas: &mut RgbImage, b: Rect, color: Rgb<u8>) {
     }
 }
 
+// Reviewed balloon interiors may overlap the lettering without containing
+// every glyph. Keep both checked bounds in the reading crop, not the erase mask.
+fn checked_crop_bounds(region: &CropRegion, size: (u32, u32)) -> Result<Rect> {
+    let text = region.bounds.checked(size)?;
+    match region.balloon {
+        Some(balloon) => Ok(text.union(balloon.checked(size)?)),
+        None => Ok(text),
+    }
+}
+
 pub fn render_overview(page: &RgbImage, regions: &[CropRegion]) -> Result<Overview> {
     let (w, h) = page.dimensions();
     crate::same_geometry((w, h), (w, h))?;
@@ -82,7 +92,7 @@ pub fn render_overview(page: &RgbImage, regions: &[CropRegion]) -> Result<Overvi
     let preview_size = image.dimensions();
     let mut shaper = Shaper::new()?;
     for r in regions {
-        let b = r.balloon.unwrap_or(r.bounds).checked(page.dimensions())?;
+        let b = checked_crop_bounds(r, page.dimensions())?;
         let projected = Rect([
             project(b.x()),
             project(b.y()),
@@ -117,10 +127,7 @@ pub fn render_overview(page: &RgbImage, regions: &[CropRegion]) -> Result<Overvi
 }
 
 pub fn crop_for(page: &RgbImage, region: &CropRegion) -> Result<RgbImage> {
-    let b = region
-        .balloon
-        .unwrap_or(region.bounds)
-        .checked(page.dimensions())?;
+    let b = checked_crop_bounds(region, page.dimensions())?;
     let b = b.expand(
         (0.03 * f64::from(b.width().max(b.height()))).round() as u32,
         page.width(),

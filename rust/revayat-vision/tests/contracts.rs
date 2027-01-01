@@ -155,6 +155,65 @@ fn crop_sheets_and_worksheet_keep_page_coordinates() -> Result<()> {
 }
 
 #[test]
+fn crop_and_overview_cover_text_extending_past_reviewed_balloon() -> Result<()> {
+    let mut page = RgbImage::from_pixel(400, 320, Rgb([255; 3]));
+    for y in 120..160 {
+        for x in (172..192).chain(320..328) {
+            page.put_pixel(x, y, Rgb([0; 3]));
+        }
+    }
+    let region = crops::CropRegion {
+        id: "p1r1".into(),
+        bounds: Rect([160, 104, 168, 80]),
+        balloon: Some(Rect([64, 48, 241, 193])),
+        kind: "speech".into(),
+    };
+    let crop = crops::crop_for(&page, &region)?;
+    assert_eq!(crop.dimensions(), (280, 209));
+    assert_eq!(crop.pixels().filter(|p| p.0 == [0; 3]).count(), 1120);
+    let overview = crops::render_overview(&page, std::slice::from_ref(&region))?;
+    assert_eq!(overview.scale, 1.0);
+    assert_eq!(overview.image.get_pixel(327, 200), &Rgb([0, 122, 204]));
+    assert_eq!(overview.image.get_pixel(304, 200), &Rgb([255; 3]));
+
+    let contained = crops::CropRegion {
+        bounds: Rect([160, 104, 40, 80]),
+        ..region.clone()
+    };
+    let no_balloon = crops::CropRegion {
+        bounds: Rect([64, 48, 241, 193]),
+        balloon: None,
+        ..region.clone()
+    };
+    assert_eq!(
+        crops::crop_for(&page, &contained)?,
+        crops::crop_for(&page, &no_balloon)?
+    );
+
+    let edge = crops::CropRegion {
+        bounds: Rect([235, 104, 165, 165]),
+        balloon: Some(Rect([240, 48, 150, 193])),
+        ..region.clone()
+    };
+    assert_eq!(crops::crop_for(&page, &edge)?.dimensions(), (172, 235));
+
+    for invalid in [
+        crops::CropRegion {
+            bounds: Rect([399, 104, 2, 80]),
+            ..region.clone()
+        },
+        crops::CropRegion {
+            balloon: Some(Rect([399, 48, 2, 193])),
+            ..region.clone()
+        },
+    ] {
+        assert!(crops::crop_for(&page, &invalid).is_err());
+        assert!(crops::render_overview(&page, &[invalid]).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn lettering_analysis_keeps_origin_and_refuses_ambiguous_marks() -> Result<()> {
     let ink: GrayImage = ImageBuffer::from_fn(80, 52, |x, y| {
         Luma([if (6..72).contains(&x) && y.abs_diff(6 + x / 3) < 4 {
