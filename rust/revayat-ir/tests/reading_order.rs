@@ -78,6 +78,47 @@ fn raw_v2_panels_gain_stable_identity_without_changing_region_ids() {
 
 #[test]
 fn reading_order_contract_contract() -> Result<(), revayat_ir::IrError> {
+    let outer = json!({"id":"outer","bbox":[0,0,100,100]});
+    let inset = json!({"id":"inset","bbox":[55,10,35,35]});
+    let partial = json!({"id":"partial","bbox":[55,10,20,25]});
+    let threshold = json!({"id":"threshold","bbox":[60,15,12,20]});
+    let below = json!({"id":"below","bbox":[60,15,10,20]});
+    let tied = json!({"id":"tied","bbox":[55,10,35,35]});
+    for (panels, expected) in [
+        (vec![outer.clone(), inset.clone()], Some(json!("inset"))),
+        (vec![inset.clone(), outer.clone()], Some(json!("inset"))),
+        (vec![outer.clone()], Some(json!("outer"))),
+        (vec![partial.clone(), outer.clone()], Some(json!("outer"))),
+        (vec![partial], Some(json!("partial"))),
+        (vec![threshold], Some(json!("threshold"))),
+        (vec![below], None),
+        (vec![inset.clone(), tied.clone()], Some(json!("inset"))),
+        (vec![tied, inset], Some(json!("tied"))),
+    ] {
+        for direction in ["rtl", "ltr"] {
+            let mut page = PageRecord {
+                id: "p0001".into(),
+                width: 100,
+                height: 100,
+                panels: panels.clone(),
+                ..Default::default()
+            };
+            page.regions.push(ir::new_region(
+                "p0001_r001",
+                [60., 15., 20., 20.],
+                "speech",
+                "horizontal",
+                "manual",
+                1.,
+            )?);
+            ir::assign_reading_order(&mut page, direction, 0.35)?;
+            assert_eq!(page.regions[0].panel, expected);
+            assert_eq!(page.regions[0].id, "p0001_r001");
+            assert_eq!(page.regions[0].reading_order, 1);
+            assert_eq!(page.panels, panels);
+        }
+    }
+
     for (direction, panels, expected) in [
         ("rtl", false, ["p0001_r001", "p0001_r002"]),
         ("ltr", false, ["p0001_r001", "p0001_r002"]),

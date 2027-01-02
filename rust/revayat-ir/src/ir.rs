@@ -706,7 +706,12 @@ pub fn assign_reading_order(
         let area = bbox_area(region.bbox);
         region.panel = panels
             .iter()
-            .find(|(_, panel)| area > 0.0 && bbox_intersection(region.bbox, *panel) / area >= 0.6)
+            .filter(|(_, panel)| area > 0.0 && bbox_intersection(region.bbox, *panel) / area >= 0.6)
+            .min_by(|(_, a), (_, b)| {
+                bbox_intersection(region.bbox, *b)
+                    .total_cmp(&bbox_intersection(region.bbox, *a))
+                    .then_with(|| bbox_area(*a).total_cmp(&bbox_area(*b)))
+            })
             .map(|(id, _)| id.clone());
     }
     let panel_boxes: Vec<_> = panels.iter().map(|(_, bbox)| *bbox).collect();

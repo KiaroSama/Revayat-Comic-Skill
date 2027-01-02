@@ -79,6 +79,11 @@ Panels are ordered by source reading direction. A region belongs to the first
 panel containing at least 60% of its area. The detector finishes each panel's
 regions before crossing to the next panel, and places unassigned regions last.
 
+For membership, "first" means first after ranking eligible panels by greatest
+covered region area, then smallest panel area, then original panel list order.
+This selects an inset panel over a containing panel when both cover the region
+equally, without choosing a smaller panel that covers less of it.
+
 Within a panel, regions are grouped using vertical overlap or nearby vertical
 centers. Bands run from top to bottom; regions within a band run right-to-left
 for `rtl` or left-to-right for `ltr`. Inspect the numbered overview on staggered
@@ -186,11 +191,11 @@ nothing, or `sfx`, and the box is treated as lettering on open artwork. Re-run
 `mask` after a merge that added regions; merging again updates the same regions
 rather than making more, and re-drawing a `box:` moves the one that is there.
 
-Added or moved boxes refresh panel membership using the first panel with at
-least 60% overlap, then refresh the page's panel-aware reading order. Moving a
-region into a gutter clears its old membership. Text-only edits preserve manual
-order choices. Review the new crops before building later-page context;
-malformed replies still refuse the whole page's region changes.
+Added or moved boxes refresh panel membership using the same coverage and
+panel-size ranking above, then refresh the page's panel-aware reading order.
+Moving a region into a gutter clears its old membership. Text-only edits
+preserve manual order choices. Review the new crops before building later-page
+context; malformed replies still refuse the whole page's region changes.
 
 Draw the box around **all** of the lettering. One drawn a few pixels too tight
 on the left left the `A` of `ALREADY` on the cleaned page — `balloon-ink-survives`
