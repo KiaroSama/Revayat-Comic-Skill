@@ -232,9 +232,21 @@ fn reviewed_paper_is_explicit_and_bound_to_the_mask() {
     doc["pages"][0]["regions"][0]["reviewed_paper"] = review;
     write(&doc);
     assert!(!clean().status.success());
+    // The text center is inside a narrow inset, but the complete reviewed
+    // balloon belongs to the surrounding panel. Masking must not clip to the inset.
+    doc["pages"][0]["panels"] = json!([
+        {"id":"outer","bbox":[0,0,120,100]},
+        {"id":"inset","bbox":[55,42,8,12]}
+    ]);
+    write(&doc);
     success(&mask());
     success(&clean());
     doc = read();
+    let approved_panels = doc["pages"][0]["panels"].clone();
+    doc["pages"][0]["panels"] = json!([{"id":"inset","bbox":[55,42,8,12]}]);
+    write(&doc);
+    assert!(!mask().status.success());
+    doc["pages"][0]["panels"] = approved_panels;
     doc["pages"][0]["regions"][0]["locked"] = json!(false);
     write(&doc);
     assert!(!mask().status.success());

@@ -633,13 +633,7 @@ pub fn typeset(path: &Path, external: Option<&Path>, fonts: &[String]) -> Result
                     entry.interior = Some(interior);
                     record_balloon(&source, region, balloon)?;
                 } else if bubble_kind(region) || region.kind == "caption" {
-                    let anchor = entry.bounds;
-                    let area = panels
-                        .iter()
-                        .filter(|panel| panel.contains(anchor.center()[0], anchor.center()[1]))
-                        .min_by_key(|panel| panel.area())
-                        .and_then(|panel| panel.intersection(anchor))
-                        .unwrap_or(anchor);
+                    let area = panel_geometry::lettering_area(entry.bounds, &panels);
                     let mut interior =
                         masks::elliptical_lettering_area(&cleaned, area, dark(region))
                             .map_err(failed)?;
