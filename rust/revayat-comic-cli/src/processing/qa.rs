@@ -501,32 +501,18 @@ pub fn qa(path: &Path, strict: bool) -> Result<Value> {
             else {
                 continue;
             };
-            let mut interior = revayat_vision::qachecks::balloon_cleanup_interior(&image, balloon)
+            let original = visible_original.as_ref().unwrap_or(&image);
+            let interior = revayat_vision::qachecks::balloon_cleanup_interior(original, balloon)
                 .map_err(failed)?;
-            interior.exclude(&excluded);
-            let b = interior.bounds;
-            let paper =
-                image::imageops::crop_imm(&clean, b.x(), b.y(), b.width(), b.height()).to_image();
-            let gray = masks::page_luminance(&paper);
-            let samples = gray
-                .iter()
-                .zip(interior.pixels.iter())
-                .filter_map(|(&p, &m)| {
-                    let luma = if balloon.dark { 255 - p } else { p };
-                    (m != 0 && luma > 185).then_some(u64::from(luma))
-                });
-            let (sum, count) = samples.fold((0u64, 0u64), |(sum, count), v| (sum + v, count + 1));
-            let Some(paper_luma) = sum.checked_div(count) else {
+            let Some(ink) = remaining_excluded_balloon_ink(
+                original,
+                &clean,
+                interior,
+                &excluded,
+                balloon.dark,
+            ) else {
                 continue;
             };
-            let ink = gray
-                .iter()
-                .zip(interior.pixels.iter())
-                .filter(|&(&p, &m)| {
-                    let luma = if balloon.dark { 255 - p } else { p };
-                    m != 0 && paper_luma.abs_diff(u64::from(luma)) >= 38
-                })
-                .count();
             if ink == 0 {
                 finding.code.clear();
                 result.errors -= 1;
@@ -554,6 +540,52 @@ pub fn qa(path: &Path, strict: bool) -> Result<Value> {
     )
 }
 
+// Only reconsider an existing finding if the exclusions removed safe pixels.
+// Measure both paper references in the same remaining interior: removing bright
+// paper can make faint surviving ink blend into a candidate-only paper mean.
+fn remaining_excluded_balloon_ink(
+    original: &RgbImage,
+    clean: &RgbImage,
+    mut interior: masks::RegionMask,
+    excluded: &[Rect],
+    dark: bool,
+) -> Option<usize> {
+    let before = interior.pixels.iter().filter(|&&m| m != 0).count();
+    interior.exclude(excluded);
+    if before == interior.pixels.iter().filter(|&&m| m != 0).count() {
+        return None;
+    }
+    let b = interior.bounds;
+    let gray = |image: &RgbImage| {
+        let crop = image::imageops::crop_imm(image, b.x(), b.y(), b.width(), b.height()).to_image();
+        masks::page_luminance(&crop)
+    };
+    let normalized = |p: u8| u64::from(if dark { 255 - p } else { p });
+    let mean = |gray: &GrayImage| {
+        let (sum, count) = gray
+            .iter()
+            .zip(interior.pixels.iter())
+            .filter_map(|(&p, &m)| {
+                let luma = normalized(p);
+                (m != 0 && luma > 185).then_some(luma)
+            })
+            .fold((0u64, 0u64), |(sum, count), v| (sum + v, count + 1));
+        sum.checked_div(count)
+    };
+    let candidate = gray(clean);
+    let candidate_paper = mean(&candidate)?;
+    let source_paper = mean(&gray(original));
+    let ink_count = |paper: u64| {
+        candidate
+            .iter()
+            .zip(interior.pixels.iter())
+            .filter(|&(&p, &m)| m != 0 && paper.abs_diff(normalized(p)) >= 38)
+            .count()
+    };
+    let ink = ink_count(candidate_paper);
+    Some(source_paper.map_or(ink, |paper| ink.max(ink_count(paper))))
+}
+
 #[cfg(test)]
 mod contract_tests {
     use super::*;
@@ -575,6 +607,37 @@ mod contract_tests {
                 guide.contains(&format!("| `{code}` |")),
                 "undocumented QA code: {code}"
             );
+        }
+    }
+
+    #[test]
+    fn exclusion_recheck_preserves_faded_ink_in_both_balloon_polarities() {
+        for dark in [false, true] {
+            let pixel = |v| image::Rgb([if dark { 255 - v } else { v }; 3]);
+            let original = RgbImage::from_fn(40, 40, |x, _| {
+                pixel(if x >= 38 { 20 } else { 245 })
+            });
+            let cleaned = RgbImage::from_fn(40, 40, |x, _| {
+                pixel(if x >= 38 { 205 } else { 245 })
+            });
+            let interior = || masks::RegionMask {
+                bounds: Rect([0, 0, 40, 40]),
+                pixels: GrayImage::from_pixel(40, 40, Luma([255])),
+            };
+            let exclude_paper = [Rect([0, 0, 35, 40])];
+            let check = |source, candidate, exclusions: &[Rect]| {
+                remaining_excluded_balloon_ink(source, candidate, interior(), exclusions, dark)
+            };
+            assert_eq!(check(&original, &cleaned, &exclude_paper), Some(80));
+            let blank = RgbImage::from_pixel(40, 40, pixel(245));
+            assert_eq!(check(&original, &blank, &exclude_paper), Some(0));
+            assert_eq!(check(&original, &original, &[Rect([38, 0, 2, 40])]), Some(0));
+            assert_eq!(check(&original, &cleaned, &[]), None);
+            assert_eq!(check(&original, &cleaned, &[Rect([40, 0, 2, 40])]), None);
+            assert_eq!(check(&original, &cleaned, &[Rect([0, 0, 40, 40])]), None);
+            let no_paper = RgbImage::from_pixel(40, 40, pixel(20));
+            assert_eq!(check(&original, &no_paper, &exclude_paper), None);
+            assert_eq!(check(&no_paper, &cleaned, &exclude_paper), Some(0));
         }
     }
 }
