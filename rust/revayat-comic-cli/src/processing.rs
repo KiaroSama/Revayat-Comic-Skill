@@ -1,5 +1,6 @@
 mod fonts;
 mod lettering;
+mod panel_geometry;
 mod protection;
 mod qa;
 mod review_pack;
@@ -338,12 +339,7 @@ fn resolve_region_balloon<T>(
         return Ok(None);
     }
     let text = bounds(region)?;
-    let [x, y] = text.center();
-    let panel = panels
-        .iter()
-        .copied()
-        .filter(|panel| panel.contains(x, y))
-        .min_by_key(|panel| panel.area());
+    let panel = panel_geometry::panel_for_text(text, panels);
     let saved = if let Some(value) = region.extra.get("reviewed_paper") {
         #[derive(serde::Deserialize)]
         #[serde(deny_unknown_fields)]
